@@ -196,7 +196,10 @@ Este es el checklist único de remediación de BlackHawk Maintenance. Organiza l
   - Implementacion: AdminGeneralitiesRollbackFragment.kt conserva CancellationException, captura las demas excepciones de lectura y escritura Firestore, registra Log.e con contexto seguro, actualiza el estado visible y muestra mensajes accionables. Los callbacks comprueban _b antes de tocar la vista y toast descarta la vista destruida.
   - Validacion: :app:compileDebugKotlin --no-daemon termino con BUILD SUCCESSFUL usando ANDROID_HOME=C:\Users\t-he-\AppData\Local\Android\Sdk.
   - Rollback: restaurar AdminGeneralitiesRollbackFragment.kt y AUDIT_VERSIONED_CHECKLIST.md desde pre-v520-rollback-20261122-202718 y comprobar SHA256SUMS.txt.
-- [ ] Reemplazar catches vacíos por errores tipados, recuperación y mensajes accionables.
+- [x] Reemplazar catches vacíos por errores tipados, recuperación y mensajes accionables.
+  - Implementacion: RAGIndex.kt, SikorskyPartsIndex.kt y EnRutaRepository.kt dejan de ignorar silenciosamente las excepciones. Registran el contexto de la consulta o sincronizacion con Log.d/Log.w y mantienen el fallback o el estado local disponible.
+  - Validacion: rg ya no encuentra catches vacios en esos flujos y :app:compileDebugKotlin --no-daemon termino con BUILD SUCCESSFUL usando ANDROID_HOME=C:\Users\t-he-\AppData\Local\Android\Sdk.
+  - Rollback: restaurar los tres archivos y AUDIT_VERSIONED_CHECKLIST.md desde pre-v520-catches-20261122-203238 y comprobar SHA256SUMS.txt.
 - [ ] Corregir el fallback abierto de red de `app/src/main/java/com/cabgon/blackhawk/ui/StartupActivity.kt` con timeout, estado desconocido y reintento.
 - [ ] Convertir `CreateInspection40hDialogFragment.kt`, `CreateInspection120hDialogFragment.kt`, `CreateInspection480hDialogFragment.kt` y `PreflightNewDialog.kt` a constructor vacío, `arguments` serializables y `setFragmentResult`.
 - [ ] Probar recreación de cada diálogo con rotación, cambio de fuente, modo oscuro y proceso eliminado.

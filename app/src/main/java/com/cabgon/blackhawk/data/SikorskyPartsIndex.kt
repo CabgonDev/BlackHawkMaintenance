@@ -1,6 +1,7 @@
 package com.cabgon.blackhawk.data
 
 import android.content.Context
+import android.util.Log
 import android.content.SharedPreferences
 import android.os.Build
 import io.requery.android.database.sqlite.SQLiteDatabase
@@ -171,7 +172,8 @@ class SikorskyPartsIndex(private val db: SQLiteDatabase) : Closeable {
                         )
                     }
                 }
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                Log.d(TAG, "Sikorsky part query failed", error)
             }
             if (hits.isNotEmpty()) return hits
         }
@@ -184,6 +186,7 @@ class SikorskyPartsIndex(private val db: SQLiteDatabase) : Closeable {
     }
 
     companion object {
+        private const val TAG = "SikorskyPartsIndex"
         private const val ASSET_DB_PATH = "sikorsky/index/sikorsky_parts_index.db"
         private const val TARGET_FILE_NAME = "sikorsky_parts_index.db"
 

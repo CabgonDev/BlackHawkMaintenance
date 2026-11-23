@@ -1,5 +1,6 @@
 package com.cabgon.blackhawk.data.enruta
 
+import android.util.Log
 import com.cabgon.blackhawk.data.local.enruta.EnRutaDao
 import com.cabgon.blackhawk.data.local.enruta.EnRutaRecargaEntity
 import com.cabgon.blackhawk.data.local.enruta.EnRutaStatusEntity
@@ -20,6 +21,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+
+private const val TAG = "EnRutaRepository"
 
 class EnRutaRepository(
     private val dao: EnRutaDao,
@@ -235,7 +238,9 @@ class EnRutaRepository(
                                         val recargasEntities = recargasSnap.toEnRutaRecargaEntities(enRutaId)
                                         dao.deleteRecargasForEnRutaId(enRutaId)
                                         dao.insertRecargas(recargasEntities)
-                                    } catch (_: Throwable) { }
+                                    } catch (error: Exception) {
+                                        Log.w(TAG, "No se pudieron sincronizar recargas remotas para $docIdMat", error)
+                                    }
                                 } else if (!local.isDirty &&
                                     normalizedRemote.lastEditTimestamp == local.lastEditTimestamp &&
                                     normalizedRemote.lastEditorUserId == local.lastEditorUserId &&

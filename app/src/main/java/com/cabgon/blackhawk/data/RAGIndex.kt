@@ -1,6 +1,7 @@
 package com.cabgon.blackhawk.data
 
 import android.content.Context
+import android.util.Log
 import io.requery.android.database.sqlite.SQLiteDatabase
 import java.io.Closeable
 import java.io.File
@@ -75,7 +76,9 @@ class RAGIndex(private val db: SQLiteDatabase) : Closeable {
                 }
             }
             if (hits.isNotEmpty()) return hits
-        } catch (_: Exception) {}
+        } catch (error: Exception) {
+            Log.d(TAG, "FTS phrase query failed", error)
+        }
 
         // B) FTS AND tokens
         try {
@@ -90,7 +93,9 @@ class RAGIndex(private val db: SQLiteDatabase) : Closeable {
                 }
             }
             if (hits.isNotEmpty()) return hits
-        } catch (_: Exception) {}
+        } catch (error: Exception) {
+            Log.d(TAG, "FTS AND query failed", error)
+        }
 
         // C) FTS OR tokens
         try {
@@ -105,7 +110,9 @@ class RAGIndex(private val db: SQLiteDatabase) : Closeable {
                 }
             }
             if (hits.isNotEmpty()) return hits
-        } catch (_: Exception) {}
+        } catch (error: Exception) {
+            Log.d(TAG, "FTS OR query failed", error)
+        }
 
         // D/E) LIKE fallback (solo para texto general)
         return try {
@@ -243,6 +250,8 @@ class RAGIndex(private val db: SQLiteDatabase) : Closeable {
     }
 
     companion object {
+
+        private const val TAG = "RAGIndex"
 
         /**
          * ✅ Opción 2 (APK ligero):
