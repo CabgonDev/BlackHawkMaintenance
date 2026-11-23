@@ -38,26 +38,34 @@ class GalleryUploadBottomSheet : BottomSheetDialogFragment() {
     private var tempVideoUri: Uri? = null
 
     private val pickImage = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (!isAdded || _b == null) return@registerForActivityResult
         if (uri == null) return@registerForActivityResult
         prepareFromUri(uri, isVideo = false)
     }
 
     private val pickVideo = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (!isAdded || _b == null) return@registerForActivityResult
         if (uri == null) return@registerForActivityResult
         prepareFromUri(uri, isVideo = true)
     }
 
     private val capturePhoto = registerForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp: Bitmap? ->
+        if (!isAdded || _b == null) return@registerForActivityResult
         if (bmp == null) return@registerForActivityResult
         runCatching { GalleryMediaValidator.prepareImageFromBitmap(bmp) }
             .onSuccess {
+                if (!isAdded || _b == null) return@onSuccess
                 preparedUpload = it
                 renderPrepared(it)
             }
-            .onFailure { showError(it) }
+            .onFailure {
+                if (!isAdded || _b == null) return@onFailure
+                showError(it)
+            }
     }
 
     private val captureVideo = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        if (!isAdded || _b == null) return@registerForActivityResult
         if (res.resultCode != Activity.RESULT_OK) return@registerForActivityResult
         val uri = res.data?.data ?: tempVideoUri ?: return@registerForActivityResult
         prepareFromUri(uri, isVideo = true)
@@ -96,6 +104,7 @@ class GalleryUploadBottomSheet : BottomSheetDialogFragment() {
     }
 
     private fun prepareFromUri(uri: Uri, isVideo: Boolean) {
+        if (!isAdded || _b == null) return
         b.progress.isVisible = true
         b.btnUpload.isEnabled = false
         b.txtSelected.text = if (isVideo) "Analizando video..." else "Analizando imagen..."
@@ -112,10 +121,12 @@ class GalleryUploadBottomSheet : BottomSheetDialogFragment() {
                     GalleryMediaValidator.prepareImageFromUri(requireContext(), uri)
                 }
             }.onSuccess {
+                if (!isAdded || _b == null) return@onSuccess
                 preparedUpload = it
                 renderPrepared(it)
                 b.progress.isVisible = false
             }.onFailure {
+                if (!isAdded || _b == null) return@onFailure
                 b.progress.isVisible = false
                 b.txtSelected.text = getString(R.string.sin_archivo_seleccionado)
                 showError(it)
@@ -140,6 +151,7 @@ class GalleryUploadBottomSheet : BottomSheetDialogFragment() {
     }
 
     private fun renderPrepared(prepared: GalleryMediaValidator.PreparedUpload) {
+        if (!isAdded || _b == null) return
         val isVideo = prepared.mediaType == GalleryItem.TYPE_VIDEO
 
         val defaultTint = ColorStateList.valueOf(ContextCompat.getColor(requireContext(), R.color.primary))
@@ -173,6 +185,7 @@ class GalleryUploadBottomSheet : BottomSheetDialogFragment() {
     }
 
     private fun uploadNow() {
+        if (!isAdded || _b == null) return
         val prepared = preparedUpload
             ?: return showError(IllegalStateException("Selecciona una imagen o video primero."))
 
@@ -208,6 +221,7 @@ class GalleryUploadBottomSheet : BottomSheetDialogFragment() {
                     uploader = profile
                 )
             }.onSuccess { result ->
+                if (!isAdded || _b == null) return@onSuccess
                 val msg = when (result.status) {
                     GalleryItem.STATUS_APPROVED -> "Contenido publicado."
                     GalleryItem.STATUS_PENDING_ADMIN -> "Contenido enviado a aprobacion superior."
@@ -221,6 +235,7 @@ class GalleryUploadBottomSheet : BottomSheetDialogFragment() {
                 parentFragmentManager.setFragmentResult(REQUEST_KEY, Bundle.EMPTY)
                 dismissAllowingStateLoss()
             }.onFailure {
+                if (!isAdded || _b == null) return@onFailure
                 showError(it)
                 b.progress.isVisible = false
                 b.btnUpload.isEnabled = true
@@ -230,6 +245,7 @@ class GalleryUploadBottomSheet : BottomSheetDialogFragment() {
     }
 
     private fun showError(t: Throwable) {
+        if (!isAdded || _b == null) return
         Toast.makeText(
             requireContext(),
             t.localizedMessage ?: "Operacion no disponible.",
@@ -238,8 +254,10 @@ class GalleryUploadBottomSheet : BottomSheetDialogFragment() {
     }
 
     override fun onDestroyView() {
-        super.onDestroyView()
+        preparedUpload = null
+        tempVideoUri = null
         _b = null
+        super.onDestroyView()
     }
 
     companion object {
