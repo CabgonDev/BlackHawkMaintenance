@@ -61,7 +61,7 @@ class AdminFrequenciesFragment : Fragment() {
             },
             onRestore = { doc ->
                 if (!canEdit) return@AdminFrequenciesAdapter
-                lifecycleScope.launch {
+                viewLifecycleOwnerLiveData.value?.lifecycleScope?.launch {
                     b.progress.isVisible = true
                     val ok = repo.setTombstone(doc.id, false)
                     val list = repo.fetchDraftOnce()
@@ -85,15 +85,16 @@ class AdminFrequenciesFragment : Fragment() {
         // ✅ Lock UI
         b.btnForceUnlock.isVisible = false
         lockReg = repo.observePublishLock { st ->
+            val binding = _b ?: return@observePublishLock
             lastLock = st
             val now = System.currentTimeMillis()
             if (st.isActive(now)) {
                 val until = DateFormat.format("yyyy-MM-dd HH:mm:ss", Date(st.lockedUntil)).toString()
-                b.txtLock.text = "Lock: ACTIVO · by=${st.lockedBy} · until=$until"
-                b.btnForceUnlock.isVisible = canEdit
+                binding.txtLock.text = "Lock: ACTIVO · by=${st.lockedBy} · until=$until"
+                binding.btnForceUnlock.isVisible = canEdit
             } else {
-                b.txtLock.text = "Lock: libre"
-                b.btnForceUnlock.isVisible = false
+                binding.txtLock.text = "Lock: libre"
+                binding.btnForceUnlock.isVisible = false
             }
         }
 
@@ -116,7 +117,7 @@ class AdminFrequenciesFragment : Fragment() {
         b.btnPublish.setOnClickListener {
             if (!canEdit) return@setOnClickListener
 
-            lifecycleScope.launch {
+            viewLifecycleOwnerLiveData.value?.lifecycleScope?.launch {
                 b.progress.isVisible = true
                 b.txtStatus.text = "Preparando publicación…"
 
@@ -143,10 +144,11 @@ class AdminFrequenciesFragment : Fragment() {
         b.progress.isVisible = true
         b.txtStatus.text = "Cargando draft…"
         repo.observeDraft { list ->
-            b.progress.isVisible = false
-            b.txtStatus.text = "Draft: ${list.size} items${if (list.isNotEmpty()) "  ·  Pendiente de publicar" else ""}"
+            val binding = _b ?: return@observeDraft
+            binding.progress.isVisible = false
+            binding.txtStatus.text = "Draft: ${list.size} items${if (list.isNotEmpty()) "  ·  Pendiente de publicar" else ""}"
             adapter.submit(list)
-            b.btnPublish.isEnabled = canEdit && list.isNotEmpty()
+            binding.btnPublish.isEnabled = canEdit && list.isNotEmpty()
         }
     }
 
@@ -162,7 +164,7 @@ class AdminFrequenciesFragment : Fragment() {
             .setTitle("Eliminar (tombstone)")
             .setMessage(msg)
             .setPositiveButton("Marcar") { _, _ ->
-                lifecycleScope.launch {
+                viewLifecycleOwnerLiveData.value?.lifecycleScope?.launch {
                     b.progress.isVisible = true
                     val ok = repo.setTombstone(doc.id, true)
                     val list = repo.fetchDraftOnce()
@@ -191,7 +193,7 @@ class AdminFrequenciesFragment : Fragment() {
             .setTitle("Force Unlock")
             .setMessage(msg)
             .setPositiveButton("Liberar") { _, _ ->
-                lifecycleScope.launch {
+                viewLifecycleOwnerLiveData.value?.lifecycleScope?.launch {
                     b.progress.isVisible = true
                     val ok = repo.forceUnlockWithAudit(actorUid.ifBlank { "unknown" })
                     b.progress.isVisible = false
@@ -259,7 +261,7 @@ class AdminFrequenciesFragment : Fragment() {
     }
 
     private fun doPublishWithLock() {
-        lifecycleScope.launch {
+        viewLifecycleOwnerLiveData.value?.lifecycleScope?.launch {
             b.progress.isVisible = true
             b.txtStatus.text = "Publicando OTA (lock)…"
 
@@ -312,7 +314,7 @@ class AdminFrequenciesFragment : Fragment() {
     }
 
     private fun doImportPublishedReplaceDraft() {
-        lifecycleScope.launch {
+        viewLifecycleOwnerLiveData.value?.lifecycleScope?.launch {
             b.progress.isVisible = true
             b.txtStatus.text = "Importando publicado a Draft…"
 
@@ -390,7 +392,7 @@ class AdminFrequenciesFragment : Fragment() {
 
                 hideKeyboard(bind.root)
 
-                lifecycleScope.launch {
+                viewLifecycleOwnerLiveData.value?.lifecycleScope?.launch {
                     b.progress.isVisible = true
                     val ok = if (doc == null) repo.addDraftItem(model) else repo.updateDraftItem(model)
                     val list = repo.fetchDraftOnce()

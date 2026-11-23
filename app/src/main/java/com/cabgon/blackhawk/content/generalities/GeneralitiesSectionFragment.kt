@@ -38,17 +38,18 @@ class GeneralitiesSectionFragment : Fragment() {
 
         val sectionId = requireArguments().getString(ARG_SECTION_ID).orEmpty()
 
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             val ctx = requireContext().applicationContext
             val outFile = GeneralitiesUpdateManager.generalitiesFile(ctx)
             val loaded = loadSectionFromOta(outFile, sectionId)
+            val binding = _b ?: return@launch
 
-            b.progress.visibility = View.GONE
+            binding.progress.visibility = View.GONE
 
             if (loaded == null) {
-                b.txtTitle.text = "Sección no disponible"
-                b.txtSource.text = "Origen: —"
-               // b.txtSummary.text = "No se encontró información para esta sección."
+                binding.txtTitle.text = "Sección no disponible"
+                binding.txtSource.text = "Origen: —"
+               // binding.txtSummary.text = "No se encontró información para esta sección."
                 adapter.submit(emptyList())
                 return@launch
             }
@@ -57,9 +58,9 @@ class GeneralitiesSectionFragment : Fragment() {
             val tables = section.blocks.filterIsInstance<GeneralitiesTableBlock>()
             val rows = tables.sumOf { it.rows.size }
 
-            b.txtTitle.text = section.title
-            b.txtSource.text = "Origen: OTA"
-            //b.txtSummary.text = "${tables.size} tablas · $rows filas disponibles"
+            binding.txtTitle.text = section.title
+            binding.txtSource.text = "Origen: OTA"
+            //binding.txtSummary.text = "${tables.size} tablas · $rows filas disponibles"
 
             adapter.submit(GeneralitiesBlocksAdapter.buildItems(section))
         }

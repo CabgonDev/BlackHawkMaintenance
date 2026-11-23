@@ -53,8 +53,9 @@ class AdminAuditLogFragment : Fragment() {
         b.txtStatus.text = "Cargando audit log…"
 
         reg = repo.observeAuditLog(limit = 50) { list ->
-            b.progress.visibility = View.GONE
-            b.txtStatus.text = "Audit: ${list.size} eventos"
+            val binding = _b ?: return@observeAuditLog
+            binding.progress.visibility = View.GONE
+            binding.txtStatus.text = "Audit: ${list.size} eventos"
             adapter.submit(list)
         }
     }
@@ -106,7 +107,7 @@ class AdminAuditLogFragment : Fragment() {
             .setTitle("Confirmar Rollback")
             .setMessage(msg)
             .setPositiveButton("Rollback") { _, _ ->
-                lifecycleScope.launch {
+                viewLifecycleOwnerLiveData.value?.lifecycleScope?.launch {
                     b.progress.visibility = View.VISIBLE
                     val ok = repo.rollbackStableToRelease(
                         version = e.version,

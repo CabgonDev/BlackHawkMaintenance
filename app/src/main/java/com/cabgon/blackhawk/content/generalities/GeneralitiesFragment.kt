@@ -55,21 +55,22 @@ class GeneralitiesFragment : Fragment() {
         //b.txtSectionsCount.text = "—"
         //b.txtTablesCount.text = "—"
 
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             val ctx = requireContext().applicationContext
 
             val otaResult = GeneralitiesUpdateManager.checkAndUpdate(ctx)
             val outFile = GeneralitiesUpdateManager.generalitiesFile(ctx)
             val loaded = loadFromOta(outFile)
+            val binding = _b ?: return@launch
 
-            b.progress.visibility = View.GONE
-            b.swipeRefresh.isRefreshing = false
+            binding.progress.visibility = View.GONE
+            binding.swipeRefresh.isRefreshing = false
 
             if (loaded == null || loaded.first.sections.isEmpty()) {
-                b.txtStatus.text = "Sin contenido disponible"
+                binding.txtStatus.text = "Sin contenido disponible"
                 //b.txtStatusDetail.text = "No se encontró información de generalidades ni en OTA ni en local."
-                b.txtSourceChip.text = "SIN DATOS"
-                b.txtChannelChip.text = otaResult.channelUsed.uppercase(Locale.ROOT)
+                binding.txtSourceChip.text = "SIN DATOS"
+                binding.txtChannelChip.text = otaResult.channelUsed.uppercase(Locale.ROOT)
                 //b.txtSectionsCount.text = "0"
                 //b.txtTablesCount.text = "0"
                 adapter.submitList(emptyList())
@@ -91,11 +92,11 @@ class GeneralitiesFragment : Fragment() {
                 it is GeneralitiesUpdateManager.Event.Error || it is GeneralitiesUpdateManager.Event.Skipped
             }
 
-            b.txtSourceChip.text = sourceLabel
-            b.txtChannelChip.text = channelLabel
+            binding.txtSourceChip.text = sourceLabel
+            binding.txtChannelChip.text = channelLabel
             //b.txtSectionsCount.text = sections.size.toString()
             //b.txtTablesCount.text = totalTables.toString()
-            b.txtStatus.text = "Contenido sincronizado por OTA"
+            binding.txtStatus.text = "Contenido sincronizado por OTA"
 
             val statusDetailParts = mutableListOf<String>()
             statusDetailParts += "Canal $channelLabel"

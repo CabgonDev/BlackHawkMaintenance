@@ -66,8 +66,9 @@ class AdminEnRutaFragment : Fragment() {
         b.txtStatus.text = "Cargando…"
 
         repo.observe { list ->
-            b.progress.isVisible = false
-            b.txtStatus.text = "Registros: ${list.size}"
+            val binding = _b ?: return@observe
+            binding.progress.isVisible = false
+            binding.txtStatus.text = "Registros: ${list.size}"
             adapter.submit(list)
         }
     }
@@ -98,7 +99,7 @@ class AdminEnRutaFragment : Fragment() {
                 val now = System.currentTimeMillis()
                 val lastEditDate = DateFormat.format("dd/MM/yyyy HH:mm", Date(now)).toString()
 
-                lifecycleScope.launch {
+                viewLifecycleOwnerLiveData.value?.lifecycleScope?.launch {
                     b.progress.isVisible = true
                     val ok = repo.createDefault(
                         mat = mat,
@@ -124,7 +125,7 @@ class AdminEnRutaFragment : Fragment() {
             .setTitle("Borrar En Ruta")
             .setMessage("Esto borrará el documento en_ruta/$mat y su subcolección recargas.\n¿Continuar?")
             .setPositiveButton("Borrar") { _, _ ->
-                lifecycleScope.launch {
+                viewLifecycleOwnerLiveData.value?.lifecycleScope?.launch {
                     b.progress.isVisible = true
                     val ok = repo.delete(mat)
                     b.progress.isVisible = false

@@ -49,7 +49,7 @@ class AdminGeneralitiesDraftFragment : Fragment() {
             onOpen = { doc -> openEditor(doc) },
             onToggleDeleted = { doc ->
                 if (!canEdit || isBusy) return@AdminGeneralitiesDraftAdapter
-                lifecycleScope.launch {
+                viewLifecycleOwner.lifecycleScope.launch {
                     setBusy(true, "Actualizando estado…")
                     val ok = repo.setDeleted(doc.id, !doc.isDeleted)
                     setBusy(false, if (ok) "Listo." else "No se pudo actualizar.")
@@ -71,7 +71,7 @@ class AdminGeneralitiesDraftFragment : Fragment() {
             if (!canEdit) return@setOnClickListener toast("Solo Developer puede editar.")
             if (isBusy) return@setOnClickListener
 
-            lifecycleScope.launch {
+            viewLifecycleOwner.lifecycleScope.launch {
                 setBusy(true, "Importando desde STABLE…")
                 val res = importService.importFromStableToDraft(requireContext().applicationContext)
                 setBusy(false, res.message)
@@ -84,7 +84,7 @@ class AdminGeneralitiesDraftFragment : Fragment() {
             if (!canEdit) return@setOnClickListener toast("Solo Developer puede editar.")
             if (isBusy) return@setOnClickListener
 
-            lifecycleScope.launch {
+            viewLifecycleOwner.lifecycleScope.launch {
                 setBusy(true, "Publicando STABLE…")
                 val res = publishService.publishStable(requireContext().applicationContext)
                 setBusy(false, res.message)
@@ -100,8 +100,9 @@ class AdminGeneralitiesDraftFragment : Fragment() {
         }
 
         repo.observeDraft { list ->
+            val binding = _b ?: return@observeDraft
             adapter.submitList(list)
-            b.txtCount.text = "Secciones: ${list.count { !it.isDeleted }} · (Incluye eliminadas: ${list.size})"
+            binding.txtCount.text = "Secciones: ${list.count { !it.isDeleted }} · (Incluye eliminadas: ${list.size})"
         }
 
         // Cargar estado OTA del canal stable
@@ -135,13 +136,14 @@ class AdminGeneralitiesDraftFragment : Fragment() {
     }
 
     private fun refreshOtaStatus() {
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             val status = statusService.getStableStatus()
+            val binding = _b ?: return@launch
             if (status == null) {
-                b.txtStatus.text = "OTA: Sin spec (stable.generalities no configurado)"
+                binding.txtStatus.text = "OTA: Sin spec (stable.generalities no configurado)"
                 return@launch
             }
-            b.txtStatus.text = "OTA: stable · v${status.version} · ${status.storagePath}"
+            binding.txtStatus.text = "OTA: stable · v${status.version} · ${status.storagePath}"
         }
     }
 

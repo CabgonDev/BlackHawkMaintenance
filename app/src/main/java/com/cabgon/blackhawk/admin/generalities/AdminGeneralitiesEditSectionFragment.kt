@@ -91,7 +91,7 @@ class AdminGeneralitiesEditSectionFragment : Fragment() {
             )
         } else {
             // cargar
-            lifecycleScope.launch {
+            viewLifecycleOwner.lifecycleScope.launch {
                 val list = repo.fetchDraftOnce()
                 val doc = list.firstOrNull { it.id == id }
                 if (doc == null) {
@@ -173,7 +173,7 @@ class AdminGeneralitiesEditSectionFragment : Fragment() {
             updatedAt = System.currentTimeMillis()
         )
 
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             val ok = if (doc.id.isBlank()) repo.createSection(doc) else repo.updateSection(doc)
             if (ok) {
                 Toast.makeText(requireContext(), "Guardado.", Toast.LENGTH_SHORT).show()

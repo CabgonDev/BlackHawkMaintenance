@@ -41,7 +41,7 @@ class AdminGeneralitiesRollbackFragment : Fragment() {
 
     private fun load() {
         b.txtStatus.text = "Cargando audit logs…"
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             val snap = db.collection("content_admin")
                 .document("audit_root")
                 .collection("audit_logs")
@@ -67,7 +67,7 @@ class AdminGeneralitiesRollbackFragment : Fragment() {
     private fun rollback(item: RollbackItem) {
         val uid = auth.currentUser?.uid ?: return toast("No autenticado.")
 
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             b.txtStatus.text = "Aplicando rollback a v${item.version}…"
 
             // Re-point stable.generalities a releasePath (no al stablePath)
