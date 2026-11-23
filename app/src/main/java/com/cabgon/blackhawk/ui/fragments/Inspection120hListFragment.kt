@@ -10,6 +10,8 @@ import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
+import com.cabgon.blackhawk.R
+import com.cabgon.blackhawk.data.inspection120h.Inspection120hChecklistStore
 import com.cabgon.blackhawk.data.inspection120h.Inspection120hRepository
 import com.cabgon.blackhawk.databinding.FragmentInspection120hListBinding
 import com.cabgon.blackhawk.ui.adapters.Inspection120hListAdapter
@@ -45,6 +47,10 @@ class Inspection120hListFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
 
         if (!ensureOnlineListAccess()) return
+        if (!hasChecklistContent()) {
+            showChecklistUnavailable()
+            return
+        }
 
         adapter = Inspection120hListAdapter(
             onClick = { id ->
@@ -150,6 +156,22 @@ class Inspection120hListFragment : Fragment() {
             return false
         }
         return true
+    }
+
+    private fun hasChecklistContent(): Boolean = runCatching {
+        val checklist = Inspection120hChecklistStore.loadChecklist(requireContext())
+        Inspection120hChecklistStore.flattenItems(checklist).isNotEmpty()
+    }.getOrDefault(false)
+
+    private fun showChecklistUnavailable() {
+        b.tvMetricTotal.text = "0"
+        b.tvMetricOpen.text = "0"
+        b.tvMetricDone.text = "0"
+        b.recycler.isVisible = false
+        b.cardEmpty.isVisible = true
+        b.tvEmptyTitle.setText(R.string.inspection_120h_content_pending_title)
+        b.tvEmptyBody.setText(R.string.inspection_120h_content_pending_body)
+        b.fab.isVisible = false
     }
 
     override fun onDestroyView() {

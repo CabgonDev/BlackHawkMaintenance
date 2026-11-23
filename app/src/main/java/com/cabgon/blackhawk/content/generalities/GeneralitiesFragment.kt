@@ -28,7 +28,7 @@ class GeneralitiesFragment : Fragment() {
             .commit()
     }
 
-    private enum class SourceUsed { OTA, LOCAL }
+    private enum class SourceUsed { OTA }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         _b = FragmentGeneralitiesBinding.inflate(inflater, container, false)
@@ -60,7 +60,7 @@ class GeneralitiesFragment : Fragment() {
 
             val otaResult = GeneralitiesUpdateManager.checkAndUpdate(ctx)
             val outFile = GeneralitiesUpdateManager.generalitiesFile(ctx)
-            val loaded = loadFromOtaOrAsset(ctx, outFile)
+            val loaded = loadFromOta(outFile)
 
             b.progress.visibility = View.GONE
             b.swipeRefresh.isRefreshing = false
@@ -76,7 +76,7 @@ class GeneralitiesFragment : Fragment() {
                 return@launch
             }
 
-            val (manifest, source) = loaded
+            val (manifest, _) = loaded
             val sections = manifest.sections
             val totalTables = sections.sumOf { section -> section.blocks.count { it is GeneralitiesTableBlock } }
             val totalRows = sections.sumOf { section ->
@@ -85,7 +85,7 @@ class GeneralitiesFragment : Fragment() {
 
             adapter.submitList(sections)
 
-            val sourceLabel = if (source == SourceUsed.OTA) "OTA" else "LOCAL"
+            val sourceLabel = "OTA"
             val channelLabel = otaResult.channelUsed.uppercase(Locale.ROOT)
             val hasProblem = otaResult.events.any {
                 it is GeneralitiesUpdateManager.Event.Error || it is GeneralitiesUpdateManager.Event.Skipped
@@ -95,20 +95,12 @@ class GeneralitiesFragment : Fragment() {
             b.txtChannelChip.text = channelLabel
             //b.txtSectionsCount.text = sections.size.toString()
             //b.txtTablesCount.text = totalTables.toString()
-            b.txtStatus.text = if (source == SourceUsed.OTA) {
-                "Contenido sincronizado"
-            } else {
-                "Usando respaldo local"
-            }
+            b.txtStatus.text = "Contenido sincronizado por OTA"
 
             val statusDetailParts = mutableListOf<String>()
-            if (source == SourceUsed.OTA) {
-                statusDetailParts += "Canal $channelLabel"
-                statusDetailParts += "V${GeneralitiesUpdateManager.localVersion(ctx)}"
-            } else {
-                statusDetailParts += "Canal $channelLabel"
-                if (hasProblem) statusDetailParts += "fallback activo"
-            }
+            statusDetailParts += "Canal $channelLabel"
+            statusDetailParts += "V${GeneralitiesUpdateManager.localVersion(ctx)}"
+            if (hasProblem) statusDetailParts += "revisión OTA pendiente"
             statusDetailParts += "${sections.size} secciones"
             statusDetailParts += "$totalTables tablas"
             statusDetailParts += "$totalRows filas"
@@ -117,7 +109,7 @@ class GeneralitiesFragment : Fragment() {
         }
     }
 
-    private suspend fun loadFromOtaOrAsset(ctx: Context, otaFile: File): Pair<GeneralitiesManifest, SourceUsed>? =
+    private suspend fun loadFromOta(otaFile: File): Pair<GeneralitiesManifest, SourceUsed>? =
         withContext(Dispatchers.IO) {
 
             if (otaFile.exists() && otaFile.length() > 50) {
@@ -125,16 +117,6 @@ class GeneralitiesFragment : Fragment() {
                 if (parsed != null && parsed.sections.isNotEmpty()) {
                     return@withContext parsed to SourceUsed.OTA
                 }
-            }
-
-            val assetParsed = runCatching {
-                val json = ctx.assets.open("generalidades/generalidades.json")
-                    .bufferedReader().use { it.readText() }
-                GeneralitiesJson.parse(json)
-            }.getOrNull()
-
-            if (assetParsed != null && assetParsed.sections.isNotEmpty()) {
-                return@withContext assetParsed to SourceUsed.LOCAL
             }
 
             null

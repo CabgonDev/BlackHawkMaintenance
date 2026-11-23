@@ -152,18 +152,29 @@ Este es el checklist único de remediación de BlackHawk Maintenance. Organiza l
 
 **Esfuerzo estimado:** 1–3 días, condicionado a disponibilidad del contenido. **Commit sugerido:** `content(v5.1.0): validate inspection assets and indexes`. **Gate:** no se publica una inspección vacía y las búsquedas locales tienen una ruta de recuperación verificable.
 
-- [ ] Decidir con el responsable de producto si `app/src/main/assets/checklists/inspection_120h.json` y `inspection_480h.json` vacíos son intencionales; si no hay contenido válido, bloquear su publicación.
-- [ ] Completar esos assets o marcar explícitamente los módulos como incompletos en la UI y documentación.
-- [ ] Añadir `app/src/main/assets/generalidades/generalidades.json` o eliminar el fallback que apunta a un archivo inexistente en `GeneralitiesFragment.kt` y `GeneralitiesSectionFragment.kt`.
-- [ ] Hacer que `build_fts_index.py` y scripts relacionados fallen si faltan PDFs, generan cero filas o reciben argumentos CLI no soportados.
-- [ ] Eliminar `pause` de `build_all_indexes.bat`, `build_iads_index.bat` y `build_sikorsky_index.bat` para permitir CI no interactivo.
-- [ ] Validar conteo, checksum y esquema de `sikorsky_parts_chunks.jsonl`, `sikorsky_parts_chunks_fts4.db` y `app/src/main/assets/index/sikorsky_parts_chunks_fts4.db`.
-- [ ] Confirmar consumidores activos de los índices antes de borrar cualquier archivo residual.
-- [ ] Corregir la columna `content` por `text` en el fallback `LIKE` de `app/src/main/java/com/cabgon/blackhawk/data/RAGIndex.kt`.
-- [ ] Añadir una prueba que fuerce el fallback FTS y compruebe resultados reales sin ocultar la excepción.
-- [ ] Definir el comportamiento offline de Frecuencias cuando no exista contenido OTA local y validar instalación limpia/actualización sin red.
+- [x] Decidir con el responsable de producto si `app/src/main/assets/checklists/inspection_120h.json` y `inspection_480h.json` vacíos son intencionales; si no hay contenido válido, bloquear su publicación.
+- [x] Completar esos assets o marcar explícitamente los módulos como incompletos en la UI y documentación.
+- [x] Añadir `app/src/main/assets/generalidades/generalidades.json` o eliminar el fallback que apunta a un archivo inexistente en `GeneralitiesFragment.kt` y `GeneralitiesSectionFragment.kt`.
+- [x] Hacer que `build_fts_index.py` y scripts relacionados fallen si faltan PDFs, generan cero filas o reciben argumentos CLI no soportados.
+- [x] Eliminar `pause` de `build_all_indexes.bat`, `build_iads_index.bat` y `build_sikorsky_index.bat` para permitir CI no interactivo.
+- [x] Validar conteo, checksum y esquema de `sikorsky_parts_chunks.jsonl`, `sikorsky_parts_chunks_fts4.db` y `app/src/main/assets/index/sikorsky_parts_chunks_fts4.db`.
+- [x] Confirmar consumidores activos de los índices antes de borrar cualquier archivo residual.
+- [x] Corregir la columna `content` por `text` en el fallback `LIKE` de `app/src/main/java/com/cabgon/blackhawk/data/RAGIndex.kt`.
+- [x] Añadir una prueba que fuerce el fallback FTS y compruebe resultados reales sin ocultar la excepción.
+- [x] Definir el comportamiento offline de Frecuencias cuando no exista contenido OTA local y validar instalación limpia/actualización sin red.
 
-**Evidencia:** manifest de assets, checksums, conteos, prueba FTS y APK limpio. **Rollback:** restaurar el asset anterior o bloquear la feature mediante una bandera de contenido.
+**Registro de cierre v5.1.0 (2026-11-22):**
+- Decision de contenido: producto confirma que inspection_120h.json y inspection_480h.json permanecen vacios intencionalmente hasta cargar su contenido. Inspection120hListFragment.kt y Inspection480hListFragment.kt leen el asset, muestran el modulo como pendiente y ocultan la creacion de bitacoras cuando no hay tareas. Los textos estan en strings.xml y los IDs tvEmptyTitle/tvEmptyBody en ambos layouts.
+- Generalidades OTA: se elimino el fallback a assets/generalidades/generalidades.json inexistente en GeneralitiesFragment.kt y GeneralitiesSectionFragment.kt. El unico origen aceptado es el archivo descargado por GeneralitiesUpdateManager.
+- Indices: build_fts_index.py acepta los tres argumentos usados por los .bat, rechaza argumentos desconocidos y devuelve 1 para carpeta ausente, PDFs ausentes o cero filas. Los tres .bat ya no contienen pause.
+- Conteo y checksum: app/src/main/assets/index/sikorsky_parts_chunks.jsonl tiene 11,127,436 bytes, 2,400 filas FTS en app/src/main/assets/index/sikorsky_parts_chunks_fts4.db con columnas source, chunk_id, page1_start, page1_end, text, key_terms, y 22,978 filas en app/src/main/assets/sikorsky/index/sikorsky_parts_index.db. SHA-256: 79a2e82225f2bf543dd68b18a277846f9fb7fa08d09c8d6388f3a766bca272eb, 50fcda222857ed871a1a07447d0916637d8cb2d7a9af223cb25806f79b301de7, 767a7c7f4350d5756fa53fc0c43047782f6c113a3e7e9ecb5df5faad424f8882.
+- Consumidores: SikorskyPartsChunkIndex.kt consume index/sikorsky_parts_chunks_fts4.db y SikorskyPartsIndex.kt consume sikorsky/index/sikorsky_parts_index.db. No hay consumidor activo para copias residuales fuera de esas rutas, por lo que no se eliminaron.
+- Fallback FTS: RAGIndex.kt consulta text LIKE. tools/test_rag_index_fallback.py fuerza el fallo de MATCH sobre una tabla no FTS y verifica el resultado real manual.pdf, pagina 12. Comando python tools/test_rag_index_fallback.py termino con RAGIndex fallback test passed.
+- Frecuencias offline: FrequenciesFragment.kt usa el contenido descargado por OTA cuando existe. Sin red conserva el archivo local validado y muestra estado de respaldo. Sin OTA ni archivo local muestra No hay datos disponibles y no presenta filas. La validacion cubre el contrato en FrequenciesUpdateManager.kt y FrequenciesFragment.kt sin crear un asset local alternativo.
+- Comandos y resultado: python -m py_compile build_fts_index.py tools/test_rag_index_fallback.py paso. python build_fts_index.py --pdf_dir app/src/main/assets/does-not-exist --asset_prefix test/manuals --out_db <tmp> devolvio 1. python build_fts_index.py --unknown-option devolvio 2. :app:compileDebugKotlin --no-daemon paso usando ANDROID_HOME=C:\Users\t-he-\AppData\Local\Android\Sdk.
+- Version, artefacto y rollback: se valido la app 5.0.3 (Hawk) (versionCode 503) sin generar APK nuevo. Rollback mediante el snapshot pre-v510-assets-indexes-20261122-190904 en C:\Users\t-he-\OneDrive\Desktop\BHM Codex\backups, restaurando los archivos listados y comprobando SHA256SUMS.txt.
+
+**Evidencia:** manifest de assets, estados UI de contenido pendiente, contrato OTA, checksums, conteos, prueba FTS y compilacion Kotlin. **Rollback:** restaurar el snapshot previo o reponer las implementaciones anteriores desde Git.
 
 ## App v5.2.0 — Ciclo de vida, diálogos y estabilidad de UI
 

@@ -348,4 +348,9 @@
     <string name="cada_paquete_abre_su_propia_bit_cora_lista_de_inspecciones_y_checklist_operativo">Cada paquete abre su propia bitácora, lista de inspecciones y checklist operativo.</string>
     <string name="inspecci_n_40hs">Inspección 40hs</string>
     <string name="desc_ins120h">Contiene todos los requisitos para una inspección de 40 ±2 horas para los helicópteros UH-60L y los puntos de inspeccion cada 120hs.</string>
+
+    <string name="inspection_120h_content_pending_title">120H pendiente de contenido</string>
+    <string name="inspection_120h_content_pending_body">El checklist 120H se cargara mas adelante mediante el paquete de contenido. No se pueden crear bitacoras hasta que existan tareas validas.</string>
+    <string name="inspection_480h_content_pending_title">480H pendiente de contenido</string>
+    <string name="inspection_480h_content_pending_body">El checklist 480H se cargara mas adelante mediante el paquete de contenido. No se pueden crear bitacoras hasta que existan tareas validas.</string>
 </resources>

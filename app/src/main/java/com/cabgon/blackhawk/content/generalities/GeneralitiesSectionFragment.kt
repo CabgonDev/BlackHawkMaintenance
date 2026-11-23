@@ -1,6 +1,5 @@
 package com.cabgon.blackhawk.content.generalities
 
-import android.content.Context
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -21,7 +20,7 @@ class GeneralitiesSectionFragment : Fragment() {
 
     private val adapter = GeneralitiesBlocksAdapter()
 
-    private enum class SourceUsed { OTA, LOCAL }
+    private enum class SourceUsed { OTA }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         _b = FragmentGeneralitySectionBinding.inflate(inflater, container, false)
@@ -42,7 +41,7 @@ class GeneralitiesSectionFragment : Fragment() {
         lifecycleScope.launch {
             val ctx = requireContext().applicationContext
             val outFile = GeneralitiesUpdateManager.generalitiesFile(ctx)
-            val loaded = loadSectionFromOtaOrAsset(ctx, outFile, sectionId)
+            val loaded = loadSectionFromOta(outFile, sectionId)
 
             b.progress.visibility = View.GONE
 
@@ -54,20 +53,19 @@ class GeneralitiesSectionFragment : Fragment() {
                 return@launch
             }
 
-            val (section, source) = loaded
+            val (section, _) = loaded
             val tables = section.blocks.filterIsInstance<GeneralitiesTableBlock>()
             val rows = tables.sumOf { it.rows.size }
 
             b.txtTitle.text = section.title
-            b.txtSource.text = if (source == SourceUsed.OTA) "Origen: OTA" else "Origen: Local"
+            b.txtSource.text = "Origen: OTA"
             //b.txtSummary.text = "${tables.size} tablas · $rows filas disponibles"
 
             adapter.submit(GeneralitiesBlocksAdapter.buildItems(section))
         }
     }
 
-    private suspend fun loadSectionFromOtaOrAsset(
-        ctx: Context,
+    private suspend fun loadSectionFromOta(
         otaFile: File,
         sectionId: String
     ): Pair<GeneralitiesSection, SourceUsed>? = withContext(Dispatchers.IO) {
@@ -77,15 +75,6 @@ class GeneralitiesSectionFragment : Fragment() {
             val sec = parsed?.sections?.firstOrNull { it.id == sectionId }
             if (sec != null) return@withContext sec to SourceUsed.OTA
         }
-
-        val assetParsed = runCatching {
-            val json = ctx.assets.open("generalidades/generalidades.json")
-                .bufferedReader().use { it.readText() }
-            GeneralitiesJson.parse(json)
-        }.getOrNull()
-
-        val sec2 = assetParsed?.sections?.firstOrNull { it.id == sectionId }
-        if (sec2 != null) return@withContext sec2 to SourceUsed.LOCAL
 
         null
     }

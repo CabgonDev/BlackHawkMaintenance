@@ -113,7 +113,7 @@ class RAGIndex(private val db: SQLiteDatabase) : Closeable {
             val likeSql = """
                 SELECT manual, page, '' AS sn, 0.0 AS sc
                 FROM pages_fts
-                WHERE manual LIKE '%' || ? || '%' OR content LIKE '%' || ? || '%'
+                WHERE manual LIKE '%' || ? || '%' OR text LIKE '%' || ? || '%'
                 LIMIT ?
             """.trimIndent()
 

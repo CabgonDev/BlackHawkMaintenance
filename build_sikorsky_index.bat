@@ -1,13 +1,13 @@
 @echo off
 REM ====================================================
-REM Construye índice FTS para paquete Sikorsky (BlackHawk)
-REM Requiere: Python 3 y PyMuPDF (pip install pymupdf==1.24.9)
+REM Construye indice FTS para paquete Sikorsky (BlackHawk)
+REM Requiere Python 3 y PyMuPDF (pip install pymupdf==1.24.9)
 REM ====================================================
 
 setlocal
 cd /d "%~dp0"
 
-echo [INFO] Generando índice FTS para Sikorsky...
+echo [INFO] Generando indice FTS para Sikorsky...
 
 python build_fts_index.py ^
   --pdf_dir "app/src/main/assets/sikorsky/manuals" ^
@@ -15,10 +15,8 @@ python build_fts_index.py ^
   --out_db "app/src/main/assets/sikorsky/index/blackhawk_sikorsky_fts.db"
 
 if %errorlevel% neq 0 (
-    echo [ERROR] Falló la generación del índice Sikorsky.
-    pause
+    echo [ERROR] Fallo la generacion del indice Sikorsky.
     exit /b 1
 )
 
-echo [OK] Base de datos creada correctamente en: app/src/main/assets/sikorsky/index/
-pause
+echo [OK] Base de datos creada en: app/src/main/assets/sikorsky/index/
