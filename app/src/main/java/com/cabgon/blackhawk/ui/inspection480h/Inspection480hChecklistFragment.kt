@@ -34,6 +34,8 @@ import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
@@ -41,8 +43,6 @@ import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.concurrent.atomic.AtomicBoolean
-
 class Inspection480hChecklistFragment : Fragment() {
 
     private var _b: FragmentInspection480hChecklistBinding? = null
@@ -760,17 +760,10 @@ class Inspection480hChecklistFragment : Fragment() {
         ui.progress.progress = 0
         ui.txtMsg.text = "Preparando encabezado…\n0%"
 
-        val running = AtomicBoolean(true)
-        val finalized = AtomicBoolean(false)
-
-        val updater = Thread {
+        val progressJob = viewLifecycleOwner.lifecycleScope.launch {
             var pct = 0
-            while (running.get()) {
-                try {
-                    Thread.sleep(120L)
-                } catch (_: InterruptedException) {
-                    break
-                }
+            while (isActive) {
+                delay(120L)
 
                 val step = when {
                     pct < 40 -> 4
@@ -780,19 +773,15 @@ class Inspection480hChecklistFragment : Fragment() {
                 }
 
                 pct = (pct + step).coerceAtMost(98)
+                if (!isActive) break
 
-                ui.txtMsg.post {
-                    if (!finalized.get()) {
-                        val msg = progressStageMessage(pct)
-                        ui.progress.progress = pct
-                        ui.txtMsg.text = "$msg\n$pct%"
-                    }
-                }
+                val msg = progressStageMessage(pct)
+                ui.progress.progress = pct
+                ui.txtMsg.text = "$msg\n$pct%"
             }
         }
-        updater.start()
 
-        viewLifecycleOwner.lifecycleScope.launch {
+        val exportJob = viewLifecycleOwner.lifecycleScope.launch {
             val uri = withContext(Dispatchers.Default) {
                 val pdfEpoch = if (h.state == "closed") {
                     h.closedAt ?: h.lastSavedAt ?: h.fechaEpochMillis
@@ -835,11 +824,11 @@ class Inspection480hChecklistFragment : Fragment() {
                 )
             }
 
-            running.set(false)
-            finalized.set(true)
+            progressJob.cancel()
 
             if (uri != null) {
                 ui.txtMsg.post {
+                    if (!isAdded || _b == null) return@post
                     ui.progress.progress = 100
                     ui.txtMsg.text = "Completado\n100%"
 
@@ -855,15 +844,18 @@ class Inspection480hChecklistFragment : Fragment() {
                 }
 
                 ui.txtMsg.postDelayed({
+                    if (!isAdded || _b == null) return@postDelayed
                     ui.dialog.dismiss()
                 }, 600L)
             } else {
                 ui.txtMsg.post {
+                    if (!isAdded || _b == null) return@post
                     ui.dialog.dismiss()
                 }
                 Toast.makeText(requireContext(), "No se pudo exportar el PDF", Toast.LENGTH_SHORT).show()
             }
         }
+        exportJob.invokeOnCompletion { progressJob.cancel() }
     }
 
     private data class PdfProgressUI(

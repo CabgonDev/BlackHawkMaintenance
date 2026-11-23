@@ -28,10 +28,10 @@ import com.cabgon.blackhawk.ui.preflight.PreflightChecklistAdapter
 import com.cabgon.blackhawk.ui.preflight.SignatureView
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.concurrent.atomic.AtomicBoolean
-
 class PreflightChecklistFragment : Fragment() {
 
     private var _b: FragmentPreflightChecklistBinding? = null
@@ -394,17 +394,10 @@ class PreflightChecklistFragment : Fragment() {
         ui.progress.progress = 0
         ui.txtMsg.text = "Preparando encabezado…\n0%"
 
-        val running = AtomicBoolean(true)
-        val finalized = AtomicBoolean(false)
-
-        val updater = Thread {
+        val progressJob = viewLifecycleOwner.lifecycleScope.launch {
             var pct = 0
-            while (running.get()) {
-                try {
-                    Thread.sleep(120L)
-                } catch (_: InterruptedException) {
-                    break
-                }
+            while (isActive) {
+                delay(120L)
 
                 val step = when {
                     pct < 40 -> 4
@@ -414,19 +407,15 @@ class PreflightChecklistFragment : Fragment() {
                 }
 
                 pct = (pct + step).coerceAtMost(98)
+                if (!isActive) break
 
-                ui.txtMsg.post {
-                    if (!finalized.get()) {
-                        val msg = progressStageMessage(pct)
-                        ui.progress.progress = pct
-                        ui.txtMsg.text = "$msg\n$pct%"
-                    }
-                }
+                val msg = progressStageMessage(pct)
+                ui.progress.progress = pct
+                ui.txtMsg.text = "$msg\n$pct%"
             }
         }
-        updater.start()
 
-        viewLifecycleOwner.lifecycleScope.launch {
+        val exportJob = viewLifecycleOwner.lifecycleScope.launch {
             val checkedByOrderIndex = items.associate { it.orderIndex to it.checked }
 
             val uri = withContext(Dispatchers.Default) {
@@ -456,11 +445,11 @@ class PreflightChecklistFragment : Fragment() {
                 )
             }
 
-            running.set(false)
-            finalized.set(true)
+            progressJob.cancel()
 
             if (uri != null) {
                 ui.txtMsg.post {
+                    if (!isAdded || _b == null) return@post
                     ui.progress.progress = 100
                     ui.txtMsg.text = "Completado\n100%"
 
@@ -472,6 +461,7 @@ class PreflightChecklistFragment : Fragment() {
                 PdfExporter.openPdf(requireContext(), uri)
 
                 ui.txtMsg.postDelayed({
+                    if (!isAdded || _b == null) return@postDelayed
                     if (ui.dialog.isShowing) {
                         ui.dialog.dismiss()
                     }
@@ -479,11 +469,13 @@ class PreflightChecklistFragment : Fragment() {
                 }, 450L)
             } else {
                 ui.txtMsg.post {
+                    if (!isAdded || _b == null) return@post
                     ui.dialog.dismiss()
                 }
                 Toast.makeText(requireContext(), "No se pudo exportar el PDF", Toast.LENGTH_SHORT).show()
             }
         }
+        exportJob.invokeOnCompletion { progressJob.cancel() }
     }
 
     private data class PdfProgressUI(
