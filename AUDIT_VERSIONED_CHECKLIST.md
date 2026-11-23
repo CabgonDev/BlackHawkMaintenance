@@ -192,7 +192,10 @@ Este es el checklist único de remediación de BlackHawk Maintenance. Organiza l
   - Implementacion: PreflightChecklistFragment.kt, Inspection40hChecklistFragment.kt, Inspection120hChecklistFragment.kt y Inspection480hChecklistFragment.kt sustituyen Thread, AtomicBoolean y Thread.sleep por progressJob en viewLifecycleOwner.lifecycleScope. El trabajo de exportacion se ejecuta en exportJob y cancela progressJob al completarse, fallar o cancelarse.
   - Validacion: rg no encuentra Thread, AtomicBoolean, Thread.sleep, running.set ni finalized.set en los cuatro fragmentos. :app:compileDebugKotlin --no-daemon termino con BUILD SUCCESSFUL despues de limpiar app/build.
   - Rollback: restaurar los cuatro fragmentos y AUDIT_VERSIONED_CHECKLIST.md desde pre-v520-pdf-20261122-195422 y comprobar SHA256SUMS.txt.
-- [ ] Capturar excepciones de `.await()` en `app/src/main/java/com/cabgon/blackhawk/admin/generalities/AdminGeneralitiesRollbackFragment.kt` con estados visibles y logs seguros.
+- [x] Capturar excepciones de `.await()` en `app/src/main/java/com/cabgon/blackhawk/admin/generalities/AdminGeneralitiesRollbackFragment.kt` con estados visibles y logs seguros.
+  - Implementacion: AdminGeneralitiesRollbackFragment.kt conserva CancellationException, captura las demas excepciones de lectura y escritura Firestore, registra Log.e con contexto seguro, actualiza el estado visible y muestra mensajes accionables. Los callbacks comprueban _b antes de tocar la vista y toast descarta la vista destruida.
+  - Validacion: :app:compileDebugKotlin --no-daemon termino con BUILD SUCCESSFUL usando ANDROID_HOME=C:\Users\t-he-\AppData\Local\Android\Sdk.
+  - Rollback: restaurar AdminGeneralitiesRollbackFragment.kt y AUDIT_VERSIONED_CHECKLIST.md desde pre-v520-rollback-20261122-202718 y comprobar SHA256SUMS.txt.
 - [ ] Reemplazar catches vacíos por errores tipados, recuperación y mensajes accionables.
 - [ ] Corregir el fallback abierto de red de `app/src/main/java/com/cabgon/blackhawk/ui/StartupActivity.kt` con timeout, estado desconocido y reintento.
 - [ ] Convertir `CreateInspection40hDialogFragment.kt`, `CreateInspection120hDialogFragment.kt`, `CreateInspection480hDialogFragment.kt` y `PreflightNewDialog.kt` a constructor vacío, `arguments` serializables y `setFragmentResult`.
