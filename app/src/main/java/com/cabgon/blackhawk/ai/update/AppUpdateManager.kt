@@ -11,6 +11,7 @@ import androidx.core.content.edit
 import androidx.core.net.toUri
 import com.cabgon.blackhawk.BuildConfig
 import com.cabgon.blackhawk.ai.await
+import com.cabgon.blackhawk.util.DownloadedFileCommit
 import com.google.firebase.Firebase
 import com.google.firebase.storage.FileDownloadTask
 import com.google.firebase.storage.OnProgressListener
@@ -18,7 +19,10 @@ import com.google.firebase.remoteconfig.remoteConfig
 import com.google.firebase.storage.storage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -31,6 +35,8 @@ object AppUpdateManager {
 
     private const val STABLE_CHANNEL = "stable"
     private const val STABLE_APK_PREFIX = "ai/stable/apk/"
+    private val downloadLock = Mutex()
+    private val temporaryApkName = Regex("update_[0-9]+(?:_[0-9]+)?[.]apk[.]tmp")
 
     // prefs para recordar el APK descargado
     private const val PREFS_NAME = "bhm_app_update"
@@ -122,15 +128,24 @@ object AppUpdateManager {
         context: Context,
         apk: ApkSpec,
         onProgress: ((Long, Long) -> Unit)? = null
-    ): Boolean = withContext(Dispatchers.IO) {
+    ): Boolean = downloadLock.withLock {
+        downloadApk(context, apk, onProgress)
+    }
 
+    private suspend fun downloadApk(
+        context: Context,
+        apk: ApkSpec,
+        onProgress: ((Long, Long) -> Unit)?
+    ): Boolean = withContext(Dispatchers.IO) {
         val outDir = File(context.cacheDir, "updates").apply { mkdirs() }
-        val tmp = File(outDir, "update_${apk.versionCode}.apk.tmp")
+        // A killed process cannot run the previous download's finally block.
+        outDir.listFiles()?.forEach { file ->
+            if (file.isFile && temporaryApkName.matches(file.name)) file.delete()
+        }
+        val tmp = File.createTempFile("update_${apk.versionCode}_", ".apk.tmp", outDir)
         val out = File(outDir, "update_${apk.versionCode}.apk")
 
-        runCatching {
-            if (tmp.exists()) tmp.delete()
-
+        try {
             require(apk.storagePath.startsWith(STABLE_APK_PREFIX)) {
                 "Ruta de actualización fuera del prefijo estable"
             }
@@ -174,13 +189,9 @@ object AppUpdateManager {
             Log.d(TAG, "APK sha256 OK")
 
             validateApkIdentity(context, tmp, apk.versionCode)
+            ensureActive()
 
-            if (out.exists()) out.delete()
-            val renamed = tmp.renameTo(out)
-            if (!renamed) {
-                tmp.copyTo(out, overwrite = true)
-                tmp.delete()
-            }
+            DownloadedFileCommit.commit(tmp, out)
 
             // Guardar ruta del APK descargado con KTX edit{}
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -195,15 +206,13 @@ object AppUpdateManager {
             }
 
             true
-        }.getOrElse {
-            if (it is CancellationException) {
-                Log.d(TAG, "downloadAndPromptInstall cancelled: ${it.message}")
-                throw it
-            }
-
-            Log.w(TAG, "downloadAndPromptInstall failed: ${it.message}", it)
-            if (tmp.exists()) tmp.delete()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Log.w(TAG, "downloadAndPromptInstall failed", error)
             false
+        } finally {
+            tmp.delete()
         }
     }
 

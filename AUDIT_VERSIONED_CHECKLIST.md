@@ -211,8 +211,12 @@ Este es el checklist único de remediación de BlackHawk Maintenance. Organiza l
 - [x] Probar recreación de cada diálogo con rotación, cambio de fuente, modo oscuro y proceso eliminado.
   - Los argumentos de cada diálogo conservan la fecha de apertura. Las listas 120H y 480H comprueban el contenido antes de consumir resultados pendientes.
   - En un teléfono Android 16 (API 36), una compilación de prueba con identificador propio ejecutó los cuatro diálogos reales. Cada uno conservó los datos de prueba y la fecha tras rotación, fuente al 130 %, cambio a modo oscuro y eliminación del proceso en segundo plano. Al restaurar la misma tarea con un PID nuevo, cada diálogo entregó un resultado al confirmar. La prueba aisló la interfaz de los repositorios y Firebase.
-- [ ] Garantizar `startForeground()` temprano y manejo de `intent == null`, cancelación y parámetros inválidos en `app/src/main/java/com/cabgon/blackhawk/ui/UpdateDownloadService.kt`.
-- [ ] Implementar `onTimeout()` y `FOREGROUND_SERVICE_TYPE_DATA_SYNC` cuando corresponda; probar descarga larga, reinicio y timeout del sistema.
+- [x] Garantizar `startForeground()` temprano y manejo de `intent == null`, cancelación y parámetros inválidos en `app/src/main/java/com/cabgon/blackhawk/ui/UpdateDownloadService.kt`.
+  - El servicio entra en primer plano antes de validar los extras. Serializa la cancelación y la finalización en el hilo principal, ignora inicios duplicados y mantiene `START_NOT_STICKY`.
+  - Validado en Android 16/API 36 con una solicitud inválida y una descarga de prueba cancelada. La ruta de intent nulo se revisó en el código.
+- [x] Implementar `onTimeout()` y `FOREGROUND_SERVICE_TYPE_DATA_SYNC` cuando corresponda; probar descarga larga, reinicio y timeout del sistema.
+  - El servicio declara y solicita el tipo `dataSync`. El timeout cancela el trabajo y detiene el servicio. El gestor de descarga elimina los temporales de intentos interrumpidos y reutiliza el reemplazo de archivos con recuperación.
+  - En Android 16/API 36, un servidor local mantuvo una descarga pendiente. Se verificaron cancelación, reinicio tras detener el proceso y la llamada real de Android a `onTimeout` con un límite temporal de 12 segundos. El servicio se detuvo, la caché de prueba quedó limpia y se restauró el límite original. Pasaron `:app:check` y `:app:assembleDebug`.
 - [ ] Implementar `onCleared()` en `app/src/main/java/com/cabgon/blackhawk/ui/enruta/EnRutaViewModel.kt` para detener `SnapshotListener`.
 - [ ] Llamar `translator.close()` en `app/src/main/java/com/cabgon/blackhawk/ui/fragments/AiQueryFragment.kt` y liberar todos los `Closeable` de SQLite, ML Kit y archivos en éxito, error y cancelación.
 - [ ] Evitar dobles `popBackStack()` cuando la validación de red corre desde `onViewCreated()` y `onResume()`.
