@@ -309,6 +309,9 @@
     <string name="startup_cellular_download_unknown">Estás usando datos celulares. No se pudo determinar el tamaño de la descarga; los manuales pueden consumir una cantidad considerable de datos. ¿Deseas continuar?</string>
     <string name="startup_download_problem_title">Descarga pendiente</string>
     <string name="startup_download_retry">Reintentar</string>
+    <string name="startup_network_checking">Comprobando conexion...</string>
+    <string name="startup_network_unknown">No se pudo verificar la conexion. Revisa la red y reintenta.</string>
+    <string name="startup_network_retry">Reintentar comprobacion</string>
     <string name="startup_downloads_offline">Sin conexión. Puedes reintentar al conectarte o entrar con el contenido disponible.</string>
     <string name="startup_download_check_failed">No se pudo comprobar la actualización. Reintenta con una conexión estable.</string>
     <string name="startup_download_timeout">La actualización no terminó. Se conserva el contenido descargado; puedes reintentar.</string>

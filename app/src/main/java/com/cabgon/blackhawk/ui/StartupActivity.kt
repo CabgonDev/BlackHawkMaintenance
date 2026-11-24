@@ -62,6 +62,7 @@ class StartupActivity : AppCompatActivity() {
     private var readyToEnter = false
     private val downloadProgress = DownloadProgressTracker()
     private var updateJob: Job? = null
+    private var startupNetworkJob: Job? = null
     private var updateGeneration = 0
     private var downloadProblemDialog: AlertDialog? = null
 
@@ -110,6 +111,9 @@ class StartupActivity : AppCompatActivity() {
         const val SPLASH_EXIT_ANIM_MS = 360L
         const val ACCESS_CHECK_TIMEOUT_MS = 5_500L
         const val APP_CHECK_TIMEOUT_MS = 5_500L
+        const val STARTUP_NETWORK_CHECK_TIMEOUT_MS = 4_000L
+        const val STARTUP_NETWORK_RETRY_DELAY_MS = 300L
+        const val STARTUP_NETWORK_MAX_ATTEMPTS = 3
         const val MIN_USABLE_STARTUP_DOWNLINK_KBPS = 512
         const val AI_UPDATE_TIMEOUT_MS = 120_000L
         const val MANUAL_UPDATE_TIMEOUT_MS = 300_000L
@@ -251,22 +255,7 @@ class StartupActivity : AppCompatActivity() {
         b.btnSikorsky.isEnabled = false
         b.btnEnter.isEnabled = false
 
-        val startupNetwork = readStartupNetworkStatus(applicationContext)
-        if (!startupNetwork.hasValidatedInternet) {
-            continueOfflineFlow()
-            return
-        }
-
-        // LoginActivity already validated the profile and device binding in this process.
-        // Keep Startup responsible for package selection and update checks without repeating
-        // the access validation screen immediately after a successful login.
-        if (accessAlreadyValidated) {
-            continueApprovedFlow(forceUpdateVerification)
-            return
-        }
-
-        // ✅ Gate online
-        verifyAccessThenContinue(currentUser.uid, forceUpdateVerification)
+        startStartupNetworkCheck(accessAlreadyValidated, forceUpdateVerification, currentUser.uid)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -537,6 +526,7 @@ class StartupActivity : AppCompatActivity() {
         }
         splashReleaseJob?.cancel()
         updateJob?.cancel()
+        startupNetworkJob?.cancel()
         downloadProblemDialog?.dismiss()
     }
 
@@ -608,6 +598,7 @@ class StartupActivity : AppCompatActivity() {
         b.txtBrandTitle.visibility = View.VISIBLE
         b.btnEnter.visibility = View.VISIBLE
         b.btnEnter.isEnabled = true
+        b.btnEnter.text = getString(R.string.entrar)
 
         b.txtBrandTitle.alpha = 0f
         b.btnEnter.alpha = 0f
@@ -907,39 +898,127 @@ class StartupActivity : AppCompatActivity() {
         showEnterUi()
     }
 
+    private enum class StartupNetworkState {
+        ONLINE,
+        OFFLINE,
+        UNKNOWN
+    }
+
     private data class StartupNetworkStatus(
-        val hasValidatedInternet: Boolean,
+        val state: StartupNetworkState,
         val estimatedDownKbps: Int,
         val isLikelySlow: Boolean
     )
+
+    private fun startStartupNetworkCheck(
+        accessAlreadyValidated: Boolean,
+        forceUpdateVerification: Boolean,
+        uid: String
+    ) {
+        startupNetworkJob?.cancel()
+        startupNetworkJob = lifecycleScope.launch {
+            showProgressUi(getString(R.string.startup_network_checking))
+            when (awaitStartupNetworkStatus(applicationContext).state) {
+                StartupNetworkState.ONLINE -> {
+                    // LoginActivity already validated the profile and device binding in this process.
+                    // Keep Startup responsible for package selection and update checks without repeating
+                    // the access validation screen immediately after a successful login.
+                    if (accessAlreadyValidated) {
+                        continueApprovedFlow(forceUpdateVerification)
+                    } else {
+                        verifyAccessThenContinue(uid, forceUpdateVerification)
+                    }
+                }
+                StartupNetworkState.OFFLINE -> continueOfflineFlow()
+                StartupNetworkState.UNKNOWN -> showStartupNetworkRetryUi(
+                    accessAlreadyValidated,
+                    forceUpdateVerification,
+                    uid
+                )
+            }
+        }
+    }
+
+    private fun showStartupNetworkRetryUi(
+        accessAlreadyValidated: Boolean,
+        forceUpdateVerification: Boolean,
+        uid: String
+    ) {
+        readyToEnter = false
+        hideManualDownloadProgress()
+
+        b.selectionBlock.visibility = View.GONE
+        b.centerBlock.visibility = View.VISIBLE
+        b.pbOta.visibility = View.GONE
+        b.txtOtaStatus.visibility = View.VISIBLE
+        b.txtOtaStatus.text = getString(R.string.startup_network_unknown)
+        b.txtBrandTitle.visibility = View.GONE
+        b.btnEnter.visibility = View.VISIBLE
+        b.btnEnter.text = getString(R.string.startup_network_retry)
+        b.btnEnter.isEnabled = true
+        b.btnEnter.alpha = 1f
+        b.btnEnter.setOnClickListener {
+            startStartupNetworkCheck(accessAlreadyValidated, forceUpdateVerification, uid)
+        }
+    }
+
+    private suspend fun awaitStartupNetworkStatus(ctx: Context): StartupNetworkStatus {
+        return withTimeoutOrNull(STARTUP_NETWORK_CHECK_TIMEOUT_MS.milliseconds) {
+            var latest = StartupNetworkStatus(
+                state = StartupNetworkState.UNKNOWN,
+                estimatedDownKbps = 0,
+                isLikelySlow = false
+            )
+            repeat(STARTUP_NETWORK_MAX_ATTEMPTS) { attempt ->
+                latest = readStartupNetworkStatus(ctx)
+                if (latest.state != StartupNetworkState.UNKNOWN ||
+                    attempt == STARTUP_NETWORK_MAX_ATTEMPTS - 1
+                ) {
+                    return@withTimeoutOrNull latest
+                }
+                delay(STARTUP_NETWORK_RETRY_DELAY_MS.milliseconds)
+            }
+            latest
+        } ?: StartupNetworkStatus(
+            state = StartupNetworkState.UNKNOWN,
+            estimatedDownKbps = 0,
+            isLikelySlow = false
+        )
+    }
 
     private fun readStartupNetworkStatus(ctx: Context): StartupNetworkStatus {
         return try {
             val cm = ctx.getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
             val net = cm.activeNetwork ?: return StartupNetworkStatus(
-                hasValidatedInternet = false,
+                state = StartupNetworkState.OFFLINE,
                 estimatedDownKbps = 0,
                 isLikelySlow = false
             )
             val caps = cm.getNetworkCapabilities(net) ?: return StartupNetworkStatus(
-                hasValidatedInternet = false,
+                state = StartupNetworkState.UNKNOWN,
                 estimatedDownKbps = 0,
                 isLikelySlow = false
             )
 
-            val validated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            val hasInternetCapability = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            val validated = hasInternetCapability &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            val state = when {
+                validated -> StartupNetworkState.ONLINE
+                hasInternetCapability -> StartupNetworkState.UNKNOWN
+                else -> StartupNetworkState.OFFLINE
+            }
             val downKbps = caps.linkDownstreamBandwidthKbps
             val likelySlow = validated && downKbps in 1 until MIN_USABLE_STARTUP_DOWNLINK_KBPS
 
             StartupNetworkStatus(
-                hasValidatedInternet = validated,
+                state = state,
                 estimatedDownKbps = downKbps,
                 isLikelySlow = likelySlow
             )
         } catch (_: Exception) {
             StartupNetworkStatus(
-                hasValidatedInternet = true,
+                state = StartupNetworkState.UNKNOWN,
                 estimatedDownKbps = 0,
                 isLikelySlow = false
             )
@@ -969,15 +1048,7 @@ class StartupActivity : AppCompatActivity() {
     }
 
     private fun hasInternet(ctx: Context): Boolean {
-        return try {
-            val cm = ctx.getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
-            val net = cm.activeNetwork ?: return false
-            val caps = cm.getNetworkCapabilities(net) ?: return false
-            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-        } catch (_: Exception) {
-            true
-        }
+        return readStartupNetworkStatus(ctx).state == StartupNetworkState.ONLINE
     }
 
     private fun isCellularConnection(ctx: Context): Boolean {
