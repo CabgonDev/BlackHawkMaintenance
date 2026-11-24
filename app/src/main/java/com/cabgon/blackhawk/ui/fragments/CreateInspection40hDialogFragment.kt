@@ -43,7 +43,9 @@ class CreateInspection40hDialogFragment : DialogFragment() {
         etSupervisorMatricula = view.findViewById(R.id.etSupervisorMatricula)
 
         // 1) FECHA / HORA DEL DISPOSITIVO
-        createdAt = System.currentTimeMillis()
+        createdAt = arguments?.getLong(ARG_CREATED_AT)?.takeIf { it > 0L }
+            ?: savedInstanceState?.getLong(ARG_CREATED_AT)?.takeIf { it > 0L }
+            ?: System.currentTimeMillis()
         val formatter = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
         tvDateTime?.text = "Fecha / Hora: ${formatter.format(Date(createdAt))}"
 
@@ -174,7 +176,13 @@ class CreateInspection40hDialogFragment : DialogFragment() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putLong(ARG_CREATED_AT, createdAt)
+    }
+
     companion object {
+        private const val ARG_CREATED_AT = "created_at"
         const val REQUEST_KEY = "create_inspection_40h_result"
         const val RESULT_CREATED_AT = "created_at"
         const val RESULT_MAT_AERONAVE = "mat_aeronave"
@@ -184,6 +192,8 @@ class CreateInspection40hDialogFragment : DialogFragment() {
         const val RESULT_SUPERVISOR_FULL_NAME = "supervisor_full_name"
         const val RESULT_SUPERVISOR_MATRICULA = "supervisor_matricula"
 
-        fun newInstance() = CreateInspection40hDialogFragment()
+        fun newInstance() = CreateInspection40hDialogFragment().apply {
+            arguments = Bundle().apply { putLong(ARG_CREATED_AT, System.currentTimeMillis()) }
+        }
     }
 }

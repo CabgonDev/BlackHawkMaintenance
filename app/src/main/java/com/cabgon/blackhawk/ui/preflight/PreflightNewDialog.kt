@@ -19,6 +19,8 @@ class PreflightNewDialog : DialogFragment() {
 
     @LayoutRes
     private val layoutId = R.layout.dialog_preflight_new
+    private var fechaMillis = 0L
+    private var hora24 = ""
 
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
         val v = layoutInflater.inflate(layoutId, null, false)
@@ -91,12 +93,12 @@ class PreflightNewDialog : DialogFragment() {
             etEsp.setText(espOpts.first(), false)
         }
 
-        val now = Calendar.getInstance()
-        val fechaMillis = now.timeInMillis
-        val hora24 = "%02d:%02d".format(
-            now.get(Calendar.HOUR_OF_DAY),
-            now.get(Calendar.MINUTE)
-        )
+        fechaMillis = arguments?.getLong(ARG_FECHA_MILLIS)?.takeIf { it > 0L }
+            ?: savedInstanceState?.getLong(ARG_FECHA_MILLIS)?.takeIf { it > 0L }
+            ?: System.currentTimeMillis()
+        hora24 = arguments?.getString(ARG_HORA_24)
+            ?: savedInstanceState?.getString(ARG_HORA_24)
+            ?: formatHour(fechaMillis)
         v.findViewById<TextView>(R.id.tvFechaHoraResumen)?.text =
             "Se registrará: ${formatDate(fechaMillis)} · $hora24"
 
@@ -182,7 +184,15 @@ class PreflightNewDialog : DialogFragment() {
         )
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putLong(ARG_FECHA_MILLIS, fechaMillis)
+        outState.putString(ARG_HORA_24, hora24)
+    }
+
     companion object {
+        private const val ARG_FECHA_MILLIS = "fecha_millis"
+        private const val ARG_HORA_24 = "hora24"
         const val REQUEST_KEY = "new_preflight_result"
         const val RESULT_FECHA_MILLIS = "fecha_millis"
         const val RESULT_HORA_24 = "hora24"
@@ -194,6 +204,17 @@ class PreflightNewDialog : DialogFragment() {
         const val RESULT_HS_DISP = "hs_disp"
         const val RESULT_MAT_TEC = "mat_tec"
 
-        fun newInstance() = PreflightNewDialog()
+        fun newInstance() = PreflightNewDialog().apply {
+            val now = System.currentTimeMillis()
+            arguments = Bundle().apply {
+                putLong(ARG_FECHA_MILLIS, now)
+                putString(ARG_HORA_24, formatHour(now))
+            }
+        }
+
+        private fun formatHour(millis: Long): String {
+            val time = Calendar.getInstance().apply { timeInMillis = millis }
+            return "%02d:%02d".format(time.get(Calendar.HOUR_OF_DAY), time.get(Calendar.MINUTE))
+        }
     }
 }

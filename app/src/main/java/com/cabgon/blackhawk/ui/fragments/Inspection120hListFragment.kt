@@ -47,11 +47,17 @@ class Inspection120hListFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
 
         if (!ensureOnlineListAccess()) return
+        if (!hasChecklistContent()) {
+            parentFragmentManager.clearFragmentResult(CreateInspection120hDialogFragment.REQUEST_KEY)
+            showChecklistUnavailable()
+            return
+        }
 
         parentFragmentManager.setFragmentResultListener(
             CreateInspection120hDialogFragment.REQUEST_KEY,
             viewLifecycleOwner
         ) { _, result ->
+            if (!hasChecklistContent()) return@setFragmentResultListener
             val createdAt = result.getLong(CreateInspection120hDialogFragment.RESULT_CREATED_AT)
             val matAeronave = result.getString(CreateInspection120hDialogFragment.RESULT_MAT_AERONAVE).orEmpty()
             val hsTotales = result.getFloat(CreateInspection120hDialogFragment.RESULT_HS_TOTALES)
@@ -84,11 +90,6 @@ class Inspection120hListFragment : Fragment() {
                     .addToBackStack(null)
                     .commit()
             }
-        }
-
-        if (!hasChecklistContent()) {
-            showChecklistUnavailable()
-            return
         }
 
         adapter = Inspection120hListAdapter(
