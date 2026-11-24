@@ -21,6 +21,7 @@ import kotlinx.coroutines.launch
 class Inspection40hListFragment : Fragment() {
 
     private var _b: FragmentInspection40hListBinding? = null
+    private var offlineExitQueued = false
     private val b get() = _b!!
 
     private lateinit var repo: Inspection40hRepository
@@ -43,6 +44,7 @@ class Inspection40hListFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        offlineExitQueued = false
 
         if (!ensureOnlineListAccess()) return
 
@@ -153,9 +155,14 @@ class Inspection40hListFragment : Fragment() {
     }
 
     private fun ensureOnlineListAccess(): Boolean {
+        if (offlineExitQueued) return false
         if (!NetworkGate.hasValidatedConnection(requireContext())) {
-            Toast.makeText(requireContext(), "Necesitas conexión a internet para acceder a inspecciones.", Toast.LENGTH_SHORT).show()
-            parentFragmentManager.popBackStack()
+            val manager = parentFragmentManager
+            if (!manager.isStateSaved) {
+                offlineExitQueued = true
+                Toast.makeText(requireContext(), "Necesitas conexión a internet para acceder a inspecciones.", Toast.LENGTH_SHORT).show()
+                manager.popBackStack()
+            }
             return false
         }
         return true

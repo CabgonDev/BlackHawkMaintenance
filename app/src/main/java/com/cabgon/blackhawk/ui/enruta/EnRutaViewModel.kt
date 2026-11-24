@@ -179,6 +179,11 @@ class EnRutaViewModel(
         refreshEnRuta()
     }
 
+    override fun onCleared() {
+        repository.stopRealtimeStatusListener()
+        super.onCleared()
+    }
+
     fun cargarDetalle(matAeronave: String) {
         detailObserverJob?.cancel()
 

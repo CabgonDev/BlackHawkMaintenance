@@ -21,19 +21,24 @@ import com.cabgon.blackhawk.ui.pdf.PdfViewerActivity
 import com.cabgon.blackhawk.util.NetworkGuard
 import com.cabgon.blackhawk.util.Prefs
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.min
+import kotlin.coroutines.coroutineContext
 
 class AiQueryFragment : Fragment() {
 
     private var _b: FragmentAiQueryBinding? = null
     private val b get() = _b!!
 
-    private lateinit var translator: Translator
-    private lateinit var retriever: LocalRetriever
+    private var translator: Translator? = null
     private var index: RAGIndex? = null
+    private var queryJob: Job? = null
 
     private lateinit var resultsAdapter: ResultsAdapter
     private lateinit var footerAdapter: FooterAdapter
@@ -86,7 +91,6 @@ class AiQueryFragment : Fragment() {
             return
         }
 
-        retriever = LocalRetriever(requireNotNull(index))
         translator = Translator(requireContext())
         setSearchEnabled(true)
         setStatus(
@@ -155,12 +159,15 @@ class AiQueryFragment : Fragment() {
     }
 
     private fun doQuery() {
-        val qEs = b.edtQuery.text?.toString()?.trim().orEmpty()
-        if (qEs.isBlank() || index == null) return
+        val binding = _b ?: return
+        val localIndex = index ?: return
+        val localTranslator = translator ?: return
+        val qEs = binding.edtQuery.text?.toString()?.trim().orEmpty()
+        if (qEs.isBlank() || queryJob?.isCompleted == false) return
 
         hideKeyboard()
 
-        viewLifecycleOwner.lifecycleScope.launch {
+        queryJob = viewLifecycleOwner.lifecycleScope.launch {
             setLoading(true)
             resultsAdapter.submitList(emptyList())
             footerAdapter.show(false, 0, 0)
@@ -170,8 +177,10 @@ class AiQueryFragment : Fragment() {
             b.tvResultCount.text = "Buscando referencias..."
 
             try {
-                val plan = withContext(Dispatchers.IO) { buildSearchPlan(qEs) }
-                val hits = withContext(Dispatchers.IO) { retrieveWithPlan(plan) }
+                val hits = withContext(Dispatchers.IO) {
+                    val plan = buildSearchPlan(qEs, localTranslator)
+                    retrieveWithPlan(plan, LocalRetriever(localIndex))
+                }
 
                 allHits = hits
                 shownCount = allHits.size
@@ -188,27 +197,37 @@ class AiQueryFragment : Fragment() {
                     b.tvResultCount.text = "${allHits.size} referencias encontradas"
                 }
             } finally {
-                setLoading(false)
-                b.edtQuery.clearFocus()
-                b.rvCitations.clearFocus()
-                b.rvCitations.stopScroll()
+                if (isActive && _b === binding) {
+                    setLoading(false)
+                    binding.edtQuery.clearFocus()
+                    binding.rvCitations.clearFocus()
+                    binding.rvCitations.stopScroll()
+                }
             }
         }
     }
 
-    private suspend fun buildSearchPlan(qEs: String): TechnicalQueryPlanner.Plan {
-        val qEn = runCatching {
+    private suspend fun buildSearchPlan(qEs: String, translator: Translator): TechnicalQueryPlanner.Plan {
+        val qEn = try {
             translator.ensureModels()
             translator.esToEn(qEs)
-        }.getOrElse { qEs }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            qEs
+        }
         return TechnicalQueryPlanner.build(original = qEs, translated = qEn)
     }
 
-    private fun retrieveWithPlan(plan: TechnicalQueryPlanner.Plan): List<RAGIndex.Hit> {
+    private suspend fun retrieveWithPlan(
+        plan: TechnicalQueryPlanner.Plan,
+        retriever: LocalRetriever
+    ): List<RAGIndex.Hit> {
         data class Candidate(val hit: RAGIndex.Hit, val queryOrder: Int)
 
         val candidates = ArrayList<Candidate>()
         plan.queries.forEachIndexed { index, query ->
+            coroutineContext.ensureActive()
             val hits = runCatching { retriever.retrieve(query, limit = 60) }
                 .getOrElse { emptyList() }
             hits.forEach { candidates += Candidate(it, index) }
@@ -322,9 +341,23 @@ class AiQueryFragment : Fragment() {
     }
 
     override fun onDestroyView() {
-        super.onDestroyView()
-        runCatching { index?.close() }
+        val localTranslator = translator
+        val localIndex = index
+        val job = queryJob
+        translator = null
         index = null
+        queryJob = null
         _b = null
+        if (job == null) {
+            localTranslator?.close()
+            localIndex?.close()
+        } else {
+            job.invokeOnCompletion {
+                localTranslator?.close()
+                localIndex?.close()
+            }
+            job.cancel()
+        }
+        super.onDestroyView()
     }
 }

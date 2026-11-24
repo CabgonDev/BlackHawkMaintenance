@@ -46,6 +46,7 @@ import java.util.Locale
 class Inspection120hChecklistFragment : Fragment() {
 
     private var _b: FragmentInspection120hChecklistBinding? = null
+    private var offlineExitQueued = false
     private val b get() = _b!!
 
     private lateinit var repo: Inspection120hRepository
@@ -104,6 +105,7 @@ class Inspection120hChecklistFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        offlineExitQueued = false
 
         if (!ensureOnlineChecklistAccess()) return
 
@@ -369,9 +371,14 @@ class Inspection120hChecklistFragment : Fragment() {
     }
 
     private fun ensureOnlineChecklistAccess(): Boolean {
+        if (offlineExitQueued) return false
         if (inspectionId.isBlank() || !NetworkGate.hasValidatedConnection(requireContext())) {
-            Toast.makeText(requireContext(), "Sin conexión. No se puede acceder al checklist.", Toast.LENGTH_SHORT).show()
-            parentFragmentManager.popBackStack()
+            val manager = parentFragmentManager
+            if (!manager.isStateSaved) {
+                offlineExitQueued = true
+                Toast.makeText(requireContext(), "Sin conexión. No se puede acceder al checklist.", Toast.LENGTH_SHORT).show()
+                manager.popBackStack()
+            }
             return false
         }
         return true

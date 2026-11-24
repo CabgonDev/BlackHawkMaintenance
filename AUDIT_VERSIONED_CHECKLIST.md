@@ -217,9 +217,14 @@ Este es el checklist único de remediación de BlackHawk Maintenance. Organiza l
 - [x] Implementar `onTimeout()` y `FOREGROUND_SERVICE_TYPE_DATA_SYNC` cuando corresponda; probar descarga larga, reinicio y timeout del sistema.
   - El servicio declara y solicita el tipo `dataSync`. El timeout cancela el trabajo y detiene el servicio. El gestor de descarga elimina los temporales de intentos interrumpidos y reutiliza el reemplazo de archivos con recuperación.
   - En Android 16/API 36, un servidor local mantuvo una descarga pendiente. Se verificaron cancelación, reinicio tras detener el proceso y la llamada real de Android a `onTimeout` con un límite temporal de 12 segundos. El servicio se detuvo, la caché de prueba quedó limpia y se restauró el límite original. Pasaron `:app:check` y `:app:assembleDebug`.
-- [ ] Implementar `onCleared()` en `app/src/main/java/com/cabgon/blackhawk/ui/enruta/EnRutaViewModel.kt` para detener `SnapshotListener`.
-- [ ] Llamar `translator.close()` en `app/src/main/java/com/cabgon/blackhawk/ui/fragments/AiQueryFragment.kt` y liberar todos los `Closeable` de SQLite, ML Kit y archivos en éxito, error y cancelación.
-- [ ] Evitar dobles `popBackStack()` cuando la validación de red corre desde `onViewCreated()` y `onResume()`.
+- [x] Implementar `onCleared()` en `app/src/main/java/com/cabgon/blackhawk/ui/enruta/EnRutaViewModel.kt` para detener `SnapshotListener`.
+  - El ViewModel libera el listener de Firestore al finalizar su ciclo de vida.
+- [x] Llamar `translator.close()` en `app/src/main/java/com/cabgon/blackhawk/ui/fragments/AiQueryFragment.kt` y liberar todos los `Closeable` de SQLite, ML Kit y archivos en éxito, error y cancelación.
+  - La vista cancela la búsqueda y libera el traductor y el índice cuando termina el trabajo en curso. El índice ya cierra cada cursor con `use`.
+- [x] Evitar dobles `popBackStack()` cuando la validación de red corre desde `onViewCreated()` y `onResume()`.
+  - Cada vista de lista y checklist de 40H, 120H y 480H encola como máximo un retroceso por ausencia de red.
+
+Las tres últimas implementaciones pasaron `:app:check` y `:app:assembleDebug`. Queda pendiente la aceptación en dispositivo de estos flujos y de galería, cámara, picker y exportación PDF.
 
 **Evidencia:** pruebas de recreación, logcat sin excepciones y prueba manual reproducible. **Rollback:** revertir cada extracción en commits pequeños, conservando los tests que detectaron el fallo.
 
