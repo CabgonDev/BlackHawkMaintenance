@@ -16,6 +16,7 @@ import com.cabgon.blackhawk.data.user.UserSessionStore
 import com.cabgon.blackhawk.databinding.FragmentPreflightListBinding
 import com.cabgon.blackhawk.ui.fragments.PreflightChecklistFragment.Companion.newInstance
 import com.cabgon.blackhawk.ui.preflight.PreflightAdapter
+import com.cabgon.blackhawk.ui.preflight.PreflightNewDialog
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -45,6 +46,34 @@ class PreflightListFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+
+        parentFragmentManager.setFragmentResultListener(
+            PreflightNewDialog.REQUEST_KEY,
+            viewLifecycleOwner
+        ) { _, result ->
+            viewLifecycleOwner.lifecycleScope.launch {
+                val checklist = ChecklistStore.loadPreflight(requireContext())
+                val templateTitles = ChecklistStore.flattenTitles(checklist)
+
+                val id = repo.createInspection(
+                    fechaMillis = result.getLong(PreflightNewDialog.RESULT_FECHA_MILLIS),
+                    hora24 = result.getString(PreflightNewDialog.RESULT_HORA_24).orEmpty(),
+                    matAeronave = result.getString(PreflightNewDialog.RESULT_MAT_AERONAVE).orEmpty(),
+                    tecnicoGrado = result.getString(PreflightNewDialog.RESULT_GRADO).orEmpty(),
+                    tecnicoEspecialidad = result.getString(PreflightNewDialog.RESULT_ESP).orEmpty(),
+                    tecnicoNombre = result.getString(PreflightNewDialog.RESULT_NOMBRE).orEmpty(),
+                    hsTotales = result.getString(PreflightNewDialog.RESULT_HS_TOT),
+                    hsDisponibles = result.getString(PreflightNewDialog.RESULT_HS_DISP),
+                    tecnicoMatricula = result.getString(PreflightNewDialog.RESULT_MAT_TEC),
+                    templateTitles = templateTitles
+                )
+
+                parentFragmentManager.beginTransaction()
+                    .replace((requireView().parent as ViewGroup).id, newInstance(id))
+                    .addToBackStack(null)
+                    .commit()
+            }
+        }
 
         adapter = PreflightAdapter(
             onClick = { id ->
@@ -114,30 +143,8 @@ class PreflightListFragment : Fragment() {
     }
 
     private fun showCreateDialog() {
-        com.cabgon.blackhawk.ui.preflight.PreflightNewDialog { fechaMillis, hora24, matAeronave, grado, esp, nombre, hsTot, hsDisp, matTec ->
-            viewLifecycleOwner.lifecycleScope.launch {
-                val checklist = ChecklistStore.loadPreflight(requireContext())
-                val templateTitles = ChecklistStore.flattenTitles(checklist)
-
-                val id = repo.createInspection(
-                    fechaMillis = fechaMillis,
-                    hora24 = hora24,
-                    matAeronave = matAeronave,
-                    tecnicoGrado = grado,
-                    tecnicoEspecialidad = esp,
-                    tecnicoNombre = nombre,
-                    hsTotales = hsTot,
-                    hsDisponibles = hsDisp,
-                    tecnicoMatricula = matTec,
-                    templateTitles = templateTitles
-                )
-
-                parentFragmentManager.beginTransaction()
-                    .replace((requireView().parent as ViewGroup).id, newInstance(id))
-                    .addToBackStack(null)
-                    .commit()
-            }
-        }.show(parentFragmentManager, "new_preflight")
+        PreflightNewDialog.newInstance()
+            .show(parentFragmentManager, "new_preflight")
     }
 
     override fun onDestroyView() {

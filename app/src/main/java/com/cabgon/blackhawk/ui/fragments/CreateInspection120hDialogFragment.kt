@@ -16,17 +16,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-class CreateInspection120hDialogFragment(
-    private val onCreateInspection: (
-        createdAt: Long,
-        matAeronave: String,
-        hsTotales: Float,
-        supervisorGrade: String,
-        supervisorSpecialty: String,
-        supervisorFullName: String,
-        supervisorMatricula: String
-    ) -> Unit
-) : DialogFragment() {
+class CreateInspection120hDialogFragment : DialogFragment() {
 
     // referencias para poder usarlas en onStart()
     private var tvDateTime: TextView? = null
@@ -167,14 +157,17 @@ class CreateInspection120hDialogFragment(
             val supervisorGrade = spSupervisorGrade?.selectedItem?.toString().orEmpty()
             val supervisorSpecialty = spSupervisorSpecialty?.selectedItem?.toString().orEmpty()
 
-            onCreateInspection(
-                createdAt,
-                matAeronave,
-                hsTotales,
-                supervisorGrade,
-                supervisorSpecialty,
-                supervisorName,
-                supervisorMatricula
+            parentFragmentManager.setFragmentResult(
+                REQUEST_KEY,
+                Bundle().apply {
+                    putLong(RESULT_CREATED_AT, createdAt)
+                    putString(RESULT_MAT_AERONAVE, matAeronave)
+                    putFloat(RESULT_HS_TOTALES, hsTotales)
+                    putString(RESULT_SUPERVISOR_GRADE, supervisorGrade)
+                    putString(RESULT_SUPERVISOR_SPECIALTY, supervisorSpecialty)
+                    putString(RESULT_SUPERVISOR_FULL_NAME, supervisorName)
+                    putString(RESULT_SUPERVISOR_MATRICULA, supervisorMatricula)
+                }
             )
 
             dialog.dismiss()
@@ -182,16 +175,15 @@ class CreateInspection120hDialogFragment(
     }
 
     companion object {
-        fun newInstance(
-            onCreateInspection: (
-                createdAt: Long,
-                matAeronave: String,
-                hsTotales: Float,
-                supervisorGrade: String,
-                supervisorSpecialty: String,
-                supervisorFullName: String,
-                supervisorMatricula: String
-            ) -> Unit
-        ): CreateInspection120hDialogFragment = CreateInspection120hDialogFragment(onCreateInspection)
+        const val REQUEST_KEY = "create_inspection_120h_result"
+        const val RESULT_CREATED_AT = "created_at"
+        const val RESULT_MAT_AERONAVE = "mat_aeronave"
+        const val RESULT_HS_TOTALES = "hs_totales"
+        const val RESULT_SUPERVISOR_GRADE = "supervisor_grade"
+        const val RESULT_SUPERVISOR_SPECIALTY = "supervisor_specialty"
+        const val RESULT_SUPERVISOR_FULL_NAME = "supervisor_full_name"
+        const val RESULT_SUPERVISOR_MATRICULA = "supervisor_matricula"
+
+        fun newInstance() = CreateInspection120hDialogFragment()
     }
 }

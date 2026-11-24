@@ -46,6 +46,44 @@ class Inspection40hListFragment : Fragment() {
 
         if (!ensureOnlineListAccess()) return
 
+        parentFragmentManager.setFragmentResultListener(
+            CreateInspection40hDialogFragment.REQUEST_KEY,
+            viewLifecycleOwner
+        ) { _, result ->
+            val createdAt = result.getLong(CreateInspection40hDialogFragment.RESULT_CREATED_AT)
+            val matAeronave = result.getString(CreateInspection40hDialogFragment.RESULT_MAT_AERONAVE).orEmpty()
+            val hsTotales = result.getFloat(CreateInspection40hDialogFragment.RESULT_HS_TOTALES)
+            val supervisorGrade = result.getString(CreateInspection40hDialogFragment.RESULT_SUPERVISOR_GRADE).orEmpty()
+            val supervisorSpecialty = result.getString(CreateInspection40hDialogFragment.RESULT_SUPERVISOR_SPECIALTY).orEmpty()
+            val supervisorFullName = result.getString(CreateInspection40hDialogFragment.RESULT_SUPERVISOR_FULL_NAME).orEmpty()
+            val supervisorMatricula = result.getString(CreateInspection40hDialogFragment.RESULT_SUPERVISOR_MATRICULA).orEmpty()
+
+            viewLifecycleOwner.lifecycleScope.launch {
+                val id = runCatching {
+                    repo.createInspection40h(
+                        fechaEpochMillis = createdAt,
+                        matAeronave = matAeronave,
+                        hsTotales = hsTotales,
+                        supervisorGrade = supervisorGrade,
+                        supervisorSpecialty = supervisorSpecialty,
+                        supervisorFullName = supervisorFullName,
+                        supervisorMatricula = supervisorMatricula
+                    )
+                }.getOrElse {
+                    Toast.makeText(requireContext(), it.message ?: "No se pudo crear la inspeccion.", Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+
+                parentFragmentManager.beginTransaction()
+                    .replace(
+                        (requireView().parent as ViewGroup).id,
+                        Inspection40hChecklistFragment.newInstance(id)
+                    )
+                    .addToBackStack(null)
+                    .commit()
+            }
+        }
+
         adapter = Inspection40hListAdapter(
             onClick = { id ->
                 if (!NetworkGate.hasValidatedConnection(requireContext())) {
@@ -110,36 +148,7 @@ class Inspection40hListFragment : Fragment() {
                 Toast.makeText(requireContext(), "Sin conexión. No se puede crear una inspección nueva.", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
-            CreateInspection40hDialogFragment.newInstance { createdAt,
-                                                            matAeronave,
-                                                            hsTotales,
-                                                            supervisorGrade,
-                                                            supervisorSpecialty,
-                                                            supervisorFullName,
-                                                            supervisorMatricula ->
-                viewLifecycleOwner.lifecycleScope.launch {
-                    val id = runCatching { repo.createInspection40h(
-                        fechaEpochMillis = createdAt,
-                        matAeronave = matAeronave,
-                        hsTotales = hsTotales,
-                        supervisorGrade = supervisorGrade,
-                        supervisorSpecialty = supervisorSpecialty,
-                        supervisorFullName = supervisorFullName,
-                        supervisorMatricula = supervisorMatricula
-                    ) }.getOrElse {
-                        Toast.makeText(requireContext(), it.message ?: "No se pudo crear la inspección.", Toast.LENGTH_SHORT).show()
-                        return@launch
-                    }
-
-                    parentFragmentManager.beginTransaction()
-                        .replace(
-                            (requireView().parent as ViewGroup).id,
-                            Inspection40hChecklistFragment.newInstance(id)
-                        )
-                        .addToBackStack(null)
-                        .commit()
-                }
-            }.show(parentFragmentManager, "create_inspection_40h")
+            CreateInspection40hDialogFragment.newInstance().show(parentFragmentManager, "create_inspection_40h")
         }
     }
 

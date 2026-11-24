@@ -15,19 +15,7 @@ import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import java.util.Calendar
 
-class PreflightNewDialog(
-    private val onCreate: (
-        Long,
-        String,
-        String,
-        String,
-        String,
-        String,
-        String?,
-        String?,
-        String?
-    ) -> Unit
-) : DialogFragment() {
+class PreflightNewDialog : DialogFragment() {
 
     @LayoutRes
     private val layoutId = R.layout.dialog_preflight_new
@@ -164,16 +152,19 @@ class PreflightNewDialog(
                     return@setOnClickListener
                 }
 
-                onCreate(
-                    fechaMillis,
-                    hora24,
-                    matAeronave,
-                    grado,
-                    esp,
-                    nombre,
-                    etHsTot.text?.toString()?.trim().takeUnless { it.isNullOrEmpty() },
-                    etHsDisp.text?.toString()?.trim().takeUnless { it.isNullOrEmpty() },
-                    etMatTec.text?.toString()?.trim().takeUnless { it.isNullOrEmpty() }
+                parentFragmentManager.setFragmentResult(
+                    REQUEST_KEY,
+                    Bundle().apply {
+                        putLong(RESULT_FECHA_MILLIS, fechaMillis)
+                        putString(RESULT_HORA_24, hora24)
+                        putString(RESULT_MAT_AERONAVE, matAeronave)
+                        putString(RESULT_GRADO, grado)
+                        putString(RESULT_ESP, esp)
+                        putString(RESULT_NOMBRE, nombre)
+                        putString(RESULT_HS_TOT, etHsTot.text?.toString()?.trim().takeUnless { it.isNullOrEmpty() })
+                        putString(RESULT_HS_DISP, etHsDisp.text?.toString()?.trim().takeUnless { it.isNullOrEmpty() })
+                        putString(RESULT_MAT_TEC, etMatTec.text?.toString()?.trim().takeUnless { it.isNullOrEmpty() })
+                    }
                 )
                 dialog.dismiss()
             }
@@ -189,5 +180,20 @@ class PreflightNewDialog(
             c.get(Calendar.MONTH) + 1,
             c.get(Calendar.YEAR)
         )
+    }
+
+    companion object {
+        const val REQUEST_KEY = "new_preflight_result"
+        const val RESULT_FECHA_MILLIS = "fecha_millis"
+        const val RESULT_HORA_24 = "hora24"
+        const val RESULT_MAT_AERONAVE = "mat_aeronave"
+        const val RESULT_GRADO = "grado"
+        const val RESULT_ESP = "esp"
+        const val RESULT_NOMBRE = "nombre"
+        const val RESULT_HS_TOT = "hs_tot"
+        const val RESULT_HS_DISP = "hs_disp"
+        const val RESULT_MAT_TEC = "mat_tec"
+
+        fun newInstance() = PreflightNewDialog()
     }
 }
