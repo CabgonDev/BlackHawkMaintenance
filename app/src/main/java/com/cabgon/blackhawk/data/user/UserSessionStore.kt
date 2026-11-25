@@ -2,26 +2,33 @@ package com.cabgon.blackhawk.data.user
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.SystemClock
+import android.provider.Settings
 import androidx.core.content.edit
 import com.google.firebase.firestore.DocumentSnapshot
 import java.util.Locale
 
 class UserSessionStore(context: Context) {
 
+    private val appContext = context.applicationContext
     private val prefs: SharedPreferences =
-        context.getSharedPreferences("user_session", Context.MODE_PRIVATE)
+        appContext.getSharedPreferences("user_session", Context.MODE_PRIVATE)
 
     fun isLoggedIn(): Boolean = prefs.contains(KEY_UID)
 
     fun markOnlineValidatedNow() {
         prefs.edit {
-            putLong(KEY_LAST_ONLINE_VALIDATION_MS, System.currentTimeMillis())
+            putLong(KEY_LAST_ONLINE_VALIDATION_ELAPSED_MS, SystemClock.elapsedRealtime())
+            putInt(KEY_LAST_ONLINE_VALIDATION_BOOT_COUNT, currentBootCount())
         }
     }
 
-    fun getLastOnlineValidationMs(): Long {
-        return prefs.getLong(KEY_LAST_ONLINE_VALIDATION_MS, 0L)
-    }
+    fun hasFreshOfflineValidation(): Boolean = LoginFlowPolicy.hasFreshOfflineValidation(
+        lastValidatedElapsed = prefs.getLong(KEY_LAST_ONLINE_VALIDATION_ELAPSED_MS, 0L),
+        nowElapsed = SystemClock.elapsedRealtime(),
+        validationBootCount = prefs.getInt(KEY_LAST_ONLINE_VALIDATION_BOOT_COUNT, -1),
+        currentBootCount = currentBootCount()
+    )
 
     fun saveProfile(profile: UserProfile) {
         prefs.edit {
@@ -103,7 +110,12 @@ class UserSessionStore(context: Context) {
         private const val KEY_ESPECIALIDAD = "especialidad"
         private const val KEY_ROLE = "role"
         private const val KEY_STATUS = "status"
-        private const val KEY_LAST_ONLINE_VALIDATION_MS = "last_online_validation_ms"
+        private const val KEY_LAST_ONLINE_VALIDATION_ELAPSED_MS = "last_online_validation_elapsed_ms"
+        private const val KEY_LAST_ONLINE_VALIDATION_BOOT_COUNT = "last_online_validation_boot_count"
         private val VALID_STATUSES = setOf("pending", "approved", "rejected", "suspended")
     }
+
+    private fun currentBootCount(): Int = runCatching {
+        Settings.Global.getInt(appContext.contentResolver, Settings.Global.BOOT_COUNT, -1)
+    }.getOrDefault(-1)
 }

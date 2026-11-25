@@ -60,6 +60,7 @@ class PdfViewerActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         val authenticated = SessionFlags.loginCompleted && FirebaseAuth.getInstance().currentUser != null
         super.onCreate(savedInstanceState.takeIf { authenticated })
         if (!authenticated) {

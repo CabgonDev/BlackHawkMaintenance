@@ -41,6 +41,7 @@ firebase-firestore-ktx = { module = "com.google.firebase:firebase-firestore" }
 firebase-storage-ktx = { module = "com.google.firebase:firebase-storage" }
 firebase-remoteconfig-ktx = { module = "com.google.firebase:firebase-config" }
 firebase-functions-ktx = { module = "com.google.firebase:firebase-functions" }
+firebase-appcheck-playintegrity = { module = "com.google.firebase:firebase-appcheck-playintegrity" }
 
 junit = { module = "junit:junit", version.ref = "junit" }
 lightcompressor = { module = "com.github.AbedElazizShe:LightCompressor", version.ref = "lightcompressor" }

@@ -7,7 +7,7 @@ Este es el checklist único de remediación de BlackHawk Maintenance. Organiza l
 - Cada entrega termina con un commit. Crear un tag `v5.x.y` solo cuando el artefacto de la app de esa versión pase sus gates; los cambios exclusivamente documentales o de CI no requieren incrementar la versión de la app.
 - La versión actual de producto es `5.0.1` (`versionCode` `501`). La siguiente versión de producto propuesta es `5.0.2`; nunca reutilizar ni disminuir `versionCode`.
 - La secuencia `v0.0.1` del tag Git existente es únicamente el bootstrap del repositorio y no representa una versión de la app.
-- La app se distribuye por instalación local o por canales de nube controlados; no se publica en Play Store. El artefacto de producto es un APK firmado y verificable.
+- Política permanente de distribución: la app no se publicará en Google Play Store. El único artefacto de producto es un APK firmado y verificable, distribuido por instalación local o por canales de nube controlados. Las actualizaciones de la app se entregan únicamente mediante el OTA existente, con metadatos en `ai_ota/channels` y APK bajo `ai/stable/apk/` en Firebase Storage.
 - No se abre la siguiente versión hasta cumplir el gate de la anterior.
 - Cada casilla cerrada debe registrar archivo y líneas afectadas, comando ejecutado, resultado, versión probada, artefacto generado y procedimiento de rollback.
 - Las pruebas de Android se ejecutan con `.\gradlew.bat check lint test --no-daemon` y el build release se repite con secretos válidos en un entorno protegido.
@@ -340,23 +340,32 @@ El respaldo `pre-v520-physical-acceptance-20261123` de BHM Codex incluye las ver
 
 **Esfuerzo estimado:** 4–7 días más decisiones de política. **Commit sugerido:** `security(v5.5.0): harden session and device binding`. **Gate:** logout, cambio de usuario, biometría, proceso eliminado e intents externos no permiten acceso cruzado ni rutas privilegiadas.
 
-- [ ] No confiar en `EXTRA_ACCESS_ALREADY_VALIDATED` ni extras equivalentes recibidos desde otra aplicación en `StartupActivity.kt`.
-- [ ] Usar estado interno de sesión o permiso firmado para rutas privilegiadas.
-- [ ] Decidir y documentar si el desbloqueo biométrico offline de 24 horas cumple política; añadir bloqueo por inactividad o al volver del background si corresponde.
-- [ ] Escuchar cambios de `role` y `status`, invalidar cache y actualizar la UI de MainActivity.
-- [ ] Evaluar `FLAG_SECURE` para login, Main, checklists y visor PDF, y cifrado de Room frente a root/forense.
+- [x] No confiar en `EXTRA_ACCESS_ALREADY_VALIDATED` ni extras equivalentes recibidos desde otra aplicación en `StartupActivity.kt`. Startup ignora esos extras y siempre valida perfil/dispositivo en línea antes de continuar.
+- [x] Usar estado interno de sesión o permiso firmado para rutas privilegiadas. Startup siempre consulta el perfil y dispositivo en línea antes de continuar. Login solo abre Main tras completar autenticación y validación dentro de la aplicación.
+- [x] Decidir y documentar si el desbloqueo biométrico offline de 24 horas cumple política; añadir bloqueo por inactividad o al volver del background si corresponde. ADR 0005 acepta menos de 24 horas desde la validación en línea, medidas con reloj monotónico y ligadas al arranque actual, y conserva la autenticación biométrica fuerte. Un reinicio requiere validación en línea.
+- [x] Escuchar cambios de `role` y `status`, invalidar cache y actualizar la UI de MainActivity. Un UID/status inválido cierra la sesión y una degradación de `role` retira el panel administrativo y expulsa el fragmento privilegiado.
+- [x] Evaluar `FLAG_SECURE` para login, Main, checklists y visor PDF, y cifrado de Room frente a root/forense. ADR 0005 activa `FLAG_SECURE` en Login/Main/PDF y difiere el cifrado de Room al aislamiento de cuentas de v5.6.
 - [ ] Restringir la API key Firebase por paquete y SHA-1/SHA-256.
-- [ ] Elegir y probar un proveedor de App Check que acepte las instalaciones locales y desde nube; validar la atestación con APK instalado por cada canal antes de activar `enforceAppCheck` en Functions.
-- [ ] Usar Play Integrity solo si las pruebas de APK sideload confirman que satisface la política; si no, seleccionar otro proveedor compatible y documentar su modelo de amenaza.
-- [ ] Cambiar desafíos ECDSA a nonce aleatorio de un solo uso con TTL.
-- [ ] Validar URLs externas en `app/src/main/java/com/cabgon/blackhawk/data/PartRepo.kt` mediante allowlist y limitar `pingAuth` a diagnóstico no sensible.
-- [ ] Añadir pruebas unitarias para `DeviceBindingVerifier.kt`, `BiometricCredentialStore.kt`, `UserSessionStore.kt`, UID/status y rotación/invalidez de claves.
-- [ ] Antes de los atajos de `StartupActivity`, leer `pending_auth_reset_version`; migrar solo instalaciones sin clave vinculada usando `AuthStateCleaner.clear(applicationContext, clearSavedEmail = false, clearBiometrics = false)`.
-- [ ] Abrir `LoginActivity` con `EXTRA_REQUIRE_CREDENTIALS = true`, exigir la contraseña una vez y conservar email/biometría.
-- [ ] Limpiar el marcador solo después de autenticación y `claimDevice` exitosos; nunca cerrar sesión de un dispositivo ya vinculado.
+- [ ] Probar App Check con el proveedor Play Integrity configurado para APK sideload y actualizaciones OTA desde Firebase Storage. El cliente ya inicializa ese proveedor; falta registrar la app y validar la atestación de cada canal antes de activar `enforceAppCheck` en Functions. La política de distribución no incluye Play Store.
+- [ ] Verificar que Firebase Console no exige `PLAY_RECOGNIZED` ni `LICENSED` para estos APK fuera de Play y que la atestación cumple el nivel de integridad configurado.
+- [x] Cambiar desafíos ECDSA a nonce aleatorio de un solo uso con TTL. `issueDeviceChallenge` genera 32 bytes aleatorios con TTL de dos minutos y conserva solo su hash. `claimDevice`, `rebindDevice` y `releaseDevice` consumen el documento mediante transacción. La compatibilidad estática termina por cuenta al completar la primera prueba v5.5, registrada en `deviceChallengeVersion=550`.
+- [x] Validar URLs externas en `app/src/main/java/com/cabgon/blackhawk/data/PartRepo.kt` mediante allowlist y limitar `pingAuth` a diagnóstico no sensible. WBParts acepta solo HTTPS en `wbparts.com` y `www.wbparts.com`, y `pingAuth` ya no devuelve UID, claves de payload ni presencia de bearer.
+- [ ] Completar pruebas unitarias de integración para `DeviceBindingVerifier.kt`, `BiometricCredentialStore.kt`, `UserSessionStore.kt`, UID/status y rotación/invalidez de claves. Las pruebas dirigidas actuales cubren políticas de migración/sesión, UID/role, codec de credenciales y mensaje/TTL de nonce. La interacción real con Keystore/Firebase queda pendiente en la matriz física y backend.
+- [x] Antes de los atajos de `StartupActivity`, leer `pending_auth_reset_version`; migrar solo instalaciones sin clave vinculada usando `AuthStateCleaner.clear(applicationContext, clearSavedEmail = false, clearBiometrics = false)`. La decisión de migración comprueba `DeviceBindingStore.isBoundTo(uid)` y marca como completados los dispositivos ya vinculados.
+- [x] Abrir `LoginActivity` con `EXTRA_REQUIRE_CREDENTIALS = true`, exigir la contraseña una vez y conservar email/biometría.
+- [x] Limpiar el marcador solo después de autenticación y `claimDevice` exitosos; nunca cerrar sesión de un dispositivo ya vinculado.
 - [ ] Probar instalación cancelada/fallida, proceso eliminado, biometría, cambio de usuario e intents externos.
 
 **Evidencia:** tests de sesión/dispositivo, matriz de procesos y registro del ADR. **Rollback:** conservar el marcador pendiente y restaurar la ruta anterior solo para instalaciones no vinculadas.
+
+### Registro inicial v5.5.0, 2026-11-25
+
+- La política permanente del proyecto es APK firmado distribuido fuera de Google Play Store. Las actualizaciones continúan exclusivamente por el OTA existente en Firebase Storage/Firestore.
+- El APK release `5.5.0 (Hawk)` (`versionCode=550`) se compiló con `check lint test :app:assembleDebug :app:assembleRelease`, con `81` pruebas unitarias y `0` fallos. El APK release mide `101967384` bytes, SHA-256 `e275d9b643417a4183d6db334385e5349eecc1301ee1ff4f98ee55aa426e073a`, y conserva el certificado SHA-256 `024db26301133f4ac627a26f89169d11d0000ca535e631e1d9965ee3c8ec1b28`.
+- `adb install -r` instaló el APK final 550 sobre BlackHawkMaintenance en `HYBIROYPDIHYKJIV` y conservó `/data/user/0/com.cabgon.blackhawk`. Un arranque con el extra externo `access_already_validated=true` terminó en `LoginActivity`/biometría. Al cancelar el diálogo, permaneció `LoginActivity` con el formulario de credenciales y no hubo crash de BlackHawk.
+- La dependencia `firebase-appcheck-playintegrity` quedó incluida en el APK. La app inicializa el proveedor desde `App.onCreate`, pero el registro, la configuración fuera de Play y el enforcement de Functions requieren el gate de Firebase Console.
+- El snapshot previo a la edición está en `C:\Users\t-he-\OneDrive\Desktop\BHM Codex\backups\pre-v550-20261125-104602`.
+- Pendiente de gate externo: comprobar en Google Cloud/Firebase Console las restricciones activas de API key para el APK firmado y validar App Check con el APK instalado por OTA antes de activar `enforceAppCheck` en Functions. Play Integrity solo se conservará si la atestación del APK fuera de Play satisface la política del proyecto.
 
 ## App v5.6.0 — Room, migraciones y aislamiento multiusuario
 

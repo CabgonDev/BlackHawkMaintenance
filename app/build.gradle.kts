@@ -70,8 +70,8 @@ android {
         minSdk = 28
         targetSdk = 37
 
-        versionCode = 540
-        versionName = "5.4.0 (Hawk)"
+        versionCode = 550
+        versionName = "5.5.0 (Hawk)"
 
         vectorDrawables.useSupportLibrary = true
 
@@ -184,6 +184,7 @@ dependencies {
     implementation(libs.firebase.storage.ktx)
     implementation(libs.firebase.remoteconfig.ktx)
     implementation(libs.firebase.functions.ktx)
+    implementation(libs.firebase.appcheck.playintegrity)
 
     implementation(libs.swiperefreshlayout)
     implementation(libs.localbroadcastmanager)

@@ -9,7 +9,7 @@ object Prefs {
     const val AUTH_MIGRATION_ENABLED = true
 
     /** One-time migration shipped with the release that introduced device binding. */
-    const val AUTH_MIGRATION_VERSION_CODE = 501L
+    const val AUTH_MIGRATION_VERSION_CODE = 550L
 
     private const val FILE = "bh_prefs"
     private const val KEY_PKG = "pkg"

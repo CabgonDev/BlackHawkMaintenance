@@ -27,6 +27,7 @@ import com.cabgon.blackhawk.data.user.UserSessionStore
 import com.cabgon.blackhawk.data.user.DeviceBindingVerifier
 import com.cabgon.blackhawk.data.user.DeviceBindingStore
 import com.cabgon.blackhawk.data.user.AuthStateCleaner
+import com.cabgon.blackhawk.data.user.AuthMigrationPolicy
 import com.cabgon.blackhawk.data.user.LoginFlowPolicy
 import com.cabgon.blackhawk.databinding.ActivityStartupBinding
 import com.cabgon.blackhawk.manuals.update.ManualUpdateManager
@@ -96,7 +97,6 @@ class StartupActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_FORCE_SELECT_PKG = "force_select_pkg"
         const val EXTRA_FORCE_UPDATE_VERIFICATION = "force_update_verification"
-        const val EXTRA_ACCESS_ALREADY_VALIDATED = "access_already_validated"
         const val SLIDE_DURATION_MS = 6500L
         const val LEGACY_SLIDE_DURATION_MS = 3500L
         const val FULL_PAN_MIN_DURATION_MS = 9_600L
@@ -167,8 +167,6 @@ class StartupActivity : AppCompatActivity() {
         }
 
         forceUpdateVerification = launchingAfterAuthentication
-        val accessAlreadyValidated = intent.getBooleanExtra(EXTRA_ACCESS_ALREADY_VALIDATED, false)
-
         val currentUser = FirebaseAuth.getInstance().currentUser
         if (prepareAuthMigration(hasAuthenticatedSession = currentUser != null)) {
             // Keep the Firebase session only long enough to identify the account.
@@ -254,15 +252,13 @@ class StartupActivity : AppCompatActivity() {
             scheduleSplashRelease()
         }
 
-        if (!accessAlreadyValidated) {
-            showProgressUi("Validando acceso…")
-        }
+        showProgressUi("Validando acceso…")
 
         b.btnIads.isEnabled = false
         b.btnSikorsky.isEnabled = false
         b.btnEnter.isEnabled = false
 
-        startStartupNetworkCheck(accessAlreadyValidated, forceUpdateVerification, currentUser.uid)
+        startStartupNetworkCheck(forceUpdateVerification, currentUser.uid)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -453,9 +449,7 @@ class StartupActivity : AppCompatActivity() {
             return
         }
 
-        val lastOk = session.getLastOnlineValidationMs()
-        val now = System.currentTimeMillis()
-        if (!LoginFlowPolicy.hasFreshOfflineValidation(lastOk, now)) {
+        if (!session.hasFreshOfflineValidation()) {
             AuthStateCleaner.clear(this, clearBiometrics = false)
 
             showProgressUi("Necesitas conexión para validar acceso.")
@@ -918,7 +912,6 @@ class StartupActivity : AppCompatActivity() {
     )
 
     private fun startStartupNetworkCheck(
-        accessAlreadyValidated: Boolean,
         forceUpdateVerification: Boolean,
         uid: String
     ) {
@@ -927,18 +920,10 @@ class StartupActivity : AppCompatActivity() {
             showProgressUi(getString(R.string.startup_network_checking))
             when (awaitStartupNetworkStatus(applicationContext).state) {
                 StartupNetworkState.ONLINE -> {
-                    // LoginActivity already validated the profile and device binding in this process.
-                    // Keep Startup responsible for package selection and update checks without repeating
-                    // the access validation screen immediately after a successful login.
-                    if (accessAlreadyValidated) {
-                        continueApprovedFlow(forceUpdateVerification)
-                    } else {
-                        verifyAccessThenContinue(uid, forceUpdateVerification)
-                    }
+                    verifyAccessThenContinue(uid, forceUpdateVerification)
                 }
                 StartupNetworkState.OFFLINE -> continueOfflineFlow()
                 StartupNetworkState.UNKNOWN -> showStartupNetworkRetryUi(
-                    accessAlreadyValidated,
                     forceUpdateVerification,
                     uid
                 )
@@ -947,7 +932,6 @@ class StartupActivity : AppCompatActivity() {
     }
 
     private fun showStartupNetworkRetryUi(
-        accessAlreadyValidated: Boolean,
         forceUpdateVerification: Boolean,
         uid: String
     ) {
@@ -965,7 +949,7 @@ class StartupActivity : AppCompatActivity() {
         b.btnEnter.isEnabled = true
         b.btnEnter.alpha = 1f
         b.btnEnter.setOnClickListener {
-            startStartupNetworkCheck(accessAlreadyValidated, forceUpdateVerification, uid)
+            startStartupNetworkCheck(forceUpdateVerification, uid)
         }
     }
 
@@ -1044,14 +1028,29 @@ class StartupActivity : AppCompatActivity() {
         if (!Prefs.AUTH_MIGRATION_ENABLED) return false
 
         val targetVersion = Prefs.AUTH_MIGRATION_VERSION_CODE
-        if (Prefs.getPendingAuthResetVersion(this) == targetVersion) return true
-        if (Prefs.getCompletedAuthMigrationVersion(this)?.let { it >= targetVersion } == true) {
-            return false
+        val pendingVersion = Prefs.getPendingAuthResetVersion(this)
+        val completedVersion = Prefs.getCompletedAuthMigrationVersion(this)
+        val bindingStore = DeviceBindingStore(this)
+        val currentUid = FirebaseAuth.getInstance().currentUser?.uid
+            ?: UserSessionStore(this).getProfile()?.uid
+        val isBound = currentUid?.let(bindingStore::isBoundTo) ?: bindingStore.hasAnyBinding()
+        return when (AuthMigrationPolicy.decide(
+            targetVersion = targetVersion,
+            pendingVersion = pendingVersion,
+            completedVersion = completedVersion,
+            hasAuthenticatedSession = hasAuthenticatedSession,
+            isBoundToCurrentUser = isBound
+        )) {
+            AuthMigrationPolicy.Decision.NONE -> false
+            AuthMigrationPolicy.Decision.MARK_COMPLETE -> {
+                Prefs.markAuthMigrationComplete(this, targetVersion)
+                false
+            }
+            AuthMigrationPolicy.Decision.REQUIRE_CREDENTIALS -> {
+                if (pendingVersion != targetVersion) Prefs.setPendingAuthResetVersion(this, targetVersion)
+                true
+            }
         }
-        if (!hasAuthenticatedSession) return false
-
-        Prefs.setPendingAuthResetVersion(this, targetVersion)
-        return true
     }
 
     private fun hasInternet(ctx: Context): Boolean {

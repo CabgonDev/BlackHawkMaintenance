@@ -5,21 +5,12 @@ import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
-import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
-import java.io.DataInputStream
-import java.io.DataOutputStream
-import java.io.EOFException
-import java.io.UTFDataFormatException
 import java.security.KeyStore
 import java.security.UnrecoverableKeyException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
-
-class CorruptBiometricCredentialsException(cause: Throwable? = null) :
-    Exception("Las credenciales biometricas guardadas no son validas", cause)
 
 class BiometricCredentialStore(context: Context) {
     private val prefs = context.getSharedPreferences("biometric_login", Context.MODE_PRIVATE)
@@ -35,13 +26,8 @@ class BiometricCredentialStore(context: Context) {
     }
 
     fun save(cipher: Cipher, email: String, password: String) {
-        val output = ByteArrayOutputStream()
-        DataOutputStream(output).use {
-            it.writeUTF(email)
-            it.writeUTF(password)
-        }
         cipher.updateAAD(AAD)
-        val encrypted = cipher.doFinal(output.toByteArray())
+        val encrypted = cipher.doFinal(BiometricCredentialPayload.encode(BiometricCredentials(email, password)))
         check(prefs.edit()
             .putString(KEY_IV, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
             .putString(KEY_CIPHERTEXT, Base64.encodeToString(encrypted, Base64.NO_WRAP))
@@ -52,13 +38,8 @@ class BiometricCredentialStore(context: Context) {
         val encrypted = decodeStoredBytes(KEY_CIPHERTEXT)
         cipher.updateAAD(AAD)
         val plain = cipher.doFinal(encrypted)
-        return try {
-            DataInputStream(ByteArrayInputStream(plain)).use { it.readUTF() to it.readUTF() }
-        } catch (error: EOFException) {
-            throw CorruptBiometricCredentialsException(error)
-        } catch (error: UTFDataFormatException) {
-            throw CorruptBiometricCredentialsException(error)
-        }
+        val credentials = BiometricCredentialPayload.decode(plain)
+        return credentials.email to credentials.password
     }
 
     fun clear() {

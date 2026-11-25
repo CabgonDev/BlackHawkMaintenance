@@ -18,4 +18,5 @@ object SessionFlags {
     /** Explicit logout shows the password form; a new process restores automatic biometrics. */
     @Volatile
     var suppressBiometricAutoPromptAfterLogout: Boolean = false
+
 }

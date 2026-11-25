@@ -166,6 +166,7 @@ class LoginActivity : AppCompatActivity() {
     @Suppress("UNUSED_PARAMETER")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         WindowCompat.enableEdgeToEdge(window)
         applyBrandSystemBars()
         WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -188,8 +189,7 @@ class LoginActivity : AppCompatActivity() {
         if (requireCredentials &&
             biometricState.signInTask == null && biometricState.validatingUid == null &&
             biometricState.operation == null) {
-            auth.signOut()
-            session.clear()
+            AuthStateCleaner.clear(this, clearSavedEmail = false, clearBiometrics = false)
         }
 
         imgBgA = findViewById(R.id.slideA)
@@ -515,7 +515,6 @@ class LoginActivity : AppCompatActivity() {
     private fun continueAfterApprovedLogin() {
         SessionFlags.loginCompleted = true
         SessionFlags.suppressBiometricAutoPromptAfterLogout = false
-        val usedOfflineBiometric = biometricState.offlineBiometricProof
         val email = pendingEmail
         val password = pendingPassword
         pendingEmail = null
@@ -528,17 +527,14 @@ class LoginActivity : AppCompatActivity() {
         }
 
         if (email == null || password == null) {
-            goToStartup(accessAlreadyValidated = !usedOfflineBiometric)
+            goToStartup()
             return
         }
 
         if (signedInWithBiometrics) {
             signedInWithBiometrics = false
             SessionFlags.biometricUnlockCompleted = true
-            goToStartup(
-                forceUpdateVerification = true,
-                accessAlreadyValidated = !usedOfflineBiometric
-            )
+            goToStartup(forceUpdateVerification = true)
             return
         }
 
@@ -693,9 +689,7 @@ class LoginActivity : AppCompatActivity() {
         return currentUser.email.equals(email, ignoreCase = true) &&
             profile.uid == currentUser.uid && profile.status == "approved" &&
             DeviceBindingStore(this).isBoundTo(currentUser.uid) &&
-            LoginFlowPolicy.hasFreshOfflineValidation(
-                session.getLastOnlineValidationMs(), System.currentTimeMillis()
-            )
+            session.hasFreshOfflineValidation()
     }
 
     private fun invalidateBiometricsIfUnusable(error: Exception): Boolean {
@@ -952,26 +946,21 @@ class LoginActivity : AppCompatActivity() {
     }
 
     private fun goToStartup(
-        forceUpdateVerification: Boolean = processBiometricLock,
-        accessAlreadyValidated: Boolean = true
+        forceUpdateVerification: Boolean = processBiometricLock
     ) {
         if (forceUpdateVerification) {
             // La huella se valida desde LoginActivity, pero la comprobación OTA
-            // pertenece a StartupActivity. Reiniciamos solo este flag de sesión
+            // y el estado del perfil pertenecen a StartupActivity. Reiniciamos solo este flag de sesión
             // para que StartupActivity no salte directamente a MainActivity.
             hideLoginStatus(animate = false)
             SessionFlags.startupCompleted = false
             startActivity(Intent(this, StartupActivity::class.java).apply {
                 putExtra(StartupActivity.EXTRA_FORCE_UPDATE_VERIFICATION, true)
-                if (accessAlreadyValidated) {
-                    putExtra(StartupActivity.EXTRA_ACCESS_ALREADY_VALIDATED, true)
-                }
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
             })
             finish()
             return
         }
-
         val hasSelectedPackage = !Prefs.getPackage(this).isNullOrBlank()
 
         if (hasSelectedPackage) {
@@ -987,11 +976,7 @@ class LoginActivity : AppCompatActivity() {
             // Primer acceso o instalación sin paquete configurado: todavía se necesita
             // StartupActivity para que el usuario seleccione IADS/SIKORSKY.
             setLoginLoading(false)
-            startActivity(Intent(this, StartupActivity::class.java).apply {
-                if (accessAlreadyValidated) {
-                    putExtra(StartupActivity.EXTRA_ACCESS_ALREADY_VALIDATED, true)
-                }
-            })
+            startActivity(Intent(this, StartupActivity::class.java))
         }
         finish()
     }

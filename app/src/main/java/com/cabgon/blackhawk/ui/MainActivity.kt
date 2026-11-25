@@ -22,6 +22,7 @@ import com.cabgon.blackhawk.data.user.AppPresenceReporter
 import com.cabgon.blackhawk.data.user.AuthStateCleaner
 import com.cabgon.blackhawk.data.user.DeviceBindingStore
 import com.cabgon.blackhawk.data.user.UserSessionStore
+import com.cabgon.blackhawk.data.user.UserSessionPolicy
 import com.cabgon.blackhawk.databinding.ActivityMainBinding
 import com.cabgon.blackhawk.ui.admin.AdminHomeFragment
 import com.cabgon.blackhawk.ui.enruta.EnRutaListFragment
@@ -53,6 +54,7 @@ class MainActivity : AppCompatActivity() {
     private val navHistory = ArrayList<String>(16)
     private val MAX_HISTORY = 25
     private var restorePdfPosted = false
+    private var currentModeratorAccess = false
 
     private val tagToMenuId: Map<String, Int> = mapOf(
         TAG_AI_QUERY to R.id.nav_ai,
@@ -71,6 +73,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState.takeIf {
             SessionFlags.loginCompleted && FirebaseAuth.getInstance().currentUser != null
         })
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
 
         val authUser = FirebaseAuth.getInstance().currentUser
         if (authUser == null) {
@@ -135,10 +138,11 @@ class MainActivity : AppCompatActivity() {
         startStatusKickListener(authUser.uid)
 
         val session = UserSessionStore(this)
-        val role = session.getProfile()?.role ?: Roles.USER
-
-        val isAdminOrDev = Roles.isAtLeast(role, Roles.ADMIN)
-        val isModeratorPlus = Roles.isAtLeast(role, Roles.MODERATOR)
+        val currentProfile = session.getProfile()
+        val isModeratorPlus = currentProfile?.let {
+            UserSessionPolicy.canModerate(it.uid, authUser.uid, it.status, it.role)
+        } == true
+        currentModeratorAccess = isModeratorPlus
         val lastMainSection = Prefs.getLastMainSection(this)
 
         AppLog.d("MainActivity", "Resolved navigation access")
@@ -146,7 +150,7 @@ class MainActivity : AppCompatActivity() {
         b.navView.menu.findItem(R.id.nav_admin_panel)?.isVisible = isModeratorPlus
 
         b.navView.setNavigationItemSelectedListener { item ->
-            val handled = handleNavSelection(item.itemId, isModeratorPlus)
+            val handled = handleNavSelection(item.itemId, currentModeratorAccess)
             if (handled) b.drawerLayout.closeDrawer(GravityCompat.START)
             handled
         }
@@ -225,11 +229,30 @@ class MainActivity : AppCompatActivity() {
                     return@addSnapshotListener
                 }
 
-                if (doc == null || !doc.exists()) return@addSnapshotListener
-
-                val status = doc.getString("status")?.trim()?.lowercase() ?: ""
-                if (status != "approved") {
+                if (doc == null || !doc.exists()) {
                     forceKickToSuspended()
+                    return@addSnapshotListener
+                }
+
+                val profileUid = doc.getString("uid")
+                val status = doc.getString("status")?.trim()?.lowercase() ?: ""
+                if (!UserSessionPolicy.isApproved(profileUid, uid, status)) {
+                    forceKickToSuspended()
+                    return@addSnapshotListener
+                }
+                if (!UserSessionStore(this).saveProfileFromDocument(doc, uid)) {
+                    forceKickToSuspended()
+                    return@addSnapshotListener
+                }
+                currentModeratorAccess = UserSessionPolicy.canModerate(
+                    profileUid, uid, status, doc.getString("role")
+                )
+                b.navView.menu.findItem(R.id.nav_admin_panel)?.isVisible = currentModeratorAccess
+                val currentTag = supportFragmentManager.findFragmentById(R.id.fragmentContainer)?.tag
+                if (!currentModeratorAccess && currentTag?.startsWith("Admin") == true) {
+                    navHistory.clear()
+                    navHistory.add(TAG_AI_QUERY)
+                    swapRoot(TAG_AI_QUERY, R.id.nav_ai, recordHistory = false) { AiQueryFragment() }
                 }
             }
     }

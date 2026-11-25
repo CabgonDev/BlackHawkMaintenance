@@ -3,13 +3,24 @@
 const functions = require("firebase-functions");
 const admin = require("firebase-admin");
 const crypto = require("crypto");
+const {
+  DEVICE_CHALLENGE_VERSION_CODE,
+  createDeviceChallenge,
+  deviceChallengeMessage,
+  isLegacyDeviceProofAllowed,
+  isDeviceChallengeValid,
+} = require("./deviceChallengePolicy");
 
 admin.initializeApp();
 
+exports.pingAuth = functions.https.onCall(async (data, context) => {
+  // Diagnostic only. Never echo tokens, UID values, or arbitrary payload keys.
+  return {
+    hasAuth: !!context.auth,
+  };
+});
+
 function pickPayload(data) {
-  // ✅ Soporta ambos formatos:
-  // - data = { targetUid, reason, idToken }
-  // - data = { data: { targetUid, reason, idToken } }  (doble wrapper)
   if (data && typeof data === "object" && data.data && typeof data.data === "object") {
     return data.data;
   }
@@ -17,29 +28,149 @@ function pickPayload(data) {
 }
 
 function getBearerToken(context) {
-  const h = context?.rawRequest?.headers?.authorization || "";
-  if (!h) return "";
-  const m = String(h).match(/^Bearer\s+(.+)$/i);
-  return m ? m[1].trim() : "";
+  const header = context?.rawRequest?.headers?.authorization || "";
+  const match = String(header).match(/^Bearer\s+(.+)$/i);
+  return match ? match[1].trim() : "";
 }
 
-exports.pingAuth = functions.https.onCall(async (data, context) => {
-  const payload = pickPayload(data);
-  const bearer = getBearerToken(context);
+exports.issueDeviceChallenge = functions.https.onCall(async (request) => {
+  const auth = request?.auth;
+  if (!auth?.uid) {
+    throw new functions.https.HttpsError("unauthenticated", "Auth requerida.");
+  }
 
-  console.log("[pingAuth] context.auth?", !!context.auth, "uid=", context.auth?.uid || null);
-  console.log("[pingAuth] data.keys=", data ? Object.keys(data) : null);
-  console.log("[pingAuth] payload.keys=", payload ? Object.keys(payload) : null);
-  console.log("[pingAuth] bearerPresent=", bearer.length > 0);
+  const payload = request.data && typeof request.data === "object" ? request.data : {};
+  const purpose = typeof payload.purpose === "string" ? payload.purpose.trim() : "";
+  const keyId = typeof payload.keyId === "string" ? payload.keyId.trim() : "";
+  const installIdHash = payload.installIdHash == null ? null : String(payload.installIdHash).trim().toLowerCase();
+  if (!["claim", "rebind", "release"].includes(purpose) || !/^[0-9a-f]{64}$/.test(keyId)) {
+    throw new functions.https.HttpsError("invalid-argument", "Desafío de dispositivo inválido.");
+  }
+  if (installIdHash !== null && !/^[0-9a-f]{64}$/.test(installIdHash)) {
+    throw new functions.https.HttpsError("invalid-argument", "Identificador de instalación inválido.");
+  }
 
+  const challengeId = crypto.randomUUID();
+  const challenge = createDeviceChallenge({
+    challengeId,
+    uid: auth.uid,
+    purpose,
+    keyId,
+    installIdHash,
+  });
+  await admin.firestore().collection("device_challenges").doc(challengeId).set({
+    challengeId: challenge.challengeId,
+    uid: challenge.uid,
+    purpose: challenge.purpose,
+    keyId: challenge.keyId,
+    installIdHash: challenge.installIdHash,
+    nonceHash: challenge.nonceHash,
+    expiresAt: admin.firestore.Timestamp.fromMillis(challenge.expiresAtMillis),
+    createdAt: admin.firestore.FieldValue.serverTimestamp(),
+    consumedAt: null,
+  });
   return {
-    hasAuth: !!context.auth,
-    uid: context.auth ? context.auth.uid : null,
-    dataKeys: data ? Object.keys(data) : null,
-    payloadKeys: payload ? Object.keys(payload) : null,
-    bearerPresent: bearer.length > 0,
+    challengeId: challenge.challengeId,
+    nonce: challenge.nonce,
+    expiresAtMillis: challenge.expiresAtMillis,
   };
 });
+
+async function loadDeviceChallenge(request, purpose, keyId, installIdHash) {
+  const payload = request.data && typeof request.data === "object" ? request.data : {};
+  const challengeId = typeof payload.challengeId === "string" ? payload.challengeId.trim() : "";
+  const nonce = typeof payload.nonce === "string" ? payload.nonce.trim() : "";
+  if (!challengeId || !nonce) {
+    throw new functions.https.HttpsError("invalid-argument", "Desafío de dispositivo requerido.");
+  }
+  const ref = admin.firestore().collection("device_challenges").doc(challengeId);
+  const snapshot = await ref.get();
+  const record = snapshot.exists ? snapshot.data() : null;
+  const expected = {
+    challengeId,
+    uid: request.auth.uid,
+    purpose,
+    keyId,
+    installIdHash: installIdHash || null,
+  };
+  if (!isDeviceChallengeValid(record, expected, nonce)) {
+    throw new functions.https.HttpsError("failed-precondition", "Desafío de dispositivo expirado o inválido.");
+  }
+  return { ref, record, nonce, challengeId };
+}
+
+function verifyDeviceSignature(publicKeyBytes, signatureBytes, challenge) {
+  const verifier = crypto.createVerify("SHA256");
+  const message = typeof challenge === "string" ? challenge : deviceChallengeMessage(challenge);
+  verifier.update(message, "utf8");
+  verifier.end();
+  return verifier.verify(
+    { key: publicKeyBytes, format: "der", type: "spki" },
+    signatureBytes
+  );
+}
+
+function legacyDeviceChallenge(purpose, uid, publicKey, installIdHash) {
+  if (purpose === "claim") {
+    return installIdHash
+      ? `blackhawk-device-v2:${uid}:${publicKey}:${installIdHash}`
+      : `blackhawk-device-v1:${uid}:${publicKey}`;
+  }
+  if (purpose === "rebind") {
+    return `blackhawk-device-rebind-v1:${uid}:${publicKey}:${installIdHash}`;
+  }
+  return `blackhawk-device-release-v1:${uid}:${publicKey}`;
+}
+
+async function legacyProofStillAllowed(uid) {
+  try {
+    const userDoc = await admin.firestore().collection("users").doc(uid).get();
+    if (!userDoc.exists) return false;
+    return isLegacyDeviceProofAllowed(userDoc.get("deviceChallengeVersion"));
+  } catch (_) {
+    return false;
+  }
+}
+
+async function verifyDeviceProof(request, {
+  purpose,
+  keyId,
+  installIdHash,
+  publicKey,
+  publicKeyBytes,
+  signatureBytes,
+}) {
+  const payload = request.data && typeof request.data === "object" ? request.data : {};
+  const hasChallengeId = typeof payload.challengeId === "string" && payload.challengeId.trim();
+  const hasNonce = typeof payload.nonce === "string" && payload.nonce.trim();
+  if (hasChallengeId || hasNonce) {
+    if (!hasChallengeId || !hasNonce) {
+      throw new functions.https.HttpsError("invalid-argument", "Desafío de dispositivo incompleto.");
+    }
+    const challenge = await loadDeviceChallenge(request, purpose, keyId, installIdHash);
+    const validSignature = verifyDeviceSignature(publicKeyBytes, signatureBytes, {
+      challengeId: challenge.challengeId,
+      purpose,
+      nonce: challenge.nonce,
+      uid: request.auth.uid,
+      keyId,
+      installIdHash,
+    });
+    if (!validSignature) {
+      throw new functions.https.HttpsError("permission-denied", "Prueba de dispositivo inválida.");
+    }
+    return challenge;
+  }
+
+  if (!(await legacyProofStillAllowed(request.auth.uid))) {
+    throw new functions.https.HttpsError("failed-precondition", "La prueba estática de dispositivo ya no está permitida.");
+  }
+  const legacyMessage = legacyDeviceChallenge(purpose, request.auth.uid, publicKey, installIdHash);
+  if (!verifyDeviceSignature(publicKeyBytes, signatureBytes, legacyMessage)) {
+    throw new functions.https.HttpsError("permission-denied", "Prueba de dispositivo inválida.");
+  }
+  return null;
+}
 
 /**
  * Binds one non-exportable Android Keystore public key to an approved account.
@@ -65,7 +196,7 @@ exports.claimDevice = functions.https.onCall(async (request) => {
   const publicKey = typeof payload.publicKey === "string" ? payload.publicKey.trim() : "";
   const signature = typeof payload.signature === "string" ? payload.signature.trim() : "";
   const keyId = typeof payload.keyId === "string" ? payload.keyId.trim() : "";
-  const installIdHash = typeof payload.installIdHash === "string" ? payload.installIdHash.trim().toLowerCase() : "";
+  const installIdHash = typeof payload.installIdHash === "string" ? payload.installIdHash.trim().toLowerCase() : null;
   const allowClaim = payload.allowClaim === true;
 
   logClaimDevice("payload parsed", {
@@ -104,39 +235,32 @@ exports.claimDevice = functions.https.onCall(async (request) => {
     throw new functions.https.HttpsError("invalid-argument", "Identificador de dispositivo inválido.");
   }
 
-  // v1 remains accepted for already released clients. New clients include a
-  // continuity hash so a reinstall can be recovered only on the same Android
-  // user/profile after a fresh password-authenticated rebind.
-  const challenge = installIdHash
-    ? `blackhawk-device-v2:${auth.uid}:${publicKey}:${installIdHash}`
-    : `blackhawk-device-v1:${auth.uid}:${publicKey}`;
-  let proofIsValid = false;
-  try {
-    const verifier = crypto.createVerify("SHA256");
-    verifier.update(challenge, "utf8");
-    verifier.end();
-    proofIsValid = verifier.verify(
-      { key: publicKeyBytes, format: "der", type: "spki" },
-      signatureBytes
-    );
-  } catch (_) {
-    proofIsValid = false;
-  }
-  if (!proofIsValid) {
-    logClaimDevice("rejected", { reason: "signature-invalid" });
-    throw new functions.https.HttpsError("permission-denied", "Prueba de dispositivo inválida.");
-  }
+  const deviceChallenge = await verifyDeviceProof(request, {
+    purpose: "claim", keyId, installIdHash, publicKey, publicKeyBytes, signatureBytes,
+  });
 
   logClaimDevice("proof verified", { allowClaim });
 
   const userRef = admin.firestore().collection("users").doc(auth.uid);
   try {
     await admin.firestore().runTransaction(async (tx) => {
-      const userDoc = await tx.get(userRef);
+       const [userDoc, challengeDoc] = deviceChallenge
+         ? await Promise.all([tx.get(userRef), tx.get(deviceChallenge.ref)])
+         : [await tx.get(userRef), null];
       if (!userDoc.exists) {
         logClaimDevice("rejected", { reason: "profile-not-found" });
         throw new functions.https.HttpsError("not-found", "Perfil no encontrado.");
       }
+       if (!deviceChallenge && !isLegacyDeviceProofAllowed(userDoc.get("deviceChallengeVersion"))) {
+         throw new functions.https.HttpsError("failed-precondition", "La prueba estática de dispositivo ya no está permitida.");
+       }
+       if (deviceChallenge && (!challengeDoc?.exists || !isDeviceChallengeValid(
+         challengeDoc.data(),
+         { challengeId: deviceChallenge.challengeId, uid: auth.uid, purpose: "claim", keyId, installIdHash },
+         deviceChallenge.nonce
+       ))) {
+         throw new functions.https.HttpsError("failed-precondition", "Desafío de dispositivo expirado o reutilizado.");
+       }
 
       const profileUid = String(userDoc.get("uid") || "").trim();
       const status = String(userDoc.get("status") || "").trim().toLowerCase();
@@ -171,7 +295,11 @@ exports.claimDevice = functions.https.onCall(async (request) => {
       };
       if (installIdHash) update.deviceInstallIdHash = installIdHash;
       if (!storedKeyId) update.deviceClaimedAt = admin.firestore.FieldValue.serverTimestamp();
+      if (deviceChallenge) update.deviceChallengeVersion = DEVICE_CHALLENGE_VERSION_CODE;
       tx.set(userRef, update, { merge: true });
+      if (deviceChallenge) {
+        tx.update(deviceChallenge.ref, { consumedAt: admin.firestore.FieldValue.serverTimestamp() });
+      }
       logClaimDevice("transaction update prepared", { hadStoredKey: Boolean(storedKeyId) });
     });
   } catch (error) {
@@ -274,24 +402,27 @@ exports.releaseDevice = functions.https.onCall(async (request) => {
     throw new functions.https.HttpsError("invalid-argument", "Identificador de dispositivo inválido.");
   }
 
-  const challenge = `blackhawk-device-release-v1:${auth.uid}:${publicKey}`;
-  try {
-    const verifier = crypto.createVerify("SHA256");
-    verifier.update(challenge, "utf8");
-    verifier.end();
-    if (!verifier.verify({ key: publicKeyBytes, format: "der", type: "spki" }, signatureBytes)) {
-      throw new functions.https.HttpsError("permission-denied", "Prueba de dispositivo inválida.");
-    }
-  } catch (error) {
-    if (error instanceof functions.https.HttpsError) throw error;
-    throw new functions.https.HttpsError("permission-denied", "Prueba de dispositivo inválida.");
-  }
+  const deviceChallenge = await verifyDeviceProof(request, {
+    purpose: "release", keyId, installIdHash: null, publicKey, publicKeyBytes, signatureBytes,
+  });
 
   const userRef = admin.firestore().collection("users").doc(auth.uid);
   try {
     await admin.firestore().runTransaction(async (tx) => {
-      const userDoc = await tx.get(userRef);
+      const [userDoc, challengeDoc] = deviceChallenge
+        ? await Promise.all([tx.get(userRef), tx.get(deviceChallenge.ref)])
+        : [await tx.get(userRef), null];
       if (!userDoc.exists) throw new functions.https.HttpsError("not-found", "Perfil no encontrado.");
+      if (!deviceChallenge && !isLegacyDeviceProofAllowed(userDoc.get("deviceChallengeVersion"))) {
+        throw new functions.https.HttpsError("failed-precondition", "La prueba estática de dispositivo ya no está permitida.");
+      }
+      if (deviceChallenge && (!challengeDoc?.exists || !isDeviceChallengeValid(
+        challengeDoc.data(),
+        { challengeId: deviceChallenge.challengeId, uid: auth.uid, purpose: "release", keyId, installIdHash: null },
+        deviceChallenge.nonce
+      ))) {
+        throw new functions.https.HttpsError("failed-precondition", "Desafío de dispositivo expirado o reutilizado.");
+      }
 
       const profileUid = String(userDoc.get("uid") || "").trim();
       const status = String(userDoc.get("status") || "").trim().toLowerCase();
@@ -301,7 +432,13 @@ exports.releaseDevice = functions.https.onCall(async (request) => {
 
       const storedKeyId = String(userDoc.get("deviceKeyId") || "").trim();
       const storedPublicKey = String(userDoc.get("devicePublicKey") || "").trim();
-      if (!storedKeyId) return;
+      if (!storedKeyId) {
+        if (deviceChallenge) {
+          tx.update(userRef, { deviceChallengeVersion: DEVICE_CHALLENGE_VERSION_CODE });
+          tx.update(deviceChallenge.ref, { consumedAt: admin.firestore.FieldValue.serverTimestamp() });
+        }
+        return;
+      }
       if (storedKeyId !== keyId || storedPublicKey !== publicKey) {
         throw new functions.https.HttpsError("failed-precondition", "Dispositivo no autorizado.");
       }
@@ -313,7 +450,11 @@ exports.releaseDevice = functions.https.onCall(async (request) => {
         deviceLastSeenAt: admin.firestore.FieldValue.delete(),
         deviceInstallIdHash: admin.firestore.FieldValue.delete(),
         deviceReboundAt: admin.firestore.FieldValue.delete(),
+        ...(deviceChallenge ? { deviceChallengeVersion: DEVICE_CHALLENGE_VERSION_CODE } : {}),
       });
+      if (deviceChallenge) {
+        tx.update(deviceChallenge.ref, { consumedAt: admin.firestore.FieldValue.serverTimestamp() });
+      }
     });
   } catch (error) {
     if (error instanceof functions.https.HttpsError) throw error;
@@ -373,24 +514,27 @@ exports.rebindDevice = functions.https.onCall(async (request) => {
     throw new functions.https.HttpsError("invalid-argument", "Identificador de dispositivo inválido.");
   }
 
-  const challenge = `blackhawk-device-rebind-v1:${auth.uid}:${publicKey}:${installIdHash}`;
-  try {
-    const verifier = crypto.createVerify("SHA256");
-    verifier.update(challenge, "utf8");
-    verifier.end();
-    if (!verifier.verify({ key: publicKeyBytes, format: "der", type: "spki" }, signatureBytes)) {
-      throw new functions.https.HttpsError("permission-denied", "Prueba de recuperación inválida.");
-    }
-  } catch (error) {
-    if (error instanceof functions.https.HttpsError) throw error;
-    throw new functions.https.HttpsError("permission-denied", "Prueba de recuperación inválida.");
-  }
+  const deviceChallenge = await verifyDeviceProof(request, {
+    purpose: "rebind", keyId, installIdHash, publicKey, publicKeyBytes, signatureBytes,
+  });
 
   const userRef = admin.firestore().collection("users").doc(auth.uid);
   try {
     await admin.firestore().runTransaction(async (tx) => {
-      const userDoc = await tx.get(userRef);
+      const [userDoc, challengeDoc] = deviceChallenge
+        ? await Promise.all([tx.get(userRef), tx.get(deviceChallenge.ref)])
+        : [await tx.get(userRef), null];
       if (!userDoc.exists) throw new functions.https.HttpsError("not-found", "Perfil no encontrado.");
+      if (!deviceChallenge && !isLegacyDeviceProofAllowed(userDoc.get("deviceChallengeVersion"))) {
+        throw new functions.https.HttpsError("failed-precondition", "La prueba estática de dispositivo ya no está permitida.");
+      }
+      if (deviceChallenge && (!challengeDoc?.exists || !isDeviceChallengeValid(
+        challengeDoc.data(),
+        { challengeId: deviceChallenge.challengeId, uid: auth.uid, purpose: "rebind", keyId, installIdHash },
+        deviceChallenge.nonce
+      ))) {
+        throw new functions.https.HttpsError("failed-precondition", "Desafío de dispositivo expirado o reutilizado.");
+      }
 
       const profileUid = String(userDoc.get("uid") || "").trim();
       const status = String(userDoc.get("status") || "").trim().toLowerCase();
@@ -424,7 +568,11 @@ exports.rebindDevice = functions.https.onCall(async (request) => {
         deviceInstallIdHash: installIdHash,
         deviceLastSeenAt: admin.firestore.FieldValue.serverTimestamp(),
         deviceReboundAt: admin.firestore.FieldValue.serverTimestamp(),
+        ...(deviceChallenge ? { deviceChallengeVersion: DEVICE_CHALLENGE_VERSION_CODE } : {}),
       }, { merge: true });
+      if (deviceChallenge) {
+        tx.update(deviceChallenge.ref, { consumedAt: admin.firestore.FieldValue.serverTimestamp() });
+      }
     });
   } catch (error) {
     if (error instanceof functions.https.HttpsError) throw error;

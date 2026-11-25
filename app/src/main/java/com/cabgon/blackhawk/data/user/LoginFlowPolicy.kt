@@ -3,9 +3,15 @@ package com.cabgon.blackhawk.data.user
 internal object LoginFlowPolicy {
     private const val OFFLINE_MAX_AGE_MS = 24L * 60L * 60L * 1000L
 
-    fun hasFreshOfflineValidation(lastValidatedAt: Long, now: Long): Boolean =
-        lastValidatedAt > 0L && now >= lastValidatedAt &&
-            now - lastValidatedAt < OFFLINE_MAX_AGE_MS
+    fun hasFreshOfflineValidation(
+        lastValidatedElapsed: Long,
+        nowElapsed: Long,
+        validationBootCount: Int,
+        currentBootCount: Int
+    ): Boolean =
+        validationBootCount >= 0 && validationBootCount == currentBootCount &&
+            lastValidatedElapsed > 0L && nowElapsed >= lastValidatedElapsed &&
+            nowElapsed - lastValidatedElapsed < OFFLINE_MAX_AGE_MS
 
     fun shouldPromptBiometrics(
         processRequiresLogin: Boolean,

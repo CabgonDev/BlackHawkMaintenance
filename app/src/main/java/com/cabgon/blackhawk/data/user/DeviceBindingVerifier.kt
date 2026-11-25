@@ -19,39 +19,43 @@ object DeviceBindingVerifier {
             val store = DeviceBindingStore(context)
             val publicKey = store.publicKeyBase64()
             val installIdHash = DeviceInstallIdentity.hashOrNull(context)
-            val challenge = claimChallenge(uid, publicKey, installIdHash)
-            val payload = mutableMapOf<String, Any>(
-                "publicKey" to publicKey,
-                "keyId" to store.keyId(),
-                "signature" to store.sign(challenge),
-                "allowClaim" to allowClaim
-            )
-            if (installIdHash != null) payload["installIdHash"] = installIdHash
             val firebaseApp = FirebaseApp.getInstance()
             val authUser = FirebaseAuth.getInstance(firebaseApp).currentUser
                 ?: throw IllegalStateException("Firebase Auth currentUser is null")
             check(authUser.uid == uid) { "Firebase Auth user changed before device verification" }
+            val functions = FirebaseFunctions.getInstance(firebaseApp, FUNCTIONS_REGION)
 
             AppLog.d(TAG, "Preparing device verification")
             AppLog.d(TAG, "claimDevice refreshing Firebase Auth token")
             authUser.getIdToken(true)
                 .addOnSuccessListener {
                     AppLog.d(TAG, "Firebase Auth token refreshed")
-                    AppLog.d(TAG, "claimDevice request started")
-                    FirebaseFunctions.getInstance(firebaseApp, FUNCTIONS_REGION)
-                        .getHttpsCallable("claimDevice")
-                        .call(payload)
-                        .addOnSuccessListener {
-                            store.markBound(uid)
-                            AppLog.d(TAG, "claimDevice request succeeded")
-                            onSuccess()
-                        }
-                        .addOnFailureListener { error ->
-                            val functionsError = error as? FirebaseFunctionsException
-                            val code = functionsError?.code?.name ?: "UNKNOWN"
-                            AppLog.e(TAG, "claimDevice request failed, code=$code", error)
-                            onFailure(error)
-                        }
+                    issueChallenge(functions, DeviceChallengePolicy.CLAIM, store.keyId(), installIdHash,
+                        onSuccess = { challenge ->
+                            val payload = mutableMapOf<String, Any>(
+                                "publicKey" to publicKey,
+                                "keyId" to store.keyId(),
+                                "challengeId" to challenge.id,
+                                "nonce" to challenge.nonce,
+                                "signature" to store.sign(DeviceChallengePolicy.message(
+                                    DeviceChallengePolicy.CLAIM, challenge.id, challenge.nonce, uid,
+                                    store.keyId(), installIdHash
+                                )),
+                                "allowClaim" to allowClaim
+                            )
+                            if (installIdHash != null) payload["installIdHash"] = installIdHash
+                            functions.getHttpsCallable("claimDevice").call(payload)
+                                .addOnSuccessListener {
+                                    store.markBound(uid)
+                                    onSuccess()
+                                }
+                                .addOnFailureListener { error ->
+                                    val functionsError = error as? FirebaseFunctionsException
+                                    val code = functionsError?.code?.name ?: "UNKNOWN"
+                                    AppLog.e(TAG, "claimDevice request failed, code=$code", error)
+                                    onFailure(error)
+                                }
+                        }, onFailure = onFailure)
                 }
                 .addOnFailureListener { error ->
                     AppLog.e(TAG, "Firebase Auth token refresh failed", error)
@@ -78,28 +82,34 @@ object DeviceBindingVerifier {
             val store = DeviceBindingStore(context)
             val publicKey = store.publicKeyBase64()
             val installIdHash = DeviceInstallIdentity.hash(context)
-            val challenge = rebindChallenge(uid, publicKey, installIdHash)
-            val payload = mapOf(
-                "publicKey" to publicKey,
-                "keyId" to store.keyId(),
-                "signature" to store.sign(challenge),
-                "installIdHash" to installIdHash
-            )
             val firebaseApp = FirebaseApp.getInstance()
             val authUser = FirebaseAuth.getInstance(firebaseApp).currentUser
                 ?: throw IllegalStateException("Firebase Auth currentUser is null")
             check(authUser.uid == uid) { "Firebase Auth user changed before device rebind" }
+            val functions = FirebaseFunctions.getInstance(firebaseApp, FUNCTIONS_REGION)
 
             authUser.getIdToken(true)
                 .addOnSuccessListener {
-                    FirebaseFunctions.getInstance(firebaseApp, FUNCTIONS_REGION)
-                        .getHttpsCallable("rebindDevice")
-                        .call(payload)
-                        .addOnSuccessListener {
-                            store.markBound(uid)
-                            onSuccess()
-                        }
-                        .addOnFailureListener(onFailure)
+                    issueChallenge(functions, DeviceChallengePolicy.REBIND, store.keyId(), installIdHash,
+                        onSuccess = { challenge ->
+                            val payload = mapOf(
+                                "publicKey" to publicKey,
+                                "keyId" to store.keyId(),
+                                "challengeId" to challenge.id,
+                                "nonce" to challenge.nonce,
+                                "signature" to store.sign(DeviceChallengePolicy.message(
+                                    DeviceChallengePolicy.REBIND, challenge.id, challenge.nonce, uid,
+                                    store.keyId(), installIdHash
+                                )),
+                                "installIdHash" to installIdHash
+                            )
+                            functions.getHttpsCallable("rebindDevice").call(payload)
+                                .addOnSuccessListener {
+                                    store.markBound(uid)
+                                    onSuccess()
+                                }
+                                .addOnFailureListener(onFailure)
+                        }, onFailure = onFailure)
                 }
                 .addOnFailureListener(onFailure)
         }.onFailure { throwable ->
@@ -116,24 +126,30 @@ object DeviceBindingVerifier {
         runCatching {
             val store = DeviceBindingStore(context)
             val publicKey = store.publicKeyBase64()
-            val challenge = "blackhawk-device-release-v1:$uid:$publicKey"
-            val payload = mapOf(
-                "publicKey" to publicKey,
-                "keyId" to store.keyId(),
-                "signature" to store.sign(challenge)
-            )
             val firebaseApp = FirebaseApp.getInstance()
             val authUser = FirebaseAuth.getInstance(firebaseApp).currentUser
                 ?: throw IllegalStateException("Firebase Auth currentUser is null")
             check(authUser.uid == uid) { "Firebase Auth user changed before device release" }
+            val functions = FirebaseFunctions.getInstance(firebaseApp, FUNCTIONS_REGION)
 
             authUser.getIdToken(true)
                 .addOnSuccessListener {
-                    FirebaseFunctions.getInstance(firebaseApp, FUNCTIONS_REGION)
-                        .getHttpsCallable("releaseDevice")
-                        .call(payload)
-                        .addOnSuccessListener { onSuccess() }
-                        .addOnFailureListener { onFailure(it) }
+                    issueChallenge(functions, DeviceChallengePolicy.RELEASE, store.keyId(), null,
+                        onSuccess = { challenge ->
+                            val payload = mapOf(
+                                "publicKey" to publicKey,
+                                "keyId" to store.keyId(),
+                                "challengeId" to challenge.id,
+                                "nonce" to challenge.nonce,
+                                "signature" to store.sign(DeviceChallengePolicy.message(
+                                    DeviceChallengePolicy.RELEASE, challenge.id, challenge.nonce, uid,
+                                    store.keyId(), null
+                                ))
+                            )
+                            functions.getHttpsCallable("releaseDevice").call(payload)
+                                .addOnSuccessListener { onSuccess() }
+                                .addOnFailureListener { onFailure(it) }
+                        }, onFailure = onFailure)
                 }
                 .addOnFailureListener { onFailure(it) }
         }.onFailure { throwable ->
@@ -144,10 +160,28 @@ object DeviceBindingVerifier {
     private const val TAG = "DeviceBindingVerifier"
     private const val FUNCTIONS_REGION = "us-central1"
 
-    private fun claimChallenge(uid: String, publicKey: String, installIdHash: String?): String =
-        installIdHash?.let { "blackhawk-device-v2:$uid:$publicKey:$it" }
-            ?: "blackhawk-device-v1:$uid:$publicKey"
-
-    private fun rebindChallenge(uid: String, publicKey: String, installIdHash: String): String =
-        "blackhawk-device-rebind-v1:$uid:$publicKey:$installIdHash"
+    private fun issueChallenge(
+        functions: FirebaseFunctions,
+        purpose: String,
+        keyId: String,
+        installIdHash: String?,
+        onSuccess: (DeviceChallenge) -> Unit,
+        onFailure: (Exception) -> Unit
+    ) {
+        val payload = mutableMapOf<String, Any>("purpose" to purpose, "keyId" to keyId)
+        if (installIdHash != null) payload["installIdHash"] = installIdHash
+        functions.getHttpsCallable("issueDeviceChallenge").call(payload)
+            .addOnSuccessListener { result ->
+                val data = result.data as? Map<*, *>
+                val id = data?.get("challengeId") as? String
+                val nonce = data?.get("nonce") as? String
+                val expiresAt = (data?.get("expiresAtMillis") as? Number)?.toLong()
+                if (id.isNullOrBlank() || nonce.isNullOrBlank() || expiresAt == null) {
+                    onFailure(IllegalStateException("Desafío de dispositivo incompleto"))
+                } else {
+                    onSuccess(DeviceChallenge(id, nonce, expiresAt))
+                }
+            }
+            .addOnFailureListener { onFailure(it) }
+    }
 }

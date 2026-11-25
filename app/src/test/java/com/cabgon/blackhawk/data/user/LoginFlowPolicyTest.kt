@@ -57,12 +57,13 @@ class LoginFlowPolicyTest {
         ))
     }
 
-    @Test fun offlineRequiresValidationWithin24Hours() {
-        val last = 1_000_000L
+    @Test fun offlineRequiresValidationWithin24HoursOfTheSameBoot() {
+        val lastElapsed = 1_000_000L
         val day = 24L * 60L * 60L * 1000L
-        assertTrue(LoginFlowPolicy.hasFreshOfflineValidation(last, last + day - 1L))
-        assertFalse(LoginFlowPolicy.hasFreshOfflineValidation(last, last + day))
-        assertFalse(LoginFlowPolicy.hasFreshOfflineValidation(0L, last))
-        assertFalse(LoginFlowPolicy.hasFreshOfflineValidation(last, last - 1L))
+        assertTrue(LoginFlowPolicy.hasFreshOfflineValidation(lastElapsed, lastElapsed + day - 1L, 7, 7))
+        assertFalse(LoginFlowPolicy.hasFreshOfflineValidation(lastElapsed, lastElapsed + day, 7, 7))
+        assertFalse(LoginFlowPolicy.hasFreshOfflineValidation(0L, lastElapsed, 7, 7))
+        assertFalse(LoginFlowPolicy.hasFreshOfflineValidation(lastElapsed, lastElapsed - 1L, 7, 7))
+        assertFalse(LoginFlowPolicy.hasFreshOfflineValidation(lastElapsed, lastElapsed + 1L, 6, 7))
     }
 }
