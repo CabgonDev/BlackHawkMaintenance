@@ -334,7 +334,7 @@ El respaldo `pre-v520-physical-acceptance-20261123` de BHM Codex incluye las ver
 - `adb install -r` instaló el APK debug 540 y `am start -W` abrió el acceso en API 28 y 37. En API 36, un candidato firmado 540 actualizó la versión 502 y conservó `/data/user/0/com.cabgon.blackhawk`. El APK release registrado arriba se instaló después sobre la versión 540, conservó el mismo `dataDir` y abrió la pantalla de acceso.
 - Los registros reproducibles están en `C:\Users\t-he-\AppData\Local\Temp\bhm-v530-auth-harness`, en las carpetas `gallery-v540-93877a10`, `ota-permissions-v540-f24c99fb` y `v540-ota-android-evidence`.
 - El snapshot previo `C:\Users\t-he-\OneDrive\Desktop\BHM Codex\backups\pre-v540-20261124-181925` conserva 190 entradas SHA-256 verificadas. Para revertir los cambios de código, usar las copias de ese snapshot por archivo. Para recuperar contenido, restaurar su `.bak`. Para una eliminación parcial de Galería, reintentar con el mismo ID desde Administración.
-- La implementación y las pruebas de 5.4.0 están registradas. El commit y el tag quedan pendientes de registrar los cambios previos de la auditoría, que comparten archivos y dependencias con esta entrega. El canal de publicación sigue sirviendo 5.2.0.
+- Cierre Git de v5.4.0: commit `418436f` (`security(v5.4.0): make content updates atomic and verifiable`) y tag local `v5.4.0` apuntan al mismo estado validado. El canal de publicación sigue sirviendo 5.2.0.
 
 ## App v5.5.0 — Sesión, privacidad y vinculación de dispositivo
 
