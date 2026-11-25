@@ -366,6 +366,7 @@ El respaldo `pre-v520-physical-acceptance-20261123` de BHM Codex incluye las ver
 - La dependencia `firebase-appcheck-playintegrity` quedó incluida en el APK. La app inicializa el proveedor desde `App.onCreate`, pero el registro, la configuración fuera de Play y el enforcement de Functions requieren el gate de Firebase Console.
 - El snapshot previo a la edición está en `C:\Users\t-he-\OneDrive\Desktop\BHM Codex\backups\pre-v550-20261125-104602`.
 - Pendiente de gate externo: comprobar en Google Cloud/Firebase Console las restricciones activas de API key para el APK firmado y validar App Check con el APK instalado por OTA antes de activar `enforceAppCheck` en Functions. Play Integrity solo se conservará si la atestación del APK fuera de Play satisface la política del proyecto.
+- La implementación local de v5.5.0 quedó en el commit `261a625` (`security(v5.5.0): harden session and device binding`). El tag `v5.5.0` queda pendiente hasta cerrar los gates de Console/App Check y la matriz de backend. No se publica el APK ni se activa enforcement remoto antes de esa evidencia.
 
 ## App v5.6.0 — Room, migraciones y aislamiento multiusuario
 
