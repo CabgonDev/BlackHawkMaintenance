@@ -18,7 +18,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Recarga"
+            android:text="@string/layout_recarga"
             android:textStyle="bold" />
 
         <com.google.android.material.button.MaterialButton
@@ -26,7 +26,7 @@
             style="?attr/materialButtonOutlinedStyle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Eliminar"
+            android:text="@string/layout_eliminar"
             android:textAllCaps="false"
             android:paddingStart="8dp"
             android:paddingEnd="8dp"
@@ -38,7 +38,7 @@
     <com.google.android.material.textfield.TextInputLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:hint="Folio">
+        android:hint="@string/folio">
 
         <com.google.android.material.textfield.TextInputEditText
             android:id="@+id/edtFolioItem"
@@ -51,7 +51,7 @@
         android:layout_marginTop="4dp"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:hint="Recarga (lts)">
+        android:hint="@string/recarga_lts">
 
         <com.google.android.material.textfield.TextInputEditText
             android:id="@+id/edtLitrosItem"
@@ -64,7 +64,7 @@
         android:layout_marginTop="4dp"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:hint="Ubicación">
+        android:hint="@string/ubicaci_n">
 
         <com.google.android.material.textfield.TextInputEditText
             android:id="@+id/edtUbicacionItem"

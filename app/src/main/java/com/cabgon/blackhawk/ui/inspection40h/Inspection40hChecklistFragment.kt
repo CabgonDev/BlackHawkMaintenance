@@ -9,13 +9,13 @@ import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
-import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import androidx.core.view.MenuProvider
 import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
+import androidx.fragment.app.viewModels
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.transition.AutoTransition
@@ -28,22 +28,20 @@ import com.cabgon.blackhawk.data.inspection40h.Inspection40hRepository
 import com.cabgon.blackhawk.data.user.UserSessionStore
 import com.cabgon.blackhawk.databinding.FragmentInspection40hChecklistBinding
 import com.cabgon.blackhawk.ui.pdf.BaseInspectionPdfExporter
+import com.cabgon.blackhawk.ui.pdf.InspectionPdfExportViewModel
+import com.cabgon.blackhawk.ui.pdf.observeInspectionPdfExport
+import com.cabgon.blackhawk.ui.pdf.resolvePdfParticipantLabels
 import com.cabgon.blackhawk.ui.preflight.SignatureView
 import com.cabgon.blackhawk.util.NetworkGate
-import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.firestore.FirebaseFirestore
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.tasks.await
-import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 class Inspection40hChecklistFragment : Fragment() {
+
+    private val pdfExport by viewModels<InspectionPdfExportViewModel>()
 
     private var _b: FragmentInspection40hChecklistBinding? = null
     private var offlineExitQueued = false
@@ -105,6 +103,7 @@ class Inspection40hChecklistFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        observeInspectionPdfExport(pdfExport)
         offlineExitQueued = false
 
         if (!ensureOnlineChecklistAccess()) return
@@ -453,7 +452,7 @@ class Inspection40hChecklistFragment : Fragment() {
             return
         }
 
-        b.txtHeader.text = "Inspección 40H · ${h.matAeronave}"
+        b.txtHeader.text = getString(R.string.ui_inspection_40h_aircraft_title, h.matAeronave)
         b.tvMatAeronave.text = h.matAeronave.ifBlank { "—" }
         b.tvFechaHora.text = formatDateTimeUi(h.fechaEpochMillis)
 
@@ -565,7 +564,7 @@ class Inspection40hChecklistFragment : Fragment() {
             )
         }
 
-        b.tvProgress.text = "Avance: $pct%  ($done / $total)"
+        b.tvProgress.text = getString(R.string.ui_inspection_checklist_progress, pct, done, total)
         b.tvMetricDone.text = done.toString()
         b.tvMetricPending.text = pending.toString()
         b.tvMetricTotal.text = total.toString()
@@ -613,117 +612,6 @@ class Inspection40hChecklistFragment : Fragment() {
             val spec = specByOrder[item.orderIndex]
             val meta = metaByOrder[item.orderIndex]
             spec?.warning != true && spec?.info != true && meta?.hasChildren != true && spec?.applicable != false
-        }
-    }
-
-    private fun resolveInspectionDisplayCode(specCode: String?, fallbackCode: String): String? {
-        val normalizedSpecCode = specCode
-            ?.trim()
-            ?.takeIf { it.isNotEmpty() }
-        if (normalizedSpecCode != null) return normalizedSpecCode
-        return fallbackCode.takeIf { specCode == null && it.isNotBlank() }
-    }
-
-    private fun buildPdfRows(
-        source: List<Inspection40hRepository.Item>,
-        participantLabelsByUid: Map<String, String>,
-        sdf: SimpleDateFormat
-    ): List<Inspection40hPdfExporter.ItemRow> {
-        val itemsByOrder = source.associateBy { it.orderIndex }
-        val rows = mutableListOf<Inspection40hPdfExporter.ItemRow>()
-
-        checklist.sections.forEach { section ->
-            val sectionTitle = section.title.trim()
-            if (sectionTitle.isNotEmpty()) {
-                rows += Inspection40hPdfExporter.ItemRow(
-                    index = 0,
-                    code = "",
-                    description = sectionTitle,
-                    checked = false,
-                    responsable = null,
-                    fechaHoraCheck = null,
-                    participantLabel = null,
-                    rowKind = BaseInspectionPdfExporter.RowKind.SECTION,
-                    indentLevel = 0
-                )
-            }
-
-            flatEntries
-                .filter { it.sectionTitle == section.title }
-                .forEach { entry ->
-                    val item = itemsByOrder[entry.orderIndex]
-                    val spec = specByOrder[entry.orderIndex] ?: entry.item
-                    val effectiveCode = resolveInspectionDisplayCode(
-                        specCode = spec.code,
-                        fallbackCode = item?.code.orEmpty()
-                    )
-                    val fullTitle = spec.title
-                        .takeIf { it.isNotBlank() }
-                        ?: item?.longText
-                            .orEmpty()
-                    val shortTitle = spec.short
-                        ?.takeIf { it.isNotBlank() }
-                        ?: item?.shortText
-                            ?.takeIf { it.isNotBlank() }
-                        ?: fullTitle
-                    val hasChildren = entry.hasChildren
-                    val isApplicable = spec.applicable != false
-                    val isWarning = spec.warning == true
-                    val isInfo = spec.info == true
-                    val rowKind = when {
-                        hasChildren -> BaseInspectionPdfExporter.RowKind.GROUP
-                        isWarning || isInfo -> BaseInspectionPdfExporter.RowKind.NOTE
-                        else -> BaseInspectionPdfExporter.RowKind.STANDARD
-                    }
-                    val noteDescription = if (isWarning || isInfo) {
-                        buildPdfNoteDescription(
-                            title = fullTitle,
-                            text = spec.text,
-                            fallback = item?.longText ?: item?.shortText.orEmpty()
-                        )
-                    } else {
-                        ""
-                    }
-                    val description = when {
-                        hasChildren -> fullTitle
-                        isWarning || isInfo -> noteDescription
-                        else -> shortTitle
-                    }.ifBlank { item?.longText ?: item?.shortText.orEmpty() }
-                    val participantLabel = item?.checkedByUid
-                        ?.let { participantLabelsByUid[it] }
-                        ?.takeIf { it.isNotBlank() }
-                        ?: item?.checkedByFirstLastName?.takeIf { it.isNotBlank() }
-                    val fechaHoraCheck = item?.checkedAt?.let { sdf.format(Date(it)) }
-                    val showExecutionMeta = rowKind == BaseInspectionPdfExporter.RowKind.STANDARD
-
-                    rows += Inspection40hPdfExporter.ItemRow(
-                        index = entry.orderIndex + 1,
-                        code = effectiveCode.orEmpty(),
-                        description = description,
-                        checked = showExecutionMeta && isApplicable && item?.checked == true,
-                        responsable = if (showExecutionMeta && isApplicable) item?.checkedByFirstLastName else null,
-                        fechaHoraCheck = if (showExecutionMeta && isApplicable) fechaHoraCheck else null,
-                        participantLabel = if (showExecutionMeta && isApplicable && item?.checked == true) participantLabel else null,
-                        applicable = isApplicable,
-                        rowKind = rowKind,
-                        indentLevel = entry.depth.coerceAtLeast(0)
-                    )
-                }
-        }
-
-        return rows
-    }
-
-    private fun buildPdfNoteDescription(title: String, text: String?, fallback: String): String {
-        val normalizedTitle = title.trim()
-        val normalizedText = text?.trim().orEmpty()
-        val normalizedFallback = fallback.trim()
-
-        return when {
-            normalizedTitle.isNotEmpty() && normalizedText.isNotEmpty() -> "$normalizedTitle: $normalizedText"
-            normalizedTitle.isNotEmpty() -> normalizedTitle
-            normalizedText.isNotEmpty() -> normalizedText
-            else -> normalizedFallback
         }
     }
 
@@ -777,196 +665,59 @@ class Inspection40hChecklistFragment : Fragment() {
         }
     }
 
-    private fun progressStageMessage(pct: Int): String =
-        when {
-            pct < 20 -> "Preparando encabezado…"
-            pct < 50 -> "Generando checklist…"
-            pct < 80 -> "Aplicando firma…"
-            pct < 98 -> "Guardando en Documentos…"
-            else -> "Completando…"
-        }
-
     private fun doExportPdf40h() {
+        val context = context ?: return
+        if (_b == null) return
+
         val h = header ?: run {
-            Toast.makeText(requireContext(), "No hay datos de inspección", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "No hay datos de inspección", Toast.LENGTH_SHORT).show()
             return
         }
+        val appContext = context.applicationContext
         val currentItems = items.sortedBy { it.orderIndex }
-
-        val ui = showPdfProgress()
-        ui.progress.isIndeterminate = false
-        ui.progress.max = 100
-        ui.progress.progress = 0
-        ui.txtMsg.text = "Preparando encabezado…\n0%"
-
-        val progressJob = viewLifecycleOwner.lifecycleScope.launch {
-            var pct = 0
-            while (isActive) {
-                delay(120L)
-
-                val step = when {
-                    pct < 40 -> 4
-                    pct < 75 -> 3
-                    pct < 90 -> 2
-                    else -> 1
-                }
-
-                pct = (pct + step).coerceAtMost(98)
-                if (!isActive) break
-
-                val msg = progressStageMessage(pct)
-                ui.progress.progress = pct
-                ui.txtMsg.text = "$msg\n$pct%"
-            }
-        }
-
-        val exportJob = viewLifecycleOwner.lifecycleScope.launch {
-            val uri = withContext(Dispatchers.Default) {
-                val pdfEpoch = if (h.state == "closed") {
-                    h.closedAt ?: h.lastSavedAt ?: h.fechaEpochMillis
-                } else {
-                    h.lastSavedAt ?: h.fechaEpochMillis
-                }
-                val fechaStr = formatDateTimeUi(pdfEpoch).take(10)
-                val horaStr = formatDateTimeUi(pdfEpoch).takeLast(5)
-
-                val headerPdf = Inspection40hPdfExporter.Header(
-                    title = if (h.state == "closed") "${checklist.title} · CERRADA" else checklist.title,
-                    fecha = fechaStr,
-                    hora24 = horaStr,
-                    matAeronave = h.matAeronave,
-                    supervisorGrado = h.supervisorGrade,
-                    supervisorEspecialidad = h.supervisorSpecialty,
-                    supervisorNombre = h.supervisorFullName,
-                    supervisorMatricula = h.supervisorMatricula,
-                    hsTotales = h.hsTotales.toString()
-                )
-
-                val sdf = SimpleDateFormat("dd/MM HH:mm", Locale.getDefault())
-                val participantLabelsByUid = resolveParticipantLabels(currentItems)
-                val rows = buildPdfRows(
-                    source = currentItems,
-                    participantLabelsByUid = participantLabelsByUid,
-                    sdf = sdf
-                )
-
-                Inspection40hPdfExporter.export40h(
-                    context = requireContext(),
-                    fileNameHint = if (h.state == "closed") "40h_${h.matAeronave}_cierre_${formatDateFile(pdfEpoch)}" else "40h_${h.matAeronave}_${formatDateFile(pdfEpoch)}",
-                    header = headerPdf,
-                    items = rows,
-                    signatureLabel = "",
-                    watermarkResId = R.drawable.watermark_logo,
-                    watermarkAlpha = 60,
-                    headerLogoResId = R.drawable.uh60_header,
-                    signatureBitmap = signatureBitmap
-                )
-            }
-
-            progressJob.cancel()
-
-            if (uri != null) {
-                ui.txtMsg.post {
-                    ui.progress.progress = 100
-                    ui.txtMsg.text = "Completado\n100%"
-
-                    val lottie = ui.dialog.findViewById<com.airbnb.lottie.LottieAnimationView>(R.id.lottieLoading)
-                    lottie?.cancelAnimation()
-                    lottie?.visibility = View.GONE
-                }
-
-                try {
-                    Inspection40hPdfExporter.openPdf(requireContext(), uri)
-                } catch (e: Exception) {
-                    Toast.makeText(requireContext(), "PDF generado: ${uri.path}", Toast.LENGTH_LONG).show()
-                }
-
-                ui.txtMsg.postDelayed({
-                    ui.dialog.dismiss()
-                }, 600L)
-            } else {
-                ui.txtMsg.post {
-                    ui.dialog.dismiss()
-                }
-                Toast.makeText(requireContext(), "No se pudo exportar el PDF", Toast.LENGTH_SHORT).show()
-            }
-        }
-        exportJob.invokeOnCompletion { progressJob.cancel() }
-    }
-
-    private data class PdfProgressUI(
-        val dialog: AlertDialog,
-        val txtMsg: TextView,
-        val progress: LinearProgressIndicator,
-    ) {
-        fun post(block: () -> Unit) {
-            txtMsg.post { block() }
-        }
-    }
-
-    private fun showPdfProgress(): PdfProgressUI {
-        val v = layoutInflater.inflate(R.layout.dialog_pdf_progress, null, false)
-        val dlg = com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
-            .setView(v)
-            .setCancelable(false)
-            .create()
-            .also { it.show() }
-
-        val txt = v.findViewById<TextView>(R.id.txtMsg)
-        val bar = v.findViewById<LinearProgressIndicator>(R.id.progressLinear)
-
-        val lottie = v.findViewById<com.airbnb.lottie.LottieAnimationView>(R.id.lottieLoading)
-        lottie?.playAnimation()
-
-        return PdfProgressUI(dlg, txt, bar)
-    }
-
-    private suspend fun resolveParticipantLabels(source: List<Inspection40hRepository.Item>): Map<String, String> {
-        val uids = source.mapNotNull { it.checkedByUid?.takeIf(String::isNotBlank) }.distinct()
-        if (uids.isEmpty()) return emptyMap()
-
+        val userIds = currentItems.mapNotNull { it.checkedByUid?.takeIf(String::isNotBlank) }.distinct()
         val currentProfile = userSession.getProfile()
-        val usersCollection = FirebaseFirestore.getInstance().collection("users")
-        val labels = linkedMapOf<String, String>()
-
-        for (uid in uids) {
-            val label = when {
-                currentProfile?.uid == uid -> buildParticipantLabel(
-                    grado = currentProfile.grado,
-                    especialidad = currentProfile.especialidad,
-                    nombre = currentProfile.nombre
-                )
-                else -> runCatching {
-                    val doc = usersCollection.document(uid).get().await()
-                    buildParticipantLabel(
-                        grado = doc.getString("grado"),
-                        especialidad = doc.getString("especialidad"),
-                        nombre = doc.getString("nombre")
-                    )
-                }.getOrNull()
-            }
-
-            if (!label.isNullOrBlank()) {
-                labels[uid] = label
-            }
-        }
-
-        return labels
-    }
-
-    private fun buildParticipantLabel(
-        grado: String?,
-        especialidad: String?,
-        nombre: String?
-    ): String? {
-        return listOf(
-            grado.orEmpty().trim(),
-            especialidad.orEmpty().trim(),
-            nombre.orEmpty().trim()
+        val sectionTitles = checklist.sections.map { it.title }
+        val entries = flatEntries
+        val signature = signatureBitmap
+        val isClosed = h.state == "closed"
+        val pdfEpoch = (if (isClosed) h.closedAt else null) ?: h.lastSavedAt ?: h.fechaEpochMillis
+        val dateTime = formatDateTimeUi(pdfEpoch)
+        val dateForFile = formatDateFile(pdfEpoch)
+        val fileName = if (isClosed) "40h_${h.matAeronave}_cierre_$dateForFile"
+            else "40h_${h.matAeronave}_$dateForFile"
+        val pdfHeader = Inspection40hPdfExporter.Header(
+            title = if (isClosed) "${checklist.title} · CERRADA" else checklist.title,
+            fecha = dateTime.take(10),
+            hora24 = dateTime.takeLast(5),
+            matAeronave = h.matAeronave,
+            supervisorGrado = h.supervisorGrade,
+            supervisorEspecialidad = h.supervisorSpecialty,
+            supervisorNombre = h.supervisorFullName,
+            supervisorMatricula = h.supervisorMatricula,
+            hsTotales = h.hsTotales.toString()
         )
-            .filter { it.isNotBlank() }
-            .joinToString(" ")
-            .takeIf { it.isNotBlank() }
+        pdfExport.export {
+            val labels = resolvePdfParticipantLabels(userIds, currentProfile)
+            val rows = buildPdfRows(
+                sectionTitles = sectionTitles,
+                flatEntries = entries,
+                source = currentItems,
+                participantLabelsByUid = labels,
+                sdf = SimpleDateFormat("dd/MM HH:mm", Locale.getDefault())
+            )
+            Inspection40hPdfExporter.export40h(
+                context = appContext,
+                fileNameHint = fileName,
+                header = pdfHeader,
+                items = rows,
+                signatureLabel = "",
+                watermarkResId = R.drawable.watermark_logo,
+                watermarkAlpha = 60,
+                headerLogoResId = R.drawable.uh60_header,
+                signatureBitmap = signature
+            )
+        }
     }
 
     private fun formatDateFile(epochMillis: Long): String {
@@ -1009,5 +760,118 @@ class Inspection40hChecklistFragment : Fragment() {
             }
             return f
         }
+    }
+}
+
+private fun resolveInspectionDisplayCode(specCode: String?, fallbackCode: String): String? {
+    val normalizedSpecCode = specCode
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() }
+    if (normalizedSpecCode != null) return normalizedSpecCode
+    return fallbackCode.takeIf { specCode == null && it.isNotBlank() }
+}
+
+private fun buildPdfRows(
+    sectionTitles: List<String>,
+    flatEntries: List<Inspection40hChecklistStore.FlatChecklistEntry>,
+    source: List<Inspection40hRepository.Item>,
+    participantLabelsByUid: Map<String, String>,
+    sdf: SimpleDateFormat
+): List<Inspection40hPdfExporter.ItemRow> {
+    val itemsByOrder = source.associateBy { it.orderIndex }
+    val rows = mutableListOf<Inspection40hPdfExporter.ItemRow>()
+
+    sectionTitles.forEach { title ->
+        val sectionTitle = title.trim()
+        if (sectionTitle.isNotEmpty()) {
+            rows += Inspection40hPdfExporter.ItemRow(
+                index = 0,
+                code = "",
+                description = sectionTitle,
+                checked = false,
+                responsable = null,
+                fechaHoraCheck = null,
+                participantLabel = null,
+                rowKind = BaseInspectionPdfExporter.RowKind.SECTION,
+                indentLevel = 0
+            )
+        }
+
+        flatEntries
+            .filter { it.sectionTitle == title }
+            .forEach { entry ->
+                val item = itemsByOrder[entry.orderIndex]
+                val spec = entry.item
+                val effectiveCode = resolveInspectionDisplayCode(
+                    specCode = spec.code,
+                    fallbackCode = item?.code.orEmpty()
+                )
+                val fullTitle = spec.title
+                    .takeIf { it.isNotBlank() }
+                    ?: item?.longText
+                        .orEmpty()
+                val shortTitle = spec.short
+                    ?.takeIf { it.isNotBlank() }
+                    ?: item?.shortText
+                        ?.takeIf { it.isNotBlank() }
+                    ?: fullTitle
+                val hasChildren = entry.hasChildren
+                val isApplicable = spec.applicable != false
+                val isWarning = spec.warning == true
+                val isInfo = spec.info == true
+                val rowKind = when {
+                    hasChildren -> BaseInspectionPdfExporter.RowKind.GROUP
+                    isWarning || isInfo -> BaseInspectionPdfExporter.RowKind.NOTE
+                    else -> BaseInspectionPdfExporter.RowKind.STANDARD
+                }
+                val noteDescription = if (isWarning || isInfo) {
+                    buildPdfNoteDescription(
+                        title = fullTitle,
+                        text = spec.text,
+                        fallback = item?.longText ?: item?.shortText.orEmpty()
+                    )
+                } else {
+                    ""
+                }
+                val description = when {
+                    hasChildren -> fullTitle
+                    isWarning || isInfo -> noteDescription
+                    else -> shortTitle
+                }.ifBlank { item?.longText ?: item?.shortText.orEmpty() }
+                val participantLabel = item?.checkedByUid
+                    ?.let { participantLabelsByUid[it] }
+                    ?.takeIf { it.isNotBlank() }
+                    ?: item?.checkedByFirstLastName?.takeIf { it.isNotBlank() }
+                val fechaHoraCheck = item?.checkedAt?.let { sdf.format(Date(it)) }
+                val showExecutionMeta = rowKind == BaseInspectionPdfExporter.RowKind.STANDARD
+
+                rows += Inspection40hPdfExporter.ItemRow(
+                    index = entry.orderIndex + 1,
+                    code = effectiveCode.orEmpty(),
+                    description = description,
+                    checked = showExecutionMeta && isApplicable && item?.checked == true,
+                    responsable = if (showExecutionMeta && isApplicable) item?.checkedByFirstLastName else null,
+                    fechaHoraCheck = if (showExecutionMeta && isApplicable) fechaHoraCheck else null,
+                    participantLabel = if (showExecutionMeta && isApplicable && item?.checked == true) participantLabel else null,
+                    applicable = isApplicable,
+                    rowKind = rowKind,
+                    indentLevel = entry.depth.coerceAtLeast(0)
+                )
+            }
+    }
+
+    return rows
+}
+
+private fun buildPdfNoteDescription(title: String, text: String?, fallback: String): String {
+    val normalizedTitle = title.trim()
+    val normalizedText = text?.trim().orEmpty()
+    val normalizedFallback = fallback.trim()
+
+    return when {
+        normalizedTitle.isNotEmpty() && normalizedText.isNotEmpty() -> "$normalizedTitle: $normalizedText"
+        normalizedTitle.isNotEmpty() -> normalizedTitle
+        normalizedText.isNotEmpty() -> normalizedText
+        else -> normalizedFallback
     }
 }

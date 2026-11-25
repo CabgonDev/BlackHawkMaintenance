@@ -4,7 +4,8 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/manuals_surface"
-    android:orientation="vertical">
+    android:orientation="vertical"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/cardManualsHeader"
@@ -40,7 +41,7 @@
                         android:id="@+id/txtManualsTitle"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="Manuales técnicos"
+                        android:text="@string/layout_manuales_tecnicos"
                         android:textColor="@color/manuals_header_on"
                         android:textSize="26sp"
                         android:textStyle="bold" />
@@ -51,7 +52,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="5dp"
                         android:lineSpacingExtra="2dp"
-                        android:text="Documentación técnica, procedimientos e información operativa."
+                        android:text="@string/layout_documentacion_tecnica_procedimientos_e_informacion_operativa"
                         android:textColor="@color/manuals_header_on_secondary"
                         android:textSize="14sp" />
                 </LinearLayout>
@@ -73,7 +74,7 @@
                         android:id="@+id/txtManualsPackage"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Sikorsky"
+                        tools:text="Sikorsky"
                         android:textColor="@color/manuals_header_on"
                         android:textSize="14sp"
                         android:textStyle="bold" />
@@ -82,7 +83,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="Paquete"
+                        android:text="@string/layout_paquete"
                         android:textColor="@color/manuals_header_on_secondary"
                         android:textSize="11sp" />
                 </LinearLayout>
@@ -98,7 +99,7 @@
                 android:paddingTop="7dp"
                 android:paddingEnd="12dp"
                 android:paddingBottom="7dp"
-                android:text="0 manuales disponibles"
+                android:text="@string/layout_0_manuales_disponibles"
                 android:textColor="@color/manuals_header_on"
                 android:textSize="13sp"
                 android:textStyle="bold" />
@@ -147,14 +148,15 @@
                 android:background="@drawable/bg_manuals_empty_icon"
                 android:padding="14dp"
                 android:src="@drawable/ic_pdf_24"
-                app:tint="@color/primary" />
+                app:tint="@color/primary"
+                android:contentDescription="@null" />
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
                 android:gravity="center"
-                android:text="No hay manuales disponibles"
+                android:text="@string/layout_no_hay_manuales_disponibles"
                 android:textColor="@color/manuals_text_primary"
                 android:textSize="18sp"
                 android:textStyle="bold" />
@@ -164,7 +166,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:gravity="center"
-                android:text="Revisa el paquete seleccionado o sincroniza el catálogo para volver a cargar la biblioteca técnica."
+                android:text="@string/layout_manuals_revisa_el_paquete_seleccionado_o_sincroniza_el"
                 android:textColor="@color/manuals_text_secondary"
                 android:textSize="14sp" />
         </LinearLayout>

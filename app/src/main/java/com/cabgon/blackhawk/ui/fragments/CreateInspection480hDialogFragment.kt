@@ -47,7 +47,7 @@ class CreateInspection480hDialogFragment : DialogFragment() {
             ?: savedInstanceState?.getLong(ARG_CREATED_AT)?.takeIf { it > 0L }
             ?: System.currentTimeMillis()
         val formatter = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
-        tvDateTime?.text = "Fecha / Hora: ${formatter.format(Date(createdAt))}"
+        tvDateTime?.text = getString(R.string.ui_inspection_date_time, formatter.format(Date(createdAt)))
 
         // 2) MAT. AERONAVE (SPINNER FIJO CON 1091, 1092, 1093, 1094, 1097, 1098)
         val matList = listOf("1091", "1092", "1093", "1094", "1097", "1098")

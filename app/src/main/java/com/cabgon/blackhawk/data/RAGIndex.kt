@@ -1,10 +1,10 @@
 package com.cabgon.blackhawk.data
 
 import android.content.Context
-import android.util.Log
+import com.cabgon.blackhawk.ai.update.AiUpdateManager
+import com.cabgon.blackhawk.util.AppLog
 import io.requery.android.database.sqlite.SQLiteDatabase
 import java.io.Closeable
-import java.io.File
 import java.util.Locale
 
 class RAGIndex(private val db: SQLiteDatabase) : Closeable {
@@ -77,7 +77,7 @@ class RAGIndex(private val db: SQLiteDatabase) : Closeable {
             }
             if (hits.isNotEmpty()) return hits
         } catch (error: Exception) {
-            Log.d(TAG, "FTS phrase query failed", error)
+            AppLog.d(TAG, "FTS phrase query failed", error)
         }
 
         // B) FTS AND tokens
@@ -94,7 +94,7 @@ class RAGIndex(private val db: SQLiteDatabase) : Closeable {
             }
             if (hits.isNotEmpty()) return hits
         } catch (error: Exception) {
-            Log.d(TAG, "FTS AND query failed", error)
+            AppLog.d(TAG, "FTS AND query failed", error)
         }
 
         // C) FTS OR tokens
@@ -111,7 +111,7 @@ class RAGIndex(private val db: SQLiteDatabase) : Closeable {
             }
             if (hits.isNotEmpty()) return hits
         } catch (error: Exception) {
-            Log.d(TAG, "FTS OR query failed", error)
+            AppLog.d(TAG, "FTS OR query failed", error)
         }
 
         // D/E) LIKE fallback (solo para texto general)
@@ -262,7 +262,7 @@ class RAGIndex(private val db: SQLiteDatabase) : Closeable {
          *  - "sikorsky/index/blackhawk_sikorsky_fts.db" -> filesDir/"blackhawk_sikorsky_fts.db"
          */
         fun openFromFilesOrNull(ctx: Context, indexAssetPath: String): RAGIndex? {
-            val target = File(ctx.filesDir, indexAssetPath.substringAfterLast("/"))
+            val target = AiUpdateManager.cachedIndexFile(ctx, indexAssetPath)
             if (!target.exists() || target.length() <= 0L) return null
 
             val db = SQLiteDatabase.openDatabase(

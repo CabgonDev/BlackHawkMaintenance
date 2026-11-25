@@ -26,7 +26,7 @@
             android:paddingTop="5dp"
             android:paddingEnd="12dp"
             android:paddingBottom="5dp"
-            android:text="OTA · CONTENIDO"
+            android:text="@string/layout_ota_contenido"
             android:textAllCaps="true"
             android:textColor="@color/admin_header_on_secondary"
             android:textSize="10sp"
@@ -36,7 +36,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:text="Generalidades"
+            android:text="@string/generalidades"
             android:textColor="@color/admin_header_on"
             android:textSize="24sp"
             android:textStyle="bold" />
@@ -45,7 +45,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="Secciones y tablas técnicas con edición controlada."
+            android:text="@string/layout_secciones_y_tablas_tecnicas_con_edicion_controlada"
             android:textColor="@color/admin_header_on_secondary"
             android:textSize="13sp" />
 
@@ -69,7 +69,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Rol"
+                    android:text="@string/layout_rol_2"
                     android:textColor="@color/admin_text_secondary"
                     android:textSize="11sp" />
 
@@ -78,7 +78,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="3dp"
-                    android:text="—"
+                    android:text="@string/none"
                     android:textColor="@color/admin_text_primary"
                     android:textSize="14sp"
                     android:textStyle="bold" />
@@ -96,7 +96,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Secciones"
+                    android:text="@string/layout_secciones"
                     android:textColor="@color/admin_text_secondary"
                     android:textSize="11sp" />
 
@@ -105,7 +105,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="3dp"
-                    android:text="0"
+                    android:text="@string/_0"
                     android:textColor="@color/admin_text_primary"
                     android:textSize="14sp"
                     android:textStyle="bold" />
@@ -132,7 +132,7 @@
             android:id="@+id/txtStatus"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="—"
+            android:text="@string/none"
             android:textColor="@color/admin_text_secondary"
             android:textSize="13sp" />
     </LinearLayout>
@@ -169,7 +169,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="6dp"
                     android:layout_weight="1"
-                    android:text="Crear sección"
+                    android:text="@string/layout_crear_seccion"
                     android:textSize="13sp" />
 
                 <com.google.android.material.button.MaterialButton
@@ -179,7 +179,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
                     android:layout_weight="1"
-                    android:text="Importar STABLE"
+                    android:text="@string/layout_importar_stable"
                     android:textSize="13sp" />
             </LinearLayout>
 
@@ -197,7 +197,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="6dp"
                     android:layout_weight="1"
-                    android:text="Publicar OTA"
+                    android:text="@string/publicar_ota"
                     android:textSize="13sp" />
 
                 <com.google.android.material.button.MaterialButton
@@ -207,7 +207,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
                     android:layout_weight="1"
-                    android:text="Rollback"
+                    android:text="@string/layout_rollback"
                     android:textSize="13sp" />
             </LinearLayout>
         </LinearLayout>

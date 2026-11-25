@@ -5,7 +5,8 @@
     android:layout_height="wrap_content"
     android:layout_margin="8dp"
     card_view:cardUseCompatPadding="true"
-    card_view:cardCornerRadius="12dp">
+    card_view:cardCornerRadius="12dp"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -18,7 +19,7 @@
             android:id="@+id/txtTitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Mat. 1091"
+            tools:text="Mat. 1091"
             android:textStyle="bold"
             android:textSize="16sp" />
 
@@ -26,7 +27,7 @@
             android:id="@+id/txtSubtitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="12/11/2025  14:03"
+            tools:text="12/11/2025  14:03"
             android:textSize="13sp"
             android:alpha="0.8"
             android:layout_marginTop="2dp"/>
@@ -42,7 +43,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Sgto. 2/o. Pérez"
+                tools:text="Sgto. 2/o. Pérez"
                 android:textSize="13sp"
                 android:alpha="0.9" />
 
@@ -51,7 +52,8 @@
                 android:layout_width="40dp"
                 android:layout_height="40dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
-                android:src="@android:drawable/ic_menu_delete" />
+                android:src="@android:drawable/ic_menu_delete"
+                android:contentDescription="@string/layout_delete_inspection" />
         </LinearLayout>
     </LinearLayout>
 </androidx.cardview.widget.CardView>

@@ -8,13 +8,13 @@ import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
-import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import androidx.core.view.MenuProvider
 import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
+import androidx.fragment.app.viewModels
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.cabgon.blackhawk.R
@@ -23,16 +23,15 @@ import com.cabgon.blackhawk.data.preflight.ChecklistStore
 import com.cabgon.blackhawk.data.preflight.PreflightChecklist
 import com.cabgon.blackhawk.data.preflight.PreflightRepository
 import com.cabgon.blackhawk.databinding.FragmentPreflightChecklistBinding
+import com.cabgon.blackhawk.ui.pdf.InspectionPdfExportViewModel
+import com.cabgon.blackhawk.ui.pdf.observeInspectionPdfExport
 import com.cabgon.blackhawk.ui.preflight.PdfExporter
 import com.cabgon.blackhawk.ui.preflight.PreflightChecklistAdapter
 import com.cabgon.blackhawk.ui.preflight.SignatureView
-import com.google.android.material.progressindicator.LinearProgressIndicator
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 class PreflightChecklistFragment : Fragment() {
+
+    private val pdfExport by viewModels<InspectionPdfExportViewModel>()
 
     private var _b: FragmentPreflightChecklistBinding? = null
     private val b get() = _b!!
@@ -51,11 +50,17 @@ class PreflightChecklistFragment : Fragment() {
     private var header: PreflightRepository.Header? = null
     private var items: List<PreflightRepository.Item> = emptyList()
     private var signatureBitmap: android.graphics.Bitmap? = null
-    private var isMissionPanelExpanded = true
+    private var isMissionPanelExpanded = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         inspectionId = requireArguments().getLong(ARG_ID)
+        isMissionPanelExpanded = savedInstanceState?.getBoolean(STATE_MISSION_PANEL_EXPANDED) ?: false
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_MISSION_PANEL_EXPANDED, isMissionPanelExpanded)
     }
 
     override fun onCreateView(
@@ -85,6 +90,7 @@ class PreflightChecklistFragment : Fragment() {
     }
 
     override fun onViewCreated(view: View, s: Bundle?) {
+        observeInspectionPdfExport(pdfExport)
         signatureBitmap = null
 
         adapter = PreflightChecklistAdapter(
@@ -190,11 +196,7 @@ class PreflightChecklistFragment : Fragment() {
                 parentFragmentManager.popBackStack()
             }
             .setPositiveButton("Sí, generar PDF") { _, _ ->
-                exportarPdf {
-                    if (isAdded) {
-                        parentFragmentManager.popBackStack()
-                    }
-                }
+                exportarPdf(returnToList = true)
             }
             .show()
     }
@@ -240,19 +242,10 @@ class PreflightChecklistFragment : Fragment() {
         return changed
     }
 
-    private fun progressStageMessage(pct: Int): String =
-        when {
-            pct < 20 -> "Preparando encabezado…"
-            pct < 50 -> "Generando checklist…"
-            pct < 80 -> "Aplicando firma…"
-            pct < 98 -> "Guardando en Documentos…"
-            else -> "Completando…"
-        }
-
     private fun bindHeaderUI(h: PreflightRepository.Header?) {
         if (h == null) {
-            b.txtHeader.text = "Inspección Pre-vuelo"
-            b.tvMissionState.text = "Pendiente"
+            b.txtHeader.text = getString(R.string.ui_preflight_inspection)
+            b.tvMissionState.setText(R.string.layout_pendiente)
             b.tvMissionState.setBackgroundResource(R.drawable.bg_preflight_status_pending)
             b.tvMissionState.setTextColor(
                 ContextCompat.getColor(requireContext(), R.color.preflight_pending_text)
@@ -262,7 +255,7 @@ class PreflightChecklistFragment : Fragment() {
         }
         b.cardHeader.visibility = View.VISIBLE
 
-        b.txtHeader.text = "Inspección · ${h.matAeronave}"
+        b.txtHeader.text = getString(R.string.ui_preflight_aircraft_title, h.matAeronave)
 
         val fechaStr = formatDateUi(h.fechaEpochMillis)
         b.tvMatAeronave.text = h.matAeronave
@@ -298,7 +291,11 @@ class PreflightChecklistFragment : Fragment() {
 
     private fun updateMissionPanelVisibility() {
         b.panelMissionContent.visibility = if (isMissionPanelExpanded) View.VISIBLE else View.GONE
-        b.tvToggleMissionPanel.text = if (isMissionPanelExpanded) "Ocultar" else "Mostrar"
+        b.tvToggleMissionPanel.setText(
+            if (isMissionPanelExpanded) R.string.preflight_hide_mission_panel
+            else R.string.preflight_show_mission_panel
+        )
+        if (!isMissionPanelExpanded) b.checklistSummaryScroll.scrollTo(0, 0)
     }
 
     private fun showSignatureDialog(onSaved: (android.graphics.Bitmap) -> Unit) {
@@ -325,8 +322,8 @@ class PreflightChecklistFragment : Fragment() {
         dlg.show()
     }
 
-    private fun exportarPdf(onSuccess: (() -> Unit)? = null) {
-        viewLifecycleOwner.lifecycleScope.launch {
+    private fun exportarPdf(returnToList: Boolean = false) {
+        viewLifecycleOwnerLiveData.value?.lifecycleScope?.launch {
             header = repo.getHeader(inspectionId)
             items = repo.getItems(inspectionId)
 
@@ -346,18 +343,18 @@ class PreflightChecklistFragment : Fragment() {
                     .setMessage(msg)
                     .setNegativeButton("Cancelar", null)
                     .setPositiveButton("Continuar y exportar") { _, _ ->
-                        exportarPdfSinValidar(onSuccess)
+                        exportarPdfSinValidar(returnToList)
                     }
                     .show()
                 return@launch
             }
 
-            exportarPdfSinValidar(onSuccess)
+            exportarPdfSinValidar(returnToList)
         }
     }
 
-    private fun exportarPdfSinValidar(onSuccess: (() -> Unit)? = null) {
-        viewLifecycleOwner.lifecycleScope.launch {
+    private fun exportarPdfSinValidar(returnToList: Boolean = false) {
+        viewLifecycleOwnerLiveData.value?.lifecycleScope?.launch {
             header = repo.getHeader(inspectionId)
             items = repo.getItems(inspectionId)
 
@@ -366,143 +363,61 @@ class PreflightChecklistFragment : Fragment() {
                     .setTitle("Firma requerida")
                     .setMessage("¿Deseas agregar la firma antes de exportar?")
                     .setNegativeButton("Exportar sin firma") { _, _ ->
-                        doExportPdf(onSuccess)
+                        doExportPdf(returnToList)
                     }
                     .setPositiveButton("Agregar firma") { _, _ ->
                         showSignatureDialog { bmp ->
                             signatureBitmap = bmp
-                            doExportPdf(onSuccess)
+                            doExportPdf(returnToList)
                         }
                     }
                     .show()
                 return@launch
             } else {
-                doExportPdf(onSuccess)
+                doExportPdf(returnToList)
             }
         }
     }
 
-    private fun doExportPdf(onSuccess: (() -> Unit)? = null) {
+    private fun doExportPdf(returnToList: Boolean) {
+        val context = context ?: return
+        if (_b == null) return
+
         val h = header ?: run {
-            Toast.makeText(requireContext(), "No hay datos de inspección", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "No hay datos de inspección", Toast.LENGTH_SHORT).show()
             return
         }
-
-        val ui = showPdfProgress()
-        ui.progress.isIndeterminate = false
-        ui.progress.max = 100
-        ui.progress.progress = 0
-        ui.txtMsg.text = "Preparando encabezado…\n0%"
-
-        val progressJob = viewLifecycleOwner.lifecycleScope.launch {
-            var pct = 0
-            while (isActive) {
-                delay(120L)
-
-                val step = when {
-                    pct < 40 -> 4
-                    pct < 75 -> 3
-                    pct < 90 -> 2
-                    else -> 1
-                }
-
-                pct = (pct + step).coerceAtMost(98)
-                if (!isActive) break
-
-                val msg = progressStageMessage(pct)
-                ui.progress.progress = pct
-                ui.txtMsg.text = "$msg\n$pct%"
-            }
+        val appContext = context.applicationContext
+        val checklist = this.checklist
+        val checkedByOrderIndex = items.associate { it.orderIndex to it.checked }
+        val signature = signatureBitmap
+        val fileName = "preflight_${h.matAeronave}_${formatDateFile(h.fechaEpochMillis)}"
+        val pdfHeader = PdfExporter.Header(
+            title = checklist.title,
+            fecha = formatDateUi(h.fechaEpochMillis),
+            hora24 = h.hora24.ifBlank { "00:00" },
+            matAeronave = h.matAeronave,
+            tecnicoGrado = h.tecnicoGrado,
+            tecnicoEspecialidad = h.tecnicoEspecialidad,
+            tecnicoNombre = h.tecnicoNombre,
+            hsTotales = h.hsTotales,
+            hsDisponibles = h.hsDisponibles,
+            tecnicoMatricula = h.tecnicoMatricula
+        )
+        pdfExport.export(returnToList) {
+            PdfExporter.exportPreflight(
+                context = appContext,
+                fileNameHint = fileName,
+                header = pdfHeader,
+                checklist = checklist,
+                checkedByOrderIndex = checkedByOrderIndex,
+                signatureLabel = "Firma del técnico",
+                watermarkResId = R.drawable.watermark_logo,
+                watermarkAlpha = 60,
+                headerLogoResId = R.drawable.uh60_header,
+                signatureBitmap = signature
+            )
         }
-
-        val exportJob = viewLifecycleOwner.lifecycleScope.launch {
-            val checkedByOrderIndex = items.associate { it.orderIndex to it.checked }
-
-            val uri = withContext(Dispatchers.Default) {
-                PdfExporter.exportPreflight(
-                    context = requireContext(),
-                    fileNameHint = "preflight_${h.matAeronave}_${formatDateFile(h.fechaEpochMillis)}",
-                    header = PdfExporter.Header(
-                        title = checklist.title,
-                        fecha = formatDateUi(h.fechaEpochMillis),
-                        hora24 = h.hora24.ifBlank { "00:00" },
-                        matAeronave = h.matAeronave,
-                        tecnicoGrado = h.tecnicoGrado,
-                        tecnicoEspecialidad = h.tecnicoEspecialidad,
-                        tecnicoNombre = h.tecnicoNombre,
-                        hsTotales = h.hsTotales,
-                        hsDisponibles = h.hsDisponibles,
-                        tecnicoMatricula = h.tecnicoMatricula
-                    ),
-                    checklist = checklist,
-                    checkedByOrderIndex = checkedByOrderIndex,
-                    signatureLabel = "Firma del técnico",
-                    watermarkResId = R.drawable.watermark_logo,
-                    watermarkAlpha = 60,
-                    headerLogoResId = R.drawable.uh60_header,
-                    signatureBitmap = signatureBitmap,
-                    progress = null
-                )
-            }
-
-            progressJob.cancel()
-
-            if (uri != null) {
-                ui.txtMsg.post {
-                    if (!isAdded || _b == null) return@post
-                    ui.progress.progress = 100
-                    ui.txtMsg.text = "Completado\n100%"
-
-                    val lottie = ui.dialog.findViewById<com.airbnb.lottie.LottieAnimationView>(R.id.lottieLoading)
-                    lottie?.cancelAnimation()
-                    lottie?.visibility = View.GONE
-                }
-
-                PdfExporter.openPdf(requireContext(), uri)
-
-                ui.txtMsg.postDelayed({
-                    if (!isAdded || _b == null) return@postDelayed
-                    if (ui.dialog.isShowing) {
-                        ui.dialog.dismiss()
-                    }
-                    onSuccess?.invoke()
-                }, 450L)
-            } else {
-                ui.txtMsg.post {
-                    if (!isAdded || _b == null) return@post
-                    ui.dialog.dismiss()
-                }
-                Toast.makeText(requireContext(), "No se pudo exportar el PDF", Toast.LENGTH_SHORT).show()
-            }
-        }
-        exportJob.invokeOnCompletion { progressJob.cancel() }
-    }
-
-    private data class PdfProgressUI(
-        val dialog: AlertDialog,
-        val txtMsg: TextView,
-        val progress: LinearProgressIndicator,
-    ) {
-        fun post(block: () -> Unit) {
-            txtMsg.post { block() }
-        }
-    }
-
-    private fun showPdfProgress(): PdfProgressUI {
-        val v = layoutInflater.inflate(R.layout.dialog_pdf_progress, null, false)
-        val dlg = com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
-            .setView(v)
-            .setCancelable(false)
-            .create()
-            .also { it.show() }
-
-        val txt = v.findViewById<TextView>(R.id.txtMsg)
-        val bar = v.findViewById<LinearProgressIndicator>(R.id.progressLinear)
-
-        val lottie = v.findViewById<com.airbnb.lottie.LottieAnimationView>(R.id.lottieLoading)
-        lottie?.playAnimation()
-
-        return PdfProgressUI(dlg, txt, bar)
     }
 
     private fun missingRequiredTitles(
@@ -575,14 +490,14 @@ class PreflightChecklistFragment : Fragment() {
         val done = items.count { it.checked }
         val pct = if (total == 0) 0 else (done * 100 / total)
 
-        b.tvProgress.text = "Avance: $pct% · $done / $total pasos"
+        b.tvProgress.text = getString(R.string.ui_preflight_checklist_progress, pct, done, total)
 
         when {
             pct == 100 && total > 0 -> {
                 b.tvProgress.setTextColor(
                     ContextCompat.getColor(requireContext(), R.color.preflight_success_text)
                 )
-                b.tvMissionState.text = "Lista"
+                b.tvMissionState.setText(R.string.ui_preflight_ready)
                 b.tvMissionState.setBackgroundResource(R.drawable.bg_preflight_status_success)
                 b.tvMissionState.setTextColor(
                     ContextCompat.getColor(requireContext(), R.color.preflight_success_text)
@@ -598,7 +513,7 @@ class PreflightChecklistFragment : Fragment() {
                 b.tvProgress.setTextColor(
                     ContextCompat.getColor(requireContext(), R.color.preflight_active_text)
                 )
-                b.tvMissionState.text = "En curso"
+                b.tvMissionState.setText(R.string.layout_en_curso)
                 b.tvMissionState.setBackgroundResource(R.drawable.bg_preflight_status_active)
                 b.tvMissionState.setTextColor(
                     ContextCompat.getColor(requireContext(), R.color.preflight_active_text)
@@ -614,7 +529,7 @@ class PreflightChecklistFragment : Fragment() {
                 b.tvProgress.setTextColor(
                     ContextCompat.getColor(requireContext(), R.color.preflight_text_primary)
                 )
-                b.tvMissionState.text = "Pendiente"
+                b.tvMissionState.setText(R.string.layout_pendiente)
                 b.tvMissionState.setBackgroundResource(R.drawable.bg_preflight_status_pending)
                 b.tvMissionState.setTextColor(
                     ContextCompat.getColor(requireContext(), R.color.preflight_pending_text)
@@ -648,6 +563,7 @@ class PreflightChecklistFragment : Fragment() {
 
     companion object {
         private const val ARG_ID = "id"
+        private const val STATE_MISSION_PANEL_EXPANDED = "mission_panel_expanded"
 
         fun newInstance(id: Long) = PreflightChecklistFragment().apply {
             arguments = Bundle().apply {

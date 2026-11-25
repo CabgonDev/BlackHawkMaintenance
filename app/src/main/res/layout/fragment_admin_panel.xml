@@ -44,7 +44,7 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="CRUD Draft + Publicación OTA (stable) + Audit log"
+                    android:text="@string/layout_crud_draft_publicacion_ota_stable_audit_log"
                     android:textSize="13sp"
                     android:paddingTop="6dp" />
             </LinearLayout>

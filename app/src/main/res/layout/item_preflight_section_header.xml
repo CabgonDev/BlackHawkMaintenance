@@ -30,17 +30,18 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="10dp"
-                android:text="▼"
+                android:text="@string/layout_expand_caret"
                 android:textColor="@color/preflight_text_primary"
                 android:textSize="14sp"
-                android:textStyle="bold" />
+                android:textStyle="bold"
+                android:importantForAccessibility="no" />
 
             <TextView
                 android:id="@+id/tvSectionTitle"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Área"
+                android:text="@string/layout_area"
                 android:textColor="@color/preflight_text_primary"
                 android:textSize="15sp"
                 android:textStyle="bold" />
@@ -54,7 +55,7 @@
                 android:paddingTop="5dp"
                 android:paddingEnd="10dp"
                 android:paddingBottom="5dp"
-                android:text="Pendiente"
+                android:text="@string/layout_pendiente"
                 android:textColor="@color/preflight_pending_text"
                 android:textSize="11sp"
                 android:textStyle="bold" />
@@ -80,7 +81,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="12dp"
-                android:text="0 / 0"
+                android:text="@string/layout_0_0"
                 android:textColor="@color/preflight_text_secondary"
                 android:textSize="12sp"
                 android:textStyle="bold" />

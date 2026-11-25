@@ -6,6 +6,7 @@ import android.view.ViewGroup
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
+import com.cabgon.blackhawk.R
 import com.cabgon.blackhawk.data.RAGIndex
 import com.cabgon.blackhawk.databinding.ItemAiResultBinding
 import com.cabgon.blackhawk.databinding.ItemManualHeaderBinding
@@ -14,6 +15,8 @@ import java.util.Locale
 class ResultsAdapter(
     private val titlePrefix: String = "Referencia t\u00E9cnica",
     private val proMode: Boolean = false,
+    initialExpandedManuals: Set<String> = emptySet(),
+    private val onExpandedManualsChanged: (Set<String>) -> Unit = {},
     private val onOpenManual: ((RAGIndex.Hit) -> Unit)? = null
 ) : ListAdapter<ResultsAdapter.Row, RecyclerView.ViewHolder>(Diff) {
 
@@ -53,7 +56,7 @@ class ResultsAdapter(
         val firstResultIndex: Int
     )
 
-    private val expandedState = LinkedHashMap<String, Boolean>()
+    private val expandedManuals = initialExpandedManuals.toMutableSet()
     private var lastHitRows: List<Row.HitRow> = emptyList()
 
     object Diff : DiffUtil.ItemCallback<Row>() {
@@ -75,7 +78,7 @@ class ResultsAdapter(
     override fun onCurrentListChanged(previousList: MutableList<Row>, currentList: MutableList<Row>) {
         super.onCurrentListChanged(previousList, currentList)
         if (currentList.isEmpty()) {
-            expandedState.clear()
+            expandedManuals.clear()
             lastHitRows = emptyList()
         }
     }
@@ -109,8 +112,8 @@ class ResultsAdapter(
     }
 
     private fun toggleManual(manualKey: String) {
-        val current = expandedState[manualKey] ?: false
-        expandedState[manualKey] = !current
+        if (!expandedManuals.add(manualKey)) expandedManuals.remove(manualKey)
+        onExpandedManualsChanged(expandedManuals.toSet())
         submitList(buildRows(buildGroups(lastHitRows)))
     }
 
@@ -123,8 +126,8 @@ class ResultsAdapter(
             )
         }
 
-        if (!isSameResultSetOrContinuation(lastHitRows, newRows)) {
-            expandedState.clear()
+        if (lastHitRows.isNotEmpty() && !isSameResultSetOrContinuation(lastHitRows, newRows)) {
+            expandedManuals.clear()
         }
 
         lastHitRows = newRows
@@ -144,7 +147,7 @@ class ResultsAdapter(
                 manualKey = key,
                 manualTitle = manualTitle(hitsForManual.first().hit.manual),
                 hits = hitsForManual,
-                expanded = expandedState[key] ?: false,
+                expanded = key in expandedManuals,
                 firstResultIndex = hitsForManual.minOf { it.index1Based }
             )
         }.sortedWith(compareBy<ManualGroup> { manualSortKey(it.manualTitle) }.thenBy { it.firstResultIndex })
@@ -187,11 +190,11 @@ class ResultsAdapter(
 
             val clean = hit.snippet.replace("[", "").replace("]", "")
                 .replace(Regex("\\s+"), " ").trim()
-                .ifBlank { "Referencia relevante encontrada." }
+                .ifBlank { b.root.context.getString(R.string.ui_query_reference_without_snippet) }
 
             val maxLen = if (proMode) 550 else 220
             b.tvSnippet.text = trimSmart(clean, maxLen)
-            b.tvSource.text = "$manualName, pág. $page"
+            b.tvSource.text = b.root.context.getString(R.string.ui_query_reference_page, manualName, page)
 
             b.btnOpen.setOnClickListener { view ->
                 val customOpen = onOpenManual

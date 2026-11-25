@@ -51,7 +51,7 @@
                             android:paddingTop="5dp"
                             android:paddingEnd="10dp"
                             android:paddingBottom="5dp"
-                            android:text="Centro técnico"
+                            android:text="@string/layout_centro_tecnico"
                             android:textAllCaps="true"
                             android:textColor="@color/manuals_text_secondary"
                             android:textSize="10sp"
@@ -61,7 +61,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="5dp"
-                            android:text="Generalidades"
+                            android:text="@string/generalidades"
                             android:textColor="@color/manuals_text_primary"
                             android:textSize="24sp"
                             android:textStyle="bold" />
@@ -71,7 +71,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
-                            android:text="Preparando generalidades…"
+                            android:text="@string/layout_preparando_generalidades"
                             android:textColor="@color/manuals_text_primary"
                             android:textSize="15sp"
                             android:textStyle="bold" />
@@ -83,7 +83,7 @@
                         android:layout_height="42dp"
                         android:layout_marginStart="12dp"
                         android:background="@drawable/bg_manuals_item_icon"
-                        android:contentDescription="Generalidades"
+                        android:contentDescription="@null"
                         android:padding="9dp"
                         android:src="@drawable/ic_generalities"
                         app:tint="@color/manuals_text_primary" />
@@ -105,7 +105,7 @@
                         android:paddingTop="6dp"
                         android:paddingEnd="10dp"
                         android:paddingBottom="6dp"
-                        android:text="SYNC"
+                        android:text="@string/layout_sync"
                         android:textColor="@color/manuals_text_primary"
                         android:textSize="12sp"
                         android:textStyle="bold" />

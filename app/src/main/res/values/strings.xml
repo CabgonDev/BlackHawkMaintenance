@@ -13,6 +13,10 @@
     <string name="dispositivo_desvinculado">Dispositivo desvinculado.</string>
     <string name="no_se_pudo_desvincular_dispositivo">No se pudo desvincular el dispositivo. No se borraron los datos locales.</string>
     <string name="necesita_autenticarse_para_desvincular">Para desvincular el dispositivo, confirma con biometría o escribe tu contraseña.</string>
+    <string name="recuperar_dispositivo_titulo">Recuperar dispositivo</string>
+    <string name="recuperar_dispositivo_mensaje">Se detectó una reinstalación. Si este es el mismo teléfono, puedes reemplazar la clave anterior. Confirma solo si reconoces este dispositivo.</string>
+    <string name="recuperar_dispositivo_action">Reemplazar vínculo</string>
+    <string name="recuperar_dispositivo_error">No se pudo recuperar el vínculo. Si cambiaste de teléfono, solicita un restablecimiento al administrador.</string>
     <string name="exportar_pdf">Exportar PDF</string>
     <string name="abrir_en_adobe_reader">Abrir en Adobe Reader</string>
     <string name="no_se_encontr_adobe_reader">Adobe Reader no está disponible. Elige otra aplicación para abrir el PDF.</string>
@@ -351,9 +355,10 @@
     <string name="cada_paquete_abre_su_propia_bit_cora_lista_de_inspecciones_y_checklist_operativo">Cada paquete abre su propia bitácora, lista de inspecciones y checklist operativo.</string>
     <string name="inspecci_n_40hs">Inspección 40hs</string>
     <string name="desc_ins120h">Contiene todos los requisitos para una inspección de 40 ±2 horas para los helicópteros UH-60L y los puntos de inspeccion cada 120hs.</string>
-
     <string name="inspection_120h_content_pending_title">120H pendiente de contenido</string>
     <string name="inspection_120h_content_pending_body">El checklist 120H se cargara mas adelante mediante el paquete de contenido. No se pueden crear bitacoras hasta que existan tareas validas.</string>
     <string name="inspection_480h_content_pending_title">480H pendiente de contenido</string>
     <string name="inspection_480h_content_pending_body">El checklist 480H se cargara mas adelante mediante el paquete de contenido. No se pueden crear bitacoras hasta que existan tareas validas.</string>
+    <string name="gallery_retry_deletions">Reintentar borrados pendientes</string>
+    <string name="gallery_no_pending_deletions">No hay borrados pendientes.</string>
 </resources>

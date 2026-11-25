@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="preflight_show_mission_panel">Mostrar panel de Prevuelo</string>
+    <string name="preflight_hide_mission_panel">Ocultar panel de Prevuelo</string>
+</resources>

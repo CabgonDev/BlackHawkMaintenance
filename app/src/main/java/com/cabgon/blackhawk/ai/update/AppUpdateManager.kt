@@ -5,18 +5,24 @@ import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.provider.Settings
-import android.util.Log
 import androidx.core.content.FileProvider
 import androidx.core.content.edit
 import androidx.core.net.toUri
 import com.cabgon.blackhawk.BuildConfig
 import com.cabgon.blackhawk.ai.await
+import com.cabgon.blackhawk.util.AppLog
 import com.cabgon.blackhawk.util.DownloadedFileCommit
+import com.cabgon.blackhawk.util.StorageOtaPolicy
 import com.google.firebase.Firebase
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Source
 import com.google.firebase.storage.FileDownloadTask
 import com.google.firebase.storage.OnProgressListener
-import com.google.firebase.remoteconfig.remoteConfig
 import com.google.firebase.storage.storage
+import java.io.File
+import java.security.MessageDigest
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -24,25 +30,20 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
-import java.io.File
-import java.security.MessageDigest
 
 object AppUpdateManager {
 
     private const val TAG = "AppUpdateManager"
 
     private const val STABLE_CHANNEL = "stable"
-    private const val STABLE_APK_PREFIX = "ai/stable/apk/"
     private val downloadLock = Mutex()
-    private val temporaryApkName = Regex("update_[0-9]+(?:_[0-9]+)?[.]apk[.]tmp")
 
     // prefs para recordar el APK descargado
     private const val PREFS_NAME = "bhm_app_update"
     private const val KEY_LAST_APK = "last_downloaded_apk"
     private const val KEY_LAST_APK_VERSION = "last_downloaded_apk_version"
     private const val KEY_LAST_APK_SHA256 = "last_downloaded_apk_sha256"
+    private const val KEY_LAST_APK_BYTES = "last_downloaded_apk_bytes"
 
     data class ApkSpec(
         val versionCode: Long,
@@ -59,36 +60,21 @@ object AppUpdateManager {
         val apkSpec: ApkSpec?
     )
 
-    /**
-     * Lee RC para canal, luego Firestore ai_ota/channels.{channel}
-     * y determina si BuildConfig.VERSION_CODE < minAppVersionCode.
-     *
-     * El parámetro context hoy no se usa, pero lo dejamos por si mañana
-     * quieres meter lógica que dependa del contexto.
-     */
+    /** The minimum version and its APK must come from the same stable snapshot. */
     suspend fun check(
         @Suppress("UNUSED_PARAMETER") context: Context
     ): CheckResult = withContext(Dispatchers.IO) {
-        val rc = Firebase.remoteConfig
-        runCatching { rc.fetchAndActivate().await() }
-            .onFailure { Log.w(TAG, "RC fetch failed: ${it.message}") }
-
-        // Las actualizaciones de la aplicación solo se sirven desde el canal estable.
-        // El canal de IA configurado en Remote Config no puede desviar este flujo.
-        val configuredChannel = rc.getString("ai_channel_default").trim()
-        val channel = STABLE_CHANNEL
-        if (configuredChannel.isNotBlank() && configuredChannel != STABLE_CHANNEL) {
-            Log.w(TAG, "Ignoring non-stable app update channel: $configuredChannel")
-        }
-        val spec = AiOtaChannelRepository.loadChannelSpec(channel)
+        val stable = FirebaseFirestore.getInstance().collection("ai_ota").document("channels")
+            .get(Source.SERVER).await().get(STABLE_CHANNEL) as? Map<*, *>
             ?: throw IllegalStateException("No se pudo validar el canal estable de actualizaciones")
 
         val currentVc = BuildConfig.VERSION_CODE.toLong()
-        val minVc = requireNotNull(spec.minAppVersionCode) {
+        val minVc = requireNotNull(StorageOtaPolicy.positiveInteger(stable["minAppVersionCode"])) {
             "La versión mínima estable no está configurada"
-        }.also { require(it > 0L) { "La versión mínima estable no es válida" } }
+        }
 
-        val apkSpec = loadApkSpecFromChannelMap(channel)
+        val apkSpec = readApkSpec(stable["config"] as? Map<*, *>)
+            ?.takeIf { it.versionCode > currentVc }
 
         val required = currentVc < minVc
         if (required && apkSpec == null) {
@@ -98,10 +84,7 @@ object AppUpdateManager {
             throw IllegalStateException("El APK publicado no cumple la versión mínima estable")
         }
 
-        Log.d(
-            TAG,
-            "check: channel=$channel currentVc=$currentVc minVc=$minVc required=$required apkSpec=${apkSpec?.storagePath}"
-        )
+        AppLog.d(TAG, "APK check completed, mandatory=$required")
 
         CheckResult(
             updateRequired = required,
@@ -112,7 +95,7 @@ object AppUpdateManager {
     }
 
     /**
-     * Descarga APK a cache, valida bytes y sha256 (si viene),
+     * Descarga el APK a caché, valida bytes y SHA-256,
      * y abre el instalador.
      *
      * onProgress (opcional) se llama con (bytesDescargados, bytesTotales).
@@ -138,29 +121,28 @@ object AppUpdateManager {
         onProgress: ((Long, Long) -> Unit)?
     ): Boolean = withContext(Dispatchers.IO) {
         val outDir = File(context.cacheDir, "updates").apply { mkdirs() }
-        // A killed process cannot run the previous download's finally block.
-        outDir.listFiles()?.forEach { file ->
-            if (file.isFile && temporaryApkName.matches(file.name)) file.delete()
-        }
-        val tmp = File.createTempFile("update_${apk.versionCode}_", ".apk.tmp", outDir)
-        val out = File(outDir, "update_${apk.versionCode}.apk")
-
+        var temporaryFile: File? = null
         try {
-            require(apk.storagePath.startsWith(STABLE_APK_PREFIX)) {
-                "Ruta de actualización fuera del prefijo estable"
-            }
-            require(apk.storagePath.indexOf("..") < 0 && !apk.storagePath.contains('\\')) {
-                "Ruta de actualización inválida"
-            }
-            require(apk.bytes != null && apk.bytes > 0L) {
-                "El tamaño del APK no está configurado"
-            }
-            require(apk.sha256?.matches(Regex("[0-9a-fA-F]{64}")) == true) {
-                "El SHA-256 del APK no está configurado correctamente"
-            }
+            val validatedMetadata = StorageOtaPolicy.validateApkMetadata(
+                StorageOtaPolicy.ApkMetadata(
+                    versionCode = apk.versionCode,
+                    storagePath = apk.storagePath,
+                    sha256 = apk.sha256,
+                    bytes = apk.bytes
+                )
+            )
 
-            Log.d(TAG, "Downloading APK via Firebase Storage: ${apk.storagePath}")
-            val ref = Firebase.storage.reference.child(apk.storagePath)
+            val storagePath = requireNotNull(validatedMetadata.storagePath)
+            val expectedBytes = requireNotNull(validatedMetadata.bytes)
+            val expectedSha = requireNotNull(validatedMetadata.sha256)
+            require(apk.versionCode > BuildConfig.VERSION_CODE.toLong())
+            DownloadedFileCommit.cleanupOrphans(outDir, removeBackups = false)
+            val tmp = File.createTempFile("update_${apk.versionCode}_", ".part", outDir)
+            temporaryFile = tmp
+            val out = File(outDir, "update_${apk.versionCode}.apk")
+
+            AppLog.d(TAG, "Downloading APK from Firebase Storage")
+            val ref = Firebase.storage.reference.child(storagePath)
             val task = ref.getFile(tmp)
             task.awaitWithProgress(onProgress)
 
@@ -170,49 +152,56 @@ object AppUpdateManager {
             }
 
             if (!tmp.exists()) {
-                Log.w(TAG, "Temp APK file does not exist after download")
+                AppLog.w(TAG, "Temp APK file does not exist after download")
                 return@withContext false
             }
 
             val fileSize = tmp.length()
-            val expectedBytes = apk.bytes
             if (fileSize != expectedBytes) {
                 throw IllegalStateException("Tamaño de APK inesperado: $fileSize != $expectedBytes")
             }
-            Log.d(TAG, "APK size ok: fileSize=$fileSize")
+            AppLog.d(TAG, "APK size verified")
 
-            val expectedSha = apk.sha256
             val got = sha256(tmp)
             if (!got.equals(expectedSha, ignoreCase = true)) {
                 throw IllegalStateException("La suma SHA-256 del APK no coincide")
             }
-            Log.d(TAG, "APK sha256 OK")
+            AppLog.d(TAG, "APK sha256 OK")
 
             validateApkIdentity(context, tmp, apk.versionCode)
             ensureActive()
 
-            DownloadedFileCommit.commit(tmp, out)
-
-            // Guardar ruta del APK descargado con KTX edit{}
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            prefs.edit {
-                putString(KEY_LAST_APK, out.absolutePath)
-                putLong(KEY_LAST_APK_VERSION, apk.versionCode)
-                putString(KEY_LAST_APK_SHA256, expectedSha.lowercase())
+            DownloadedFileCommit.commit(tmp, out) {
+                val previous = prefs.all
+                DownloadedFileCommit.commitInstalledMetadata(
+                    write = {
+                        prefs.edit().putString(KEY_LAST_APK, out.name)
+                            .putLong(KEY_LAST_APK_VERSION, apk.versionCode)
+                            .putString(KEY_LAST_APK_SHA256, expectedSha)
+                            .putLong(KEY_LAST_APK_BYTES, expectedBytes).commit()
+                    },
+                    restore = {
+                        prefs.edit(commit = true) {
+                            putString(KEY_LAST_APK, previous[KEY_LAST_APK] as? String)
+                            putLong(KEY_LAST_APK_VERSION, previous[KEY_LAST_APK_VERSION] as? Long ?: -1L)
+                            putString(KEY_LAST_APK_SHA256, previous[KEY_LAST_APK_SHA256] as? String)
+                            putLong(KEY_LAST_APK_BYTES, previous[KEY_LAST_APK_BYTES] as? Long ?: -1L)
+                        }
+                    }
+                )
             }
 
             withContext(Dispatchers.Main) {
-                promptInstall(context, out)
+                launchInstaller(out) { promptInstall(context, it) }
             }
-
-            true
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            Log.w(TAG, "downloadAndPromptInstall failed", error)
+            AppLog.w(TAG, "downloadAndPromptInstall failed", error)
             false
         } finally {
-            tmp.delete()
+            temporaryFile?.delete()
         }
     }
 
@@ -261,128 +250,83 @@ object AppUpdateManager {
         return md.digest().joinToString("") { "%02x".format(it) }
     }
 
-    /**
-     * Lee desde Firestore el mapa stable.config.* usando AiOtaChannelRepository internamente.
-     *
-     * Ahora también lee "appApkUrl" (opcional) para descargas externas.
-     */
-    private suspend fun loadApkSpecFromChannelMap(channelName: String): ApkSpec? {
+    private fun readApkSpec(config: Map<*, *>?): ApkSpec? {
+        if (config == null) return null
         return try {
-            val snap = com.google.firebase.firestore.FirebaseFirestore.getInstance()
-                .collection("ai_ota")
-                .document("channels")
-                .get()
-                .await()
-
-            val channelMap = snap.get(channelName) as? Map<*, *> ?: return null
-            val config = channelMap["config"] as? Map<*, *> ?: return null
-
-            val v = (config["appApkVersionCode"] as? Number)?.toLong() ?: return null
-            require(v > 0L) { "La versión del APK no es válida" }
-
-            val path = (config["appApkPath"] as? String)?.trim().orEmpty()
-            require(path.startsWith(STABLE_APK_PREFIX)) {
-                "El APK debe provenir del Storage estable"
-            }
-            require(path.indexOf("..") < 0 && !path.contains('\\')) {
-                "La ruta del APK contiene segmentos inválidos"
-            }
-            val sha = (config["appApkSha256"] as? String)?.trim()?.ifBlank { null }
-            val bytes = (config["appApkBytes"] as? Number)?.toLong()
-            require(sha?.matches(Regex("[0-9a-fA-F]{64}")) == true) { "SHA-256 ausente o inválido" }
-            require(bytes != null && bytes > 0L) { "Tamaño del APK ausente o inválido" }
+            val metadata = StorageOtaPolicy.validateApkMetadata(
+                StorageOtaPolicy.readApkMetadata(config)
+            )
 
             ApkSpec(
-                versionCode = v,
-                storagePath = path,
-                sha256 = sha,
-                bytes = bytes,
+                versionCode = requireNotNull(metadata.versionCode),
+                storagePath = requireNotNull(metadata.storagePath),
+                sha256 = requireNotNull(metadata.sha256),
+                bytes = requireNotNull(metadata.bytes),
                 releaseNotes = (config["releaseNotes"] as? String)?.trim()?.take(4000)?.ifBlank { null }
             )
-        } catch (e: Exception) {
-            Log.w(TAG, "loadApkSpecFromChannelMap failed: ${e.message}")
+        } catch (e: IllegalArgumentException) {
+            AppLog.w(TAG, "APK configuration could not be read", e)
             null
         }
     }
 
-    /**
-     * Helper público para lanzar el instalador usando el último APK descargado
-     * y guardado en prefs.
-     */
-    fun promptInstallFromLastDownloaded(context: Context): Boolean {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val path = prefs.getString(KEY_LAST_APK, null) ?: return false
-
-        val version = prefs.getLong(KEY_LAST_APK_VERSION, -1L)
-        val expectedSha = prefs.getString(KEY_LAST_APK_SHA256, null)
-        val file = File(path)
-        if (!file.exists()) {
-            Log.w(TAG, "promptInstallFromLastDownloaded: file not found at $path")
-            clearPendingInstall(context)
-            return false
+    suspend fun promptInstallFromLastDownloaded(context: Context, expected: ApkSpec): Boolean =
+        downloadLock.withLock {
+            val file = withContext(Dispatchers.IO) { verifiedPendingApk(context, expected) }
+                ?: return@withLock false
+            withContext(Dispatchers.Main) {
+                launchInstaller(file) { promptInstall(context, it) }
+            }
         }
 
-        if (!isPendingApkValid(context, file, version, expectedSha)) {
-            Log.w(TAG, "promptInstallFromLastDownloaded: pending APK failed local validation")
-            file.delete()
-            clearPendingInstall(context)
-            return false
+    private fun launchInstaller(file: File, launch: (File) -> Unit): Boolean {
+        return ApkIdentityPolicy.tryLaunchInstaller { launch(file) }
+            .onFailure { AppLog.w(TAG, "Could not open APK installer", it) }.isSuccess
+    }
+
+    suspend fun hasPendingInstall(context: Context, expected: ApkSpec): Boolean =
+        downloadLock.withLock {
+            withContext(Dispatchers.IO) { verifiedPendingApk(context, expected) != null }
         }
 
-        Log.d(TAG, "promptInstallFromLastDownloaded: launching installer for $path")
-        return runCatching { promptInstall(context, file) }
-            .onFailure { Log.w(TAG, "Could not open pending APK installer", it) }
-            .isSuccess
-    }
-
-    fun hasPendingInstall(context: Context, expectedVersionCode: Long? = null): Boolean {
+    private fun verifiedPendingApk(context: Context, expected: ApkSpec): File? = runCatching {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val path = prefs.getString(KEY_LAST_APK, null) ?: return false
+        val path = prefs.getString(KEY_LAST_APK, null) ?: return null
         val version = prefs.getLong(KEY_LAST_APK_VERSION, -1L)
-        if (expectedVersionCode != null && version != expectedVersionCode) return false
-        return isPendingApkValid(
-            context,
-            File(path),
-            version,
-            prefs.getString(KEY_LAST_APK_SHA256, null)
-        )
-    }
-
-    fun clearPendingInstall(context: Context) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit { remove(KEY_LAST_APK).remove(KEY_LAST_APK_VERSION).remove(KEY_LAST_APK_SHA256) }
-    }
+        val sha = prefs.getString(KEY_LAST_APK_SHA256, null)
+        val bytes = prefs.getLong(KEY_LAST_APK_BYTES, -1L)
+        if (version <= BuildConfig.VERSION_CODE || version != expected.versionCode ||
+            !expected.sha256.equals(sha, ignoreCase = true) ||
+            (bytes > 0L && bytes != expected.bytes)
+        ) return null
+        val file = File(File(context.cacheDir, "updates"), "update_${version}.apk")
+        if (path != file.name && path != file.absolutePath) return null
+        DownloadedFileCommit.recover(file)
+        if (!ApkIdentityPolicy.matchesPayload(file, expected.bytes, sha, ::sha256)) return null
+        validateApkIdentity(context, file, version)
+        file
+    }.getOrNull()
 
     private fun validateApkIdentity(context: Context, apkFile: File, expectedVersionCode: Long) {
         val flags = PackageManager.GET_SIGNING_CERTIFICATES
         val archive = context.packageManager.getPackageArchiveInfo(apkFile.path, flags)
             ?: error("No se pudo leer el manifiesto del APK")
-        check(archive.packageName == context.packageName) {
-            "El APK no pertenece a ${context.packageName}"
-        }
-        check(archive.longVersionCode == expectedVersionCode) {
-            "La versión del APK no coincide con sus metadatos"
-        }
-
         val installed = context.packageManager.getPackageInfo(context.packageName, flags)
         val installedCerts = signingCertificates(installed)
         val archiveCerts = signingCertificates(archive)
-        check(installedCerts.intersect(archiveCerts).isNotEmpty()) {
-            "El certificado del APK no coincide con la aplicación instalada"
+        check(
+            ApkIdentityPolicy.isCompatible(
+                expectedPackage = context.packageName,
+                expectedVersion = expectedVersionCode,
+                expectedCerts = installedCerts,
+                archivePackage = archive.packageName,
+                archiveVersion = archive.longVersionCode,
+                archiveCerts = archiveCerts
+            )
+        ) {
+            "La identidad del APK no coincide con la aplicación instalada"
         }
     }
-
-    private fun isPendingApkValid(
-        context: Context,
-        file: File,
-        version: Long,
-        expectedSha: String?
-    ): Boolean = runCatching {
-        file.isFile && version > 0L && expectedSha?.matches(Regex("[0-9a-fA-F]{64}")) == true &&
-            sha256(file).equals(expectedSha, ignoreCase = true).also {
-                if (it) validateApkIdentity(context, file, version)
-            }
-    }.getOrDefault(false)
 
     private fun signingCertificates(info: PackageInfo): Set<String> {
         val signingInfo = info.signingInfo ?: error("El APK no contiene firma verificable")

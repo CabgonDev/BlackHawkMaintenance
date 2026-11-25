@@ -3,6 +3,7 @@ package com.cabgon.blackhawk.ui.fragments
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
+import com.cabgon.blackhawk.R
 import com.cabgon.blackhawk.databinding.ItemFooterMoreBinding
 
 class FooterAdapter(
@@ -51,12 +52,12 @@ class FooterAdapter(
         holder.b.root.isFocusable = false
         holder.b.root.isFocusableInTouchMode = false
 
-        holder.b.tvMoreMeta.text = "Mostrando $shown de $total"
+        holder.b.tvMoreMeta.text = holder.b.root.context.getString(R.string.ui_query_showing_count, shown, total)
 
         val hasMore = shown < total
         with(holder.b.btnMoreFooter) {
             isEnabled = hasMore
-            text = if (hasMore) "Ver más" else "No hay más resultados"
+            setText(if (hasMore) R.string.layout_ver_mas else R.string.ui_query_no_more_results)
             isFocusable = false
             isFocusableInTouchMode = false
             setOnClickListener { if (hasMore) onMore() }

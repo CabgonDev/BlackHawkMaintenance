@@ -26,7 +26,7 @@
             android:paddingTop="5dp"
             android:paddingEnd="12dp"
             android:paddingBottom="5dp"
-            android:text="MEDIA · MODERACIÓN"
+            android:text="@string/layout_media_moderacion"
             android:textAllCaps="true"
             android:textColor="@color/admin_header_on_secondary"
             android:textSize="10sp"
@@ -45,7 +45,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="Revisa y modera el material multimedia enviado por usuarios."
+            android:text="@string/layout_admin_gallery_revisa_y_modera_el_material_multimedia_enviado"
             android:textColor="@color/admin_header_on_secondary"
             android:textSize="13sp" />
     </LinearLayout>
@@ -103,6 +103,14 @@
     </com.google.android.material.card.MaterialCardView>
 
     <!-- ── LIST + EMPTY STATE ── -->
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnRetryDeletions"
+        style="@style/Widget.MaterialComponents.Button.TextButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/gallery_retry_deletions"
+        android:visibility="gone" />
+
     <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
         android:id="@+id/swipeRefresh"
         android:layout_width="match_parent"

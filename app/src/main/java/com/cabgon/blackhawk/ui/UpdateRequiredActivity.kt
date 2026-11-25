@@ -1,8 +1,11 @@
 package com.cabgon.blackhawk.ui
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.View
@@ -13,6 +16,8 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import androidx.core.net.toUri
 import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
@@ -47,6 +52,10 @@ class UpdateRequiredActivity : AppCompatActivity() {
     private var pendingPermissionApk: AppUpdateManager.ApkSpec? = null
     private var pendingInstall = false
 
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+
     private val unknownSourcesLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) {
@@ -54,10 +63,7 @@ class UpdateRequiredActivity : AppCompatActivity() {
         if (packageManager.canRequestPackageInstalls()) {
             pendingPermissionApk = null
             if (pendingInstall) {
-                if (!AppUpdateManager.promptInstallFromLastDownloaded(this)) {
-                    tvStage.setText(R.string.update_stage_error)
-                    tvDetail.setText(R.string.update_error_install)
-                }
+                installPending(apk)
             } else {
                 launchDownload(apk)
             }
@@ -96,9 +102,8 @@ class UpdateRequiredActivity : AppCompatActivity() {
                     unknownSourcesLauncher.launch(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
                         data = "package:$packageName".toUri()
                     })
-                } else if (!AppUpdateManager.promptInstallFromLastDownloaded(this)) {
-                    tvStage.setText(R.string.update_stage_error)
-                    tvDetail.setText(R.string.update_error_install)
+                } else {
+                    installPending(apk)
                 }
             } else {
                 startDownload(apk)
@@ -151,7 +156,7 @@ class UpdateRequiredActivity : AppCompatActivity() {
                 }
                 val apk = check.apkSpec ?: error(getString(R.string.update_error_config))
                 currentApk = apk
-                pendingInstall = AppUpdateManager.hasPendingInstall(this@UpdateRequiredActivity, apk.versionCode)
+                pendingInstall = AppUpdateManager.hasPendingInstall(this@UpdateRequiredActivity, apk)
                 tvCurrentVersion.text = getString(
                     R.string.update_version_value,
                     BuildConfig.VERSION_NAME,
@@ -247,6 +252,19 @@ class UpdateRequiredActivity : AppCompatActivity() {
         }
     }
 
+    private fun installPending(apk: AppUpdateManager.ApkSpec) {
+        btnDownload.isEnabled = false
+        lifecycleScope.launch {
+            if (!AppUpdateManager.promptInstallFromLastDownloaded(this@UpdateRequiredActivity, apk)) {
+                pendingInstall = AppUpdateManager.hasPendingInstall(this@UpdateRequiredActivity, apk)
+                if (!pendingInstall) btnDownload.setText(R.string.update_action_download)
+                tvStage.setText(R.string.update_stage_error)
+                tvDetail.setText(R.string.update_error_install)
+            }
+            btnDownload.isEnabled = true
+        }
+    }
+
     private fun startDownload(apk: AppUpdateManager.ApkSpec) {
         lifecycleScope.launch {
             if (isCellularConnection() && !confirmCellularDownload(apk.bytes ?: 0L)) return@launch
@@ -273,7 +291,19 @@ class UpdateRequiredActivity : AppCompatActivity() {
         btnDownload.isEnabled = false
         btnCancel.visibility = View.VISIBLE
         btnCancel.isEnabled = true
+        requestDownloadNotificationPermission()
         UpdateDownloadService.start(this, apk)
+    }
+
+    private fun requestDownloadNotificationPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val permission = Manifest.permission.POST_NOTIFICATIONS
+        if (ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED) return
+
+        val preferences = getSharedPreferences("update_notification", MODE_PRIVATE)
+        if (preferences.getBoolean("permission_requested", false)) return
+        preferences.edit { putBoolean("permission_requested", true) }
+        notificationPermissionLauncher.launch(permission)
     }
 
     private fun cancelDownload() {

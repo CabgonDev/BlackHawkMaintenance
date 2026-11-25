@@ -57,11 +57,11 @@ class PreflightAdapter(
 
             progressMini.max = 100
             progressMini.progress = pct
-            txtProgress.text = "Avance $pct% · $done / $total pasos"
+            txtProgress.text = itemView.context.getString(R.string.ui_preflight_row_progress, pct, done, total)
 
             when {
                 pct == 100 && total > 0 -> {
-                    tvStatusChip.text = "Lista"
+                    tvStatusChip.setText(R.string.ui_preflight_ready)
                     tvStatusChip.setBackgroundResource(R.drawable.bg_preflight_status_success)
                     tvStatusChip.setTextColor(ContextCompat.getColor(itemView.context, R.color.preflight_success_text))
                     txtProgress.setTextColor(ContextCompat.getColor(itemView.context, R.color.preflight_success_text))
@@ -70,7 +70,7 @@ class PreflightAdapter(
                 }
 
                 done > 0 -> {
-                    tvStatusChip.text = "En curso"
+                    tvStatusChip.setText(R.string.layout_en_curso)
                     tvStatusChip.setBackgroundResource(R.drawable.bg_preflight_status_active)
                     tvStatusChip.setTextColor(ContextCompat.getColor(itemView.context, R.color.preflight_active_text))
                     txtProgress.setTextColor(ContextCompat.getColor(itemView.context, R.color.preflight_active_text))
@@ -79,7 +79,7 @@ class PreflightAdapter(
                 }
 
                 else -> {
-                    tvStatusChip.text = "Pendiente"
+                    tvStatusChip.setText(R.string.layout_pendiente)
                     tvStatusChip.setBackgroundResource(R.drawable.bg_preflight_status_pending)
                     tvStatusChip.setTextColor(ContextCompat.getColor(itemView.context, R.color.preflight_pending_text))
                     txtProgress.setTextColor(ContextCompat.getColor(itemView.context, R.color.preflight_text_secondary))

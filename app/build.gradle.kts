@@ -70,8 +70,8 @@ android {
         minSdk = 28
         targetSdk = 37
 
-        versionCode = 503
-        versionName = "5.0.3 (Hawk)"
+        versionCode = 540
+        versionName = "5.4.0 (Hawk)"
 
         vectorDrawables.useSupportLibrary = true
 
@@ -115,6 +115,17 @@ android {
         viewBinding = true
         buildConfig = true
         resValues = true
+    }
+
+    lint {
+        // Room/KSP generated sources are implementation details of the
+        // compiler and are not application-authored lint input.
+        checkGeneratedSources = false
+        // AGP 9.5.2 reports Room's generated androidx internals as
+        // RestrictedApi errors because the app group is not androidx.*.
+        // No authored RestrictedApi calls are currently present; revisit
+        // this suppression when the AGP/Room lint integration changes.
+        disable += "RestrictedApi"
     }
 
     packaging {

@@ -1,7 +1,7 @@
 package com.cabgon.blackhawk.data.user
 
 import android.content.Context
-import android.util.Log
+import com.cabgon.blackhawk.util.AppLog
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.functions.FirebaseFunctions
@@ -18,66 +18,91 @@ object DeviceBindingVerifier {
         runCatching {
             val store = DeviceBindingStore(context)
             val publicKey = store.publicKeyBase64()
-            val challenge = "blackhawk-device-v1:$uid:$publicKey"
-            val payload = mapOf(
+            val installIdHash = DeviceInstallIdentity.hashOrNull(context)
+            val challenge = claimChallenge(uid, publicKey, installIdHash)
+            val payload = mutableMapOf<String, Any>(
                 "publicKey" to publicKey,
                 "keyId" to store.keyId(),
                 "signature" to store.sign(challenge),
                 "allowClaim" to allowClaim
             )
+            if (installIdHash != null) payload["installIdHash"] = installIdHash
             val firebaseApp = FirebaseApp.getInstance()
             val authUser = FirebaseAuth.getInstance(firebaseApp).currentUser
                 ?: throw IllegalStateException("Firebase Auth currentUser is null")
             check(authUser.uid == uid) { "Firebase Auth user changed before device verification" }
 
-            Log.d(
-                TAG,
-                "claimDevice auth context project=${firebaseApp.options.projectId} " +
-                    "authUidMatches=${authUser.uid == uid}"
-            )
-            Log.d(TAG, "claimDevice refreshing Firebase Auth token")
+            AppLog.d(TAG, "Preparing device verification")
+            AppLog.d(TAG, "claimDevice refreshing Firebase Auth token")
             authUser.getIdToken(true)
-                .addOnSuccessListener { tokenResult ->
-                    val token = tokenResult.token.orEmpty()
-                    Log.d(
-                        TAG,
-                        "claimDevice token refreshed present=${token.isNotEmpty()} length=${token.length}"
-                    )
-                    Log.d(TAG, "claimDevice request started region=$FUNCTIONS_REGION")
+                .addOnSuccessListener {
+                    AppLog.d(TAG, "Firebase Auth token refreshed")
+                    AppLog.d(TAG, "claimDevice request started")
                     FirebaseFunctions.getInstance(firebaseApp, FUNCTIONS_REGION)
                         .getHttpsCallable("claimDevice")
                         .call(payload)
                         .addOnSuccessListener {
                             store.markBound(uid)
-                            Log.d(TAG, "claimDevice request succeeded")
+                            AppLog.d(TAG, "claimDevice request succeeded")
                             onSuccess()
                         }
                         .addOnFailureListener { error ->
                             val functionsError = error as? FirebaseFunctionsException
                             val code = functionsError?.code?.name ?: "UNKNOWN"
-                            val details = functionsError?.details?.toString()?.take(LOG_DETAILS_LIMIT)
-                            Log.e(
-                                TAG,
-                                "claimDevice request failed code=$code " +
-                                    "message=${error.message?.take(LOG_DETAILS_LIMIT)} details=$details"
-                            )
+                            AppLog.e(TAG, "claimDevice request failed, code=$code", error)
                             onFailure(error)
                         }
                 }
                 .addOnFailureListener { error ->
-                    Log.e(
-                        TAG,
-                        "claimDevice auth token refresh failed type=${error::class.java.simpleName} " +
-                            "message=${error.message?.take(LOG_DETAILS_LIMIT)}"
-                    )
+                    AppLog.e(TAG, "Firebase Auth token refresh failed", error)
                     onFailure(error)
                 }
         }.onFailure { throwable ->
-            Log.e(
-                TAG,
-                "claimDevice client preparation failed type=${throwable::class.java.simpleName} " +
-                    "message=${throwable.message?.take(LOG_DETAILS_LIMIT)}"
+            AppLog.e(TAG, "Device verification could not be prepared", throwable)
+            onFailure(throwable as? Exception ?: Exception(throwable))
+        }
+    }
+
+    /**
+     * Rotates the lost installation key after a clean reinstall. The server
+     * requires a fresh password-authenticated session and a matching
+     * install-continuity hash recorded by a previous valid installation.
+     */
+    fun rebind(
+        context: Context,
+        uid: String,
+        onSuccess: () -> Unit,
+        onFailure: (Exception) -> Unit
+    ) {
+        runCatching {
+            val store = DeviceBindingStore(context)
+            val publicKey = store.publicKeyBase64()
+            val installIdHash = DeviceInstallIdentity.hash(context)
+            val challenge = rebindChallenge(uid, publicKey, installIdHash)
+            val payload = mapOf(
+                "publicKey" to publicKey,
+                "keyId" to store.keyId(),
+                "signature" to store.sign(challenge),
+                "installIdHash" to installIdHash
             )
+            val firebaseApp = FirebaseApp.getInstance()
+            val authUser = FirebaseAuth.getInstance(firebaseApp).currentUser
+                ?: throw IllegalStateException("Firebase Auth currentUser is null")
+            check(authUser.uid == uid) { "Firebase Auth user changed before device rebind" }
+
+            authUser.getIdToken(true)
+                .addOnSuccessListener {
+                    FirebaseFunctions.getInstance(firebaseApp, FUNCTIONS_REGION)
+                        .getHttpsCallable("rebindDevice")
+                        .call(payload)
+                        .addOnSuccessListener {
+                            store.markBound(uid)
+                            onSuccess()
+                        }
+                        .addOnFailureListener(onFailure)
+                }
+                .addOnFailureListener(onFailure)
+        }.onFailure { throwable ->
             onFailure(throwable as? Exception ?: Exception(throwable))
         }
     }
@@ -117,6 +142,12 @@ object DeviceBindingVerifier {
     }
 
     private const val TAG = "DeviceBindingVerifier"
-    private const val LOG_DETAILS_LIMIT = 300
     private const val FUNCTIONS_REGION = "us-central1"
+
+    private fun claimChallenge(uid: String, publicKey: String, installIdHash: String?): String =
+        installIdHash?.let { "blackhawk-device-v2:$uid:$publicKey:$it" }
+            ?: "blackhawk-device-v1:$uid:$publicKey"
+
+    private fun rebindChallenge(uid: String, publicKey: String, installIdHash: String): String =
+        "blackhawk-device-rebind-v1:$uid:$publicKey:$installIdHash"
 }

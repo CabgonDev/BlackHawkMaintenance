@@ -27,11 +27,13 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
+import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import java.util.concurrent.TimeUnit
 
 class UsersListFragment : Fragment() {
 
@@ -47,7 +49,12 @@ class UsersListFragment : Fragment() {
     private lateinit var mode: Mode
 
     // ✅ HTTP directo (evita el bug del SDK callable sin auth)
-    private val http by lazy { OkHttpClient() }
+    private val http by lazy {
+        OkHttpClient.Builder()
+            .followRedirects(false)
+            .callTimeout(20, TimeUnit.SECONDS)
+            .build()
+    }
     private val jsonMedia by lazy { "application/json; charset=utf-8".toMediaType() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -262,12 +269,16 @@ class UsersListFragment : Fragment() {
                 }
 
                 val projectId = FirebaseApp.getInstance().options.projectId.orEmpty()
-                if (projectId.isBlank()) {
-                    Toast.makeText(requireContext(), "projectId vacío.", Toast.LENGTH_SHORT).show()
+                if (!projectId.matches(Regex("[a-z0-9-]+"))) {
+                    Toast.makeText(requireContext(), "Proyecto Firebase inválido.", Toast.LENGTH_SHORT).show()
                     return@addOnSuccessListener
                 }
 
-                val url = "https://us-central1-$projectId.cloudfunctions.net/adminSuspendUser"
+                val url = HttpUrl.Builder()
+                    .scheme("https")
+                    .host("us-central1-$projectId.cloudfunctions.net")
+                    .addPathSegment("adminSuspendUser")
+                    .build()
 
                 val root = JSONObject().apply {
                     put("data", JSONObject().apply {

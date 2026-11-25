@@ -1,4 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="generalidades">Generalidades</string>
+    <string name="generalities_refreshing">Actualizando contenido…</string>
+    <string name="generalities_loading">Preparando Generalidades…</string>
+    <string name="generalities_source_loading">Cargando origen…</string>
+    <string name="generalities_no_data">Sin contenido disponible</string>
+    <string name="generalities_no_data_source">SIN DATOS</string>
+    <string name="generalities_local_source">LOCAL</string>
+    <string name="generalities_ota_source">OTA</string>
+    <string name="generalities_using_local">Usando datos locales · V%1$d</string>
+    <string name="generalities_up_to_date">Contenido al día · V%1$d</string>
+    <string name="generalities_section_missing">Sección no disponible</string>
+    <string name="generalities_source_unavailable">Origen sin datos</string>
 </resources>

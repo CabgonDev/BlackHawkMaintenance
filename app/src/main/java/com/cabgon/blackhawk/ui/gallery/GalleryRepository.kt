@@ -4,7 +4,12 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.widget.ImageView
-import com.cabgon.blackhawk.ai.await
+import kotlinx.coroutines.tasks.await
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.Source
+import com.google.firebase.storage.StorageException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import com.cabgon.blackhawk.data.user.UserProfile
 import com.cabgon.blackhawk.util.Roles
 import com.google.firebase.firestore.FieldValue
@@ -153,8 +158,6 @@ class GalleryRepository {
             "rejectReason" to null
         )
 
-        db.collection(COLLECTION).document(postId).set(initial).await()
-
         val originalRef = storage.reference.child(storagePath)
         if (prepared.imageBytes != null) {
             originalRef.putBytes(prepared.imageBytes).await()
@@ -174,11 +177,8 @@ class GalleryRepository {
             displayRef.putBytes(displayBytes).await()
         }
 
-        db.collection(COLLECTION).document(postId).update(
-            mapOf(
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-        ).await()
+        // Publish only after the media objects exist so moderation cannot race their upload.
+        db.collection(COLLECTION).document(postId).set(initial).await()
 
         UploadResult(postId = postId, status = initialStatus)
     }
@@ -218,12 +218,12 @@ class GalleryRepository {
             update["approvedByName"] = null
         }
 
-        db.collection(COLLECTION).document(item.id).update(update).await()
+        updateActivePost(item.id, update)
     }
 
     suspend fun reject(item: GalleryItem, moderatorUid: String, moderatorName: String, reason: String) =
         withContext(Dispatchers.IO) {
-            db.collection(COLLECTION).document(item.id).update(
+            updateActivePost(item.id,
                 mapOf(
                     "status" to GalleryItem.STATUS_REJECTED,
                     "rejectedAt" to FieldValue.serverTimestamp(),
@@ -232,26 +232,69 @@ class GalleryRepository {
                     "rejectReason" to reason.trim(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-            ).await()
+            )
         }
 
+    private suspend fun updateActivePost(postId: String, fields: Map<String, Any?>) {
+        val post = db.collection(COLLECTION).document(postId)
+        db.runTransaction { tx ->
+            val doc = tx.get(post)
+            check(doc.exists() && doc.getBoolean("isDeleted") != true) { "El contenido ya fue retirado." }
+            tx.update(post, fields)
+            Unit
+        }.await()
+    }
+
+    // A server read also makes the retry list available after restarting the app.
+    suspend fun pendingDeletions(): List<GalleryItem> =
+        db.collection(COLLECTION).whereEqualTo("isDeleted", true)
+            .get(Source.SERVER).await().documents
+            .filter { it.getBoolean("isDeleted") == true && it.getString(OPERATION) == it.id }
+            .map(GalleryItem::fromDocument)
+
+    private fun DocumentSnapshot.deletionPaths() = GalleryDeletionPolicy.Paths(
+        getString("storagePath").orEmpty(), getString("thumbPath"), getString("displayPath")
+    )
+
     suspend fun delete(item: GalleryItem) = withContext(Dispatchers.IO) {
-        runCatching {
-            if (item.storagePath.isNotBlank()) {
-                storage.reference.child(item.storagePath).delete().await()
+        val post = db.collection(COLLECTION).document(item.id)
+        val paths = db.runTransaction { tx ->
+            val doc = tx.get(post)
+            if (!doc.exists()) return@runTransaction null
+            val operation = doc.getString(OPERATION)
+            check(operation == null || operation == post.id) { "La operación de borrado cambió." }
+            val paths = doc.deletionPaths()
+            if (doc.getBoolean("isDeleted") != true || operation != post.id || doc.getString("status") != DELETING) {
+                tx.update(post, mapOf(
+                    "isDeleted" to true,
+                    "status" to DELETING,
+                    OPERATION to post.id,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ))
             }
-        }
-        runCatching {
-            if (!item.thumbPath.isNullOrBlank()) {
-                storage.reference.child(item.thumbPath).delete().await()
+            paths
+        }.await() ?: return@withContext
+
+        GalleryDeletionPolicy.complete(post.id, paths, deleteObject = { path ->
+            currentCoroutineContext().ensureActive()
+            try {
+                storage.reference.child(path).delete().await()
+            } catch (error: StorageException) {
+                if (error.errorCode != StorageException.ERROR_OBJECT_NOT_FOUND) throw error
             }
-        }
-        runCatching {
-            if (!item.displayPath.isNullOrBlank()) {
-                storage.reference.child(item.displayPath).delete().await()
-            }
-        }
-        db.collection(COLLECTION).document(item.id).delete().await()
+        }, finish = {
+            currentCoroutineContext().ensureActive()
+            db.runTransaction { tx ->
+                val doc = tx.get(post)
+                if (doc.exists()) {
+                    check(doc.getBoolean("isDeleted") == true && doc.getString(OPERATION) == post.id &&
+                        doc.getString("status") == DELETING && doc.deletionPaths() == paths) {
+                        "La publicación cambió durante el borrado. Reintenta la operación."
+                    }
+                    tx.delete(post)
+                }
+            }.await()
+        })
     }
 
     suspend fun resolveDownloadUrl(path: String): String = withContext(Dispatchers.IO) {
@@ -351,6 +394,8 @@ class GalleryRepository {
     )
 
     companion object {
+        private const val DELETING = "deleting"
+        private const val OPERATION = "deletionOperationId"
         const val COLLECTION = "gallery_posts"
     }
 }

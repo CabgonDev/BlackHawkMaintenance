@@ -6,15 +6,13 @@ import android.os.Bundle
 import android.util.Patterns
 import android.view.inputmethod.EditorInfo
 import android.widget.ArrayAdapter
-import android.widget.FrameLayout
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.doOnLayout
+import androidx.core.view.doOnNextLayout
 import androidx.core.view.isVisible
-import androidx.core.view.updateLayoutParams
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
@@ -35,6 +33,8 @@ class RegisterActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.enableEdgeToEdge(window)
+        applyBrandSystemBars()
         binding = ActivityRegisterBinding.inflate(layoutInflater)
         setContentView(binding.root)
         WindowCompat.getInsetsController(window, binding.root).apply {
@@ -58,17 +58,12 @@ class RegisterActivity : AppCompatActivity() {
 
     private fun setupInsets() {
         val scroll = binding.registerScroll
-        ViewCompat.setOnApplyWindowInsetsListener(scroll) { _, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime())
-            scroll.updateLayoutParams<FrameLayout.LayoutParams> {
-                leftMargin = bars.left
-                topMargin = bars.top
-                rightMargin = bars.right
-                bottomMargin = maxOf(bars.bottom, keyboard.bottom)
-            }
-            if (keyboard.bottom > 0) {
-                scroll.doOnLayout {
+        scroll.applySafeAreaPadding(includeIme = true)
+        var previousKeyboardBottom = 0
+        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, insets ->
+            val keyboardBottom = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+            if (keyboardBottom > 0 && keyboardBottom != previousKeyboardBottom) {
+                scroll.doOnNextLayout {
                     val field = fieldLayouts().firstOrNull { it.editText == currentFocus }
                     if (field != null) {
                         val rectangle = Rect(0, 0, field.width, field.height)
@@ -84,9 +79,9 @@ class RegisterActivity : AppCompatActivity() {
                     }
                 }
             }
+            previousKeyboardBottom = keyboardBottom
             insets
         }
-        ViewCompat.requestApplyInsets(scroll)
     }
 
     private fun setupFields() {

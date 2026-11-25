@@ -1,5 +1,6 @@
 package com.cabgon.blackhawk.ui
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,14 +8,17 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.os.Build
 import android.os.IBinder
-import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import com.cabgon.blackhawk.BuildConfig
 import com.cabgon.blackhawk.R
 import com.cabgon.blackhawk.ai.update.AppUpdateManager
+import com.cabgon.blackhawk.util.AppLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -45,10 +49,7 @@ class UpdateDownloadService : Service() {
             context: Context,
             apk: AppUpdateManager.ApkSpec
         ) {
-            Log.d(
-                TAG,
-                "start(): version=${apk.versionCode} path=${apk.storagePath}"
-            )
+            AppLog.d(TAG, "Starting APK download service")
 
             val intent = Intent(context, UpdateDownloadService::class.java).apply {
                 putExtra(EXTRA_VERSION_CODE, apk.versionCode)
@@ -60,7 +61,7 @@ class UpdateDownloadService : Service() {
             try {
                 context.startForegroundService(intent)
             } catch (error: RuntimeException) {
-                Log.w(TAG, "Unable to start the update download service", error)
+                AppLog.w(TAG, "Unable to start the update download service", error)
                 UpdateDownloadEventBus.emit(UpdateDownloadEvent.Finished(success = false, percent = -1))
             }
         }
@@ -83,7 +84,7 @@ class UpdateDownloadService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent == null) {
-            Log.w(TAG, "Missing download intent")
+            AppLog.w(TAG, "Missing download intent")
             currentJob?.cancel()
             finishDownload(success = false)
             return START_NOT_STICKY
@@ -110,12 +111,12 @@ class UpdateDownloadService : Service() {
             )
             readApkSpec(intent)
         } catch (error: RuntimeException) {
-            Log.w(TAG, "Unable to prepare the update download", error)
+            AppLog.w(TAG, "Unable to prepare the update download", error)
             null
         }
 
         if (apk == null) {
-            Log.w(TAG, "Missing or invalid APK metadata")
+            AppLog.w(TAG, "Missing or invalid APK metadata")
             finishDownload(success = false)
             return START_NOT_STICKY
         }
@@ -143,7 +144,7 @@ class UpdateDownloadService : Service() {
                 success = false
                 throw cancelled
             } catch (error: Exception) {
-                Log.w(TAG, "Update download failed", error)
+                AppLog.w(TAG, "Update download failed", error)
             } finally {
                 if (currentJob == operation) finishDownload(success)
             }
@@ -154,7 +155,7 @@ class UpdateDownloadService : Service() {
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
-        Log.w(TAG, "Foreground service timeout: startId=$startId type=$fgsType")
+        AppLog.w(TAG, "Foreground service timeout")
         val job = currentJob
         currentJob = null
         job?.cancel()
@@ -200,8 +201,15 @@ class UpdateDownloadService : Service() {
             UpdateDownloadEvent.Finished(success = success, percent = if (success) 100 else -1)
         )
         if (success && !UpdateDownloadVisibility.isUpdateActivityVisible) {
-            getSystemService(NotificationManager::class.java)
-                ?.notify(NOTIF_ID_COMPLETE, buildCompletionNotification())
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
+            ) return
+
+            val manager = getSystemService(NotificationManager::class.java) ?: return
+            if (manager.areNotificationsEnabled()) {
+                manager.notify(NOTIF_ID_COMPLETE, buildCompletionNotification())
+            }
         }
     }
 
@@ -213,7 +221,7 @@ class UpdateDownloadService : Service() {
             NotificationManager.IMPORTANCE_LOW
         )
         nm.createNotificationChannel(ch)
-        Log.d(TAG, "createChannel(): channel created")
+        AppLog.d(TAG, "createChannel(): channel created")
     }
 
     /**

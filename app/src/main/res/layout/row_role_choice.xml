@@ -11,7 +11,7 @@
         android:id="@+id/txtRoleLabel"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Rol"
+        android:text="@string/layout_rol_2"
         android:textSize="16sp"
         android:textColor="@android:color/black"
         android:paddingTop="12dp"

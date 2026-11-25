@@ -1,6 +1,8 @@
 package com.cabgon.blackhawk.data
 
-import android.net.Uri
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -12,6 +14,7 @@ import retrofit2.Retrofit
 import retrofit2.converter.scalars.ScalarsConverterFactory
 import retrofit2.http.GET
 import retrofit2.http.Query
+import java.io.IOException
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
@@ -53,6 +56,7 @@ private data class LoadedDoc(
 
 object PartRepo {
     private const val BASE_URL = "https://www.wbparts.com/"
+    private val allowedHosts = setOf("www.wbparts.com", "wbparts.com")
     private val NSN_REGEX = Regex("\\b\\d{4}-\\d{2}-\\d{3}-\\d{4}\\b")
     private val NSN_DIGITS_REGEX = Regex("^\\d{13}$")
 
@@ -61,6 +65,19 @@ object PartRepo {
             .header("User-Agent", "Mozilla/5.0 (Android) BlackHawkMaintenance/1.0")
             .build()
         chain.proceed(req)
+    }
+
+    private val redirectPolicy = Interceptor { chain ->
+        val response = chain.proceed(chain.request())
+        val location = response.header("Location")
+        if (response.isRedirect && location != null) {
+            val destination = response.request.url.resolve(location)
+            if (destination == null || !isAllowed(destination)) {
+                response.close()
+                throw IOException("Destino de redirección de WBParts no permitido")
+            }
+        }
+        response
     }
 
     /**
@@ -72,12 +89,26 @@ object PartRepo {
     private val okHttp: OkHttpClient by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         OkHttpClient.Builder()
             .addInterceptor(ua)
+            .addNetworkInterceptor(redirectPolicy)
+            .followSslRedirects(false)
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
             .callTimeout(20, TimeUnit.SECONDS) // límite total duro
             .build()
     }
+
+    internal fun allowedPageUrl(value: String?): HttpUrl? =
+        value?.toHttpUrlOrNull()?.takeIf(::isAllowed)
+
+    private fun isAllowed(url: HttpUrl): Boolean =
+        url.isHttps && url.host in allowedHosts && url.port == 443 &&
+            url.username.isEmpty() && url.password.isEmpty()
+
+    fun searchPageUrl(query: String): String = BASE_URL.toHttpUrl().newBuilder()
+        .addPathSegment("search.cfm")
+        .addQueryParameter("q", query)
+        .build().toString()
 
     private val api: PartApi by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         Retrofit.Builder()
@@ -107,10 +138,10 @@ object PartRepo {
         if (html.isBlank()) return null
 
         val finalUrl = resp.raw().request.url.toString()
-        val fallbackSearchUrl = "$BASE_URL/search.cfm?q=${Uri.encode(query)}"
+        val fallbackSearchUrl = searchPageUrl(query)
 
         val doc = try {
-            Jsoup.parse(html, BASE_URL)
+            Jsoup.parse(html, finalUrl)
         } catch (_: Exception) {
             return null
         }
@@ -185,9 +216,9 @@ object PartRepo {
                 val nsnRaw = nsnAnchor?.text()?.trim()
                     ?: nsnCell.extractPrimaryText()
                 val nsn = nsnRaw?.let { formatNsn(it) }
-                val nsnUrl = nsnAnchor?.absUrl("href")?.takeIf { it.isNotBlank() }
+                val nsnUrl = allowedPageUrl(nsnAnchor?.absUrl("href"))?.toString()
                 val description = descCell?.ownText()?.ifBlank { descCell.text() }?.cleanText()
-                val pageUrl = pnCell?.selectFirst("a[href]")?.absUrl("href")?.takeIf { it.isNotBlank() }
+                val pageUrl = allowedPageUrl(pnCell?.selectFirst("a[href]")?.absUrl("href"))?.toString()
 
                 if (pn.isNullOrBlank() && nsn.isNullOrBlank() && description.isNullOrBlank()) {
                     null
@@ -209,7 +240,7 @@ object PartRepo {
             ?: doc.selectFirst("ul li, ol li, div.result, article, div.search-results div")
             ?: return null
 
-        val pageUrl = firstCell.selectFirst("a[href]")?.absUrl("href")?.takeIf { it.isNotBlank() }
+        val pageUrl = allowedPageUrl(firstCell.selectFirst("a[href]")?.absUrl("href"))?.toString()
         val pn = firstCell.selectFirst("a, strong, b")?.text()?.trim()
             ?: firstCell.ownText().trim().takeIf { it.isNotBlank() }
             ?: firstCell.text().trim()
@@ -222,7 +253,7 @@ object PartRepo {
         }
         val nsnRaw = nsnAnchor?.text()?.trim()
         val nsn = nsnRaw?.let { formatNsn(it) }
-        val nsnUrl = nsnAnchor?.absUrl("href")?.takeIf { it.isNotBlank() }
+        val nsnUrl = allowedPageUrl(nsnAnchor?.absUrl("href"))?.toString()
         val description = firstCell.ownText().ifBlank { firstCell.text() }.cleanText().takeIf { it.isNotBlank() }
 
         return SearchCandidate(
@@ -271,9 +302,10 @@ object PartRepo {
     }
 
     private fun fetchDocument(url: String): LoadedDoc? {
+        val allowedUrl = allowedPageUrl(url) ?: return null
         return try {
             val request = Request.Builder()
-                .url(url)
+                .url(allowedUrl)
                 .get()
                 .build()
             okHttp.newCall(request).execute().use { response ->

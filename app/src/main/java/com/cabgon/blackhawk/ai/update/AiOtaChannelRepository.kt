@@ -1,6 +1,10 @@
 package com.cabgon.blackhawk.ai.update
 
-import android.util.Log
+import com.cabgon.blackhawk.util.AppLog
+import com.cabgon.blackhawk.content.ContentOtaPolicy.ArtifactMetadata
+import com.cabgon.blackhawk.content.ota.toOtaMetadata
+import com.google.firebase.firestore.Source
+import kotlinx.coroutines.CancellationException
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.tasks.await
 
@@ -14,12 +18,8 @@ object AiOtaChannelRepository {
 
     private const val TAG = "AiOtaRepo"
 
-    data class Artifact(
-        val version: Long,
-        val storagePath: String,
-        val sha256: String?,
-        val bytes: Long?
-    )
+    /** A configured index can contain invalid metadata independent of the other package. */
+    data class Artifact(val metadata: ArtifactMetadata?)
 
     data class Indexes(
         val iads: Artifact?,
@@ -37,17 +37,17 @@ object AiOtaChannelRepository {
             val db = FirebaseFirestore.getInstance()
             val snap = db.collection("ai_ota")
                 .document("channels")
-                .get()
+                .get(Source.SERVER)
                 .await()
 
             if (!snap.exists()) {
-                Log.w(TAG, "Document ai_ota/channels no existe")
+                AppLog.w(TAG, "Document ai_ota/channels no existe")
                 return null
             }
 
             val channelMap = snap.get(channelName) as? Map<*, *>
             if (channelMap == null) {
-                Log.w(TAG, "Canal '$channelName' no existe como field en ai_ota/channels")
+                AppLog.w(TAG, "Requested AI channel is missing")
                 return null
             }
 
@@ -58,8 +58,8 @@ object AiOtaChannelRepository {
             val sikorskyMap = indexesMap?.get("SIKORSKY") as? Map<*, *>
 
             val indexes = Indexes(
-                iads = iadsMap?.toArtifact(),
-                sikorsky = sikorskyMap?.toArtifact()
+                iads = iadsMap?.let { Artifact(it.toOtaMetadata()) },
+                sikorsky = sikorskyMap?.let { Artifact(it.toOtaMetadata()) }
             )
 
             ChannelSpec(
@@ -67,25 +67,12 @@ object AiOtaChannelRepository {
                 minAppVersionCode = minAppVersionCode,
                 indexes = indexes
             )
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Log.w(TAG, "loadChannelSpec($channelName) failed: ${e.message}", e)
+            AppLog.w(TAG, "AI channel configuration read failed", e)
             null
         }
     }
 
-    private fun Map<*, *>.toArtifact(): Artifact? {
-        val version = (this["version"] as? Number)?.toLong() ?: 0L
-        val storagePath = (this["storagePath"] as? String)?.trim().orEmpty()
-        val sha256 = (this["sha256"] as? String)?.trim()?.ifBlank { null }
-        val bytes = (this["bytes"] as? Number)?.toLong()
-
-        if (version <= 0L || storagePath.isBlank()) return null
-
-        return Artifact(
-            version = version,
-            storagePath = storagePath,
-            sha256 = sha256,
-            bytes = bytes
-        )
-    }
 }

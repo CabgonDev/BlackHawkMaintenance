@@ -37,16 +37,16 @@ class EnRutaListAdapter(
             // Siempre ocultar el botón "Quitar" en la UI
             binding.btnRemoveEnRuta.visibility = View.GONE
 
-            binding.txtMatricula.text = "UH-60L Mat. ${item.matAeronave}"
-            binding.txtCategoria.text = "Categoría: ${item.categoria}"
-            binding.txtUbicacion.text = "Ubicación: ${item.ubicacion}"
+            binding.txtMatricula.text = binding.root.context.getString(R.string.ui_enruta_aircraft, item.matAeronave)
+            binding.txtCategoria.text = binding.root.context.getString(R.string.ui_enruta_category, item.categoria)
+            binding.txtUbicacion.text = binding.root.context.getString(R.string.ui_enruta_location, item.ubicacion)
 
             binding.txtProx.text = item.proxInspeccionLabel
             binding.txtHorasDisp.text = item.horasDisponiblesLabel
             binding.txtHorasTotales.text = item.horasTotalesLabel
 
-            binding.txtUltimaEdicion.text = "Última edición: ${item.lastEditDate}"
-            binding.txtTecnico.text = "Técnico: ${item.tecnicoLabel}"
+            binding.txtUltimaEdicion.text = binding.root.context.getString(R.string.ui_enruta_last_edit, item.lastEditDate)
+            binding.txtTecnico.text = binding.root.context.getString(R.string.ui_enruta_technician, item.tecnicoLabel)
 
             applyHorasDispStyle(binding.txtHorasDisp, item.horasDisponiblesLabel)
         }

@@ -1,16 +1,17 @@
 package com.cabgon.blackhawk.admin.generalities
 
+import com.cabgon.blackhawk.admin.nextPublicationVersion
 import android.content.Context
-import android.util.Log
 import com.cabgon.blackhawk.ai.await
+import com.cabgon.blackhawk.util.AppLog
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.storage.FirebaseStorage
+import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.security.MessageDigest
 
 class AdminGeneralitiesPublishService {
 
@@ -46,10 +47,13 @@ class AdminGeneralitiesPublishService {
         val uid = auth.currentUser?.uid ?: return@withContext Result(false, "No autenticado.")
         val lockId = "generalities_publish_stable"
 
+        var lockAcquired = false
         try {
             // 1) Acquire lock
             val locked = acquireLock(lockId, uid)
             if (!locked) return@withContext Result(false, "Lock activo. Intenta más tarde (otro publish en curso).")
+
+            lockAcquired = true
 
             // 2) Read current version
             val channelsRef = db.collection("content_ota").document("channels")
@@ -57,8 +61,7 @@ class AdminGeneralitiesPublishService {
             val stable = channelsSnap.get("stable") as? Map<*, *> ?: emptyMap<String, Any>()
             val gen = stable["generalities"] as? Map<*, *>
 
-            val currentVersion = (gen?.get("version") as? Number)?.toLong() ?: 0L
-            val nextVersion = currentVersion + 1L
+            val nextVersion = nextPublicationVersion(gen?.get("version"))
 
             val stablePath = "content/stable/generalities/generalities.json"
             val releasePath = "content/stable/generalities/releases/generalities_v$nextVersion.json"
@@ -95,13 +98,12 @@ class AdminGeneralitiesPublishService {
                 "minAppVersionCode" to 0
             )
 
-            // usamos merge: set stable.generalities sin reventar stable completo
-            val newStableMap = HashMap<String, Any>()
-            // copiamos lo que exista en stable, pero reemplazamos generalities
-            stable.forEach { (k, v) -> if (k is String) newStableMap[k] = v as Any }
-            newStableMap["generalities"] = newSpec
-
-            channelsRef.set(mapOf("stable" to newStableMap), com.google.firebase.firestore.SetOptions.merge()).await()
+            db.runTransaction { tx ->
+                val next = nextPublicationVersion(tx.get(channelsRef).get("stable.generalities.version"))
+                check(next == nextVersion) { "El canal se actualizó durante la publicación. Reintenta." }
+                tx.set(channelsRef, mapOf("stable" to mapOf("generalities" to newSpec)),
+                    com.google.firebase.firestore.SetOptions.merge())
+            }.await()
 
             // 7) Audit
             val audit = mapOf(
@@ -120,10 +122,10 @@ class AdminGeneralitiesPublishService {
 
             Result(true, "Publicado STABLE v$nextVersion (secciones: ${draftDocs.size}, bytes: $bytesLen, sha: ${sha.take(8)}…).")
         } catch (e: Exception) {
-            Log.w(TAG, "publishStable failed: ${e.message}", e)
+            AppLog.w(TAG, "Generalidades publication failed", e)
             Result(false, "Error publicando STABLE: ${e.message}")
         } finally {
-            releaseLock(lockId)
+            if (lockAcquired) releaseLock(lockId)
         }
     }
 
@@ -152,7 +154,7 @@ class AdminGeneralitiesPublishService {
                 true
             }.await()
         } catch (e: Exception) {
-            Log.w(TAG, "acquireLock failed: ${e.message}", e)
+            AppLog.w(TAG, "Generalidades publication lock could not be acquired", e)
             false
         }
     }

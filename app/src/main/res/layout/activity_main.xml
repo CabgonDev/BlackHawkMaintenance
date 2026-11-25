@@ -2,11 +2,13 @@
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/drawerLayout"
-    android:fitsSystemWindows="true"
+    android:background="@color/primary"
     app:drawerLayoutStyle="@style/Widget.Material3.DrawerLayout"
     android:layout_width="match_parent" android:layout_height="match_parent">
 
     <LinearLayout
+        android:id="@+id/mainContent"
+        android:background="@color/primary"
         android:orientation="vertical"
         android:layout_width="match_parent" android:layout_height="match_parent">
 
@@ -18,16 +20,23 @@
 
         <FrameLayout
             android:id="@+id/fragmentContainer"
+            android:background="?attr/colorSurface"
             android:layout_width="match_parent" android:layout_height="0dp"
             android:layout_weight="1"/>
     </LinearLayout>
 
-    <com.google.android.material.navigation.NavigationView
-        android:id="@+id/navView"
+    <FrameLayout
+        android:id="@+id/drawerContent"
         android:layout_width="320dp"
         android:layout_height="match_parent"
-        android:layout_gravity="start"
-        app:headerLayout="@layout/drawer_header_premium"
-        app:menu="@menu/drawer_menu"
-        style="@style/Widget.BlackHawk.Drawer"/>
+        android:layout_gravity="start">
+
+        <com.google.android.material.navigation.NavigationView
+            android:id="@+id/navView"
+            style="@style/Widget.BlackHawk.Drawer"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            app:headerLayout="@layout/drawer_header_premium"
+            app:menu="@menu/drawer_menu" />
+    </FrameLayout>
 </androidx.drawerlayout.widget.DrawerLayout>

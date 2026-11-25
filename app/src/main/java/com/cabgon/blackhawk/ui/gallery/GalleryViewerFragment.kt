@@ -94,6 +94,7 @@ class GalleryViewerFragment : Fragment() {
                     if (!isAdded || _b == null) return@launch
 
                     val url = repository.resolveDownloadUrl(item.storagePath)
+                    check(isGalleryVideoUrlAllowed(url)) { "El origen del video no está permitido." }
                     currentVideoUrl = url
 
                     if (!isAdded || _b == null) return@launch
@@ -182,7 +183,7 @@ class GalleryViewerFragment : Fragment() {
 
         val shouldAutoplay = if (startPositionMs <= 0L) true else rememberedPlayWhenReady
 
-        val exo = ExoPlayer.Builder(requireContext()).build().also { created ->
+        val exo = createGalleryVideoPlayer(requireContext()).also { created ->
             created.addListener(object : Player.Listener {
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     if (_b == null) return

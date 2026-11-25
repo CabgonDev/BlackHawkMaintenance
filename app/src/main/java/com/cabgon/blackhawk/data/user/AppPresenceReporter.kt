@@ -1,8 +1,8 @@
 package com.cabgon.blackhawk.data.user
 
 import android.os.SystemClock
-import android.util.Log
 import com.cabgon.blackhawk.BuildConfig
+import com.cabgon.blackhawk.util.AppLog
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.functions.FirebaseFunctions
@@ -39,7 +39,7 @@ object AppPresenceReporter {
             .getHttpsCallable("reportAppPresence")
             .call(payload)
             .addOnFailureListener { error ->
-                Log.w(TAG, "No se pudo registrar la presencia de la aplicación", error)
+                AppLog.w(TAG, "No se pudo registrar la presencia de la aplicación", error)
             }
     }
 }

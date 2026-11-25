@@ -34,7 +34,7 @@
                 android:paddingTop="5dp"
                 android:paddingEnd="10dp"
                 android:paddingBottom="5dp"
-                android:text="Sección técnica"
+                android:text="@string/layout_seccion_tecnica"
                 android:textAllCaps="true"
                 android:textColor="@color/manuals_text_secondary"
                 android:textSize="10sp"
@@ -45,7 +45,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:text="Sección"
+                android:text="@string/layout_seccion"
                 android:textColor="@color/manuals_text_primary"
                 android:textSize="23sp"
                 android:textStyle="bold" />
@@ -66,7 +66,7 @@
                     android:paddingTop="6dp"
                     android:paddingEnd="10dp"
                     android:paddingBottom="6dp"
-                    android:text="Fuente: —"
+                    android:text="@string/layout_fuente"
                     android:textColor="@color/manuals_text_primary"
                     android:textSize="12sp"
                     android:textStyle="bold" />

@@ -15,6 +15,7 @@ import android.widget.ImageView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.core.view.WindowCompat
 import androidx.core.view.doOnPreDraw
 import androidx.lifecycle.lifecycleScope
 import com.cabgon.blackhawk.R
@@ -47,7 +48,6 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.File
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
@@ -233,7 +233,14 @@ class StartupActivity : AppCompatActivity() {
         }
 
         b = ActivityStartupBinding.inflate(layoutInflater)
+        WindowCompat.enableEdgeToEdge(window)
+        applyBrandSystemBars()
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
         setContentView(b.root)
+        b.startupScroll.applySafeAreaPadding()
         b.root.alpha = 0f
 
         b.root.doOnPreDraw {
@@ -1139,9 +1146,7 @@ class StartupActivity : AppCompatActivity() {
         context: Context,
         pkg: PackageManager.Pkg
     ): Boolean = runCatching {
-        val indexName = PackageManager.indexAssetPath(pkg).substringAfterLast('/')
-        val indexFile = File(context.filesDir, indexName)
-        com.cabgon.blackhawk.util.DownloadedFileCommit.recover(indexFile)
+        val indexFile = AiUpdateManager.cachedIndexFile(context, PackageManager.indexAssetPath(pkg))
         if (!indexFile.isFile || indexFile.length() <= 0L) return@runCatching false
 
         val manuals = ManualCatalogStore.resolveManuals(context, pkg)

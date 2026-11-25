@@ -18,7 +18,7 @@
             android:id="@+id/edt1"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="Celda 1"
+            android:hint="@string/layout_celda_1"
             android:inputType="textMultiLine"
             android:minLines="1" />
 
@@ -27,7 +27,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:hint="Celda 2"
+            android:hint="@string/layout_celda_2"
             android:inputType="textMultiLine"
             android:minLines="1" />
 
@@ -36,7 +36,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:hint="Celda 3"
+            android:hint="@string/layout_celda_3"
             android:inputType="textMultiLine"
             android:minLines="1" />
 
@@ -45,7 +45,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:text="Borrar fila" />
+            android:text="@string/layout_borrar_fila" />
     </LinearLayout>
 
 </com.google.android.material.card.MaterialCardView>

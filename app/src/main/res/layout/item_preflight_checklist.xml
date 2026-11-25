@@ -31,9 +31,9 @@
             android:layout_width="20dp"
             android:layout_height="20dp"
             android:layout_marginEnd="8dp"
-            android:contentDescription="Advertencia"
+            android:contentDescription="@string/advertencia"
             android:src="@drawable/ic_warning_24"
-            android:tint="@color/preflight_warning_text"
+            app:tint="@color/preflight_warning_text"
             android:visibility="gone" />
 
         <LinearLayout
@@ -57,7 +57,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="6dp"
                 android:layout_marginTop="2dp"
-                android:text="Requerido"
+                android:text="@string/layout_requerido"
                 android:textColor="@color/preflight_text_secondary"
                 android:textSize="12sp"
                 android:textStyle="bold" />
@@ -69,7 +69,7 @@
             android:layout_height="38dp"
             android:layout_marginStart="8dp"
             android:background="@drawable/bg_preflight_metric_card"
-            android:contentDescription="Ver detalle"
+            android:contentDescription="@string/layout_ver_detalle"
             android:padding="7dp"
             android:src="@drawable/ic_visibility_24"
             app:tint="@color/preflight_text_primary" />

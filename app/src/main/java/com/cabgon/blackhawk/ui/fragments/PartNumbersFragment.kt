@@ -2,7 +2,6 @@ package com.cabgon.blackhawk.ui.fragments
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -201,8 +200,8 @@ class PartNumbersFragment : Fragment() {
 
         b.txtWBPartsBody.text = "Part Number: $pn\nNSN: $nsn\nDescription: $desc"
 
-        val goUrl = info?.pageUrl
-            ?: "https://www.wbparts.com/search.cfm?q=${Uri.encode(fallbackQuery)}"
+        val goUrl = PartRepo.allowedPageUrl(info?.pageUrl)?.toString()
+            ?: PartRepo.searchPageUrl(fallbackQuery)
 
         b.txtWBPartsGo.setOnClickListener {
             runCatching { startActivity(Intent(Intent.ACTION_VIEW, goUrl.toUri())) }

@@ -1,6 +1,5 @@
 package com.cabgon.blackhawk.data.enruta
 
-import android.util.Log
 import com.cabgon.blackhawk.data.local.enruta.EnRutaDao
 import com.cabgon.blackhawk.data.local.enruta.EnRutaRecargaEntity
 import com.cabgon.blackhawk.data.local.enruta.EnRutaStatusEntity
@@ -10,6 +9,7 @@ import com.cabgon.blackhawk.data.remote.enruta.EnRutaRemoteConstants.SUBCOLLECTI
 import com.cabgon.blackhawk.data.remote.enruta.toEnRutaRecargaEntities
 import com.cabgon.blackhawk.data.remote.enruta.toEnRutaStatusEntity
 import com.cabgon.blackhawk.data.remote.enruta.toFirestoreMap
+import com.cabgon.blackhawk.util.AppLog
 import com.google.firebase.firestore.DocumentChange
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
@@ -239,7 +239,7 @@ class EnRutaRepository(
                                         dao.deleteRecargasForEnRutaId(enRutaId)
                                         dao.insertRecargas(recargasEntities)
                                     } catch (error: Exception) {
-                                        Log.w(TAG, "No se pudieron sincronizar recargas remotas para $docIdMat", error)
+                                        AppLog.w(TAG, "No se pudieron sincronizar recargas remotas", error)
                                     }
                                 } else if (!local.isDirty &&
                                     normalizedRemote.lastEditTimestamp == local.lastEditTimestamp &&

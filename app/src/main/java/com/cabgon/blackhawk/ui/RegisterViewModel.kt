@@ -1,8 +1,8 @@
 package com.cabgon.blackhawk.ui
 
-import android.util.Log
 import androidx.lifecycle.ViewModel
 import com.cabgon.blackhawk.data.user.UserProfile
+import com.cabgon.blackhawk.util.AppLog
 import com.cabgon.blackhawk.util.SessionFlags
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuth
@@ -116,7 +116,7 @@ private class FirebaseRegistrationGateway : RegistrationGateway {
                 callback(Result.success(UserProfile(user.uid, user.email ?: draft.email, draft.grado,
                     draft.nombre, draft.matricula, draft.especialidad, role = "user", status = "pending")))
             }.addOnFailureListener { error ->
-                Log.w("RegisterActivity", "Account creation failed", error)
+                AppLog.w("RegisterActivity", "Account creation failed", error)
                 val code = when (error) {
                     is FirebaseAuthUserCollisionException -> RegistrationError.EMAIL_IN_USE
                     is FirebaseAuthWeakPasswordException -> RegistrationError.WEAK_PASSWORD
@@ -163,7 +163,7 @@ private class FirebaseRegistrationGateway : RegistrationGateway {
             if (auth.currentUser?.uid == profile.uid) callback(Result.success(Unit))
             else callback(Result.failure(IllegalStateException("Registration session changed")))
         }.addOnFailureListener { error ->
-            Log.w("RegisterActivity", "Registration profile could not be saved", error)
+            AppLog.w("RegisterActivity", "Registration profile could not be saved", error)
             callback(Result.failure(error))
         }
     }

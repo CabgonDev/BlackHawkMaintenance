@@ -13,84 +13,84 @@
             android:id="@+id/etState"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="Estado"
+            android:hint="@string/estado"
             android:inputType="text" />
 
         <EditText
             android:id="@+id/etCity"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="Ciudad"
+            android:hint="@string/ciudad"
             android:inputType="text" />
 
         <EditText
             android:id="@+id/etAirport"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="Aeropuerto"
+            android:hint="@string/layout_aeropuerto"
             android:inputType="text" />
 
         <EditText
             android:id="@+id/etIcao"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="ICAO"
+            android:hint="@string/layout_icao"
             android:inputType="text" />
 
         <EditText
             android:id="@+id/etIata"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="IATA (opcional)"
+            android:hint="@string/layout_iata_opcional"
             android:inputType="text" />
 
         <EditText
             android:id="@+id/etType"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="Tipo (TWR/GND/APP/VOR/DME...)"
+            android:hint="@string/layout_tipo_twr_gnd_app_vor_dme"
             android:inputType="text" />
 
         <EditText
             android:id="@+id/etCallsign"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="Callsign (opcional)"
+            android:hint="@string/layout_callsign_opcional"
             android:inputType="text" />
 
         <EditText
             android:id="@+id/etFreqMhz"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="Freq MHz (ej: 118.10)"
+            android:hint="@string/layout_freq_mhz_ej_118_10"
             android:inputType="numberDecimal" />
 
         <EditText
             android:id="@+id/etFreqKhz"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="Freq kHz (opcional)"
+            android:hint="@string/layout_freq_khz_opcional"
             android:inputType="numberDecimal" />
 
         <EditText
             android:id="@+id/etIdent"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="Ident (opcional)"
+            android:hint="@string/layout_ident_opcional"
             android:inputType="text" />
 
         <EditText
             android:id="@+id/etRemarks"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="Remarks (opcional)"
+            android:hint="@string/layout_remarks_opcional"
             android:inputType="textMultiLine" />
 
         <CheckBox
             android:id="@+id/chkEmergency"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Emergency" />
+            android:text="@string/layout_emergency" />
 
     </LinearLayout>
 </ScrollView>

@@ -8,7 +8,8 @@
     app:cardCornerRadius="22dp"
     app:cardElevation="0dp"
     app:strokeColor="@color/preflight_border"
-    app:strokeWidth="1dp">
+    app:strokeWidth="1dp"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -31,7 +32,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="AERONAVE"
+                    android:text="@string/layout_aeronave"
                     android:textAllCaps="true"
                     android:textColor="@color/preflight_text_secondary"
                     android:textSize="11sp"
@@ -42,7 +43,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="1091"
+                    tools:text="1091"
                     android:textColor="@color/preflight_text_primary"
                     android:textSize="22sp"
                     android:textStyle="bold" />
@@ -57,7 +58,7 @@
                 android:paddingTop="6dp"
                 android:paddingEnd="12dp"
                 android:paddingBottom="6dp"
-                android:text="Pendiente"
+                android:text="@string/layout_pendiente"
                 android:textColor="@color/preflight_pending_text"
                 android:textSize="12sp"
                 android:textStyle="bold" />
@@ -68,7 +69,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            android:text="07/11/2025 · 18:42"
+            tools:text="07/11/2025 · 18:42"
             android:textColor="@color/preflight_text_secondary"
             android:textSize="13sp" />
 
@@ -77,7 +78,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="Sgto. 1/o. F.A.E.E.A. Juan Pérez"
+            tools:text="Sgto. 1/o. F.A.E.E.A. Juan Pérez"
             android:textColor="@color/preflight_text_primary"
             android:textSize="14sp" />
 
@@ -101,7 +102,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Avance 0% · 0 / 0"
+                android:text="@string/layout_avance_0_0_0"
                 android:textColor="@color/preflight_text_secondary"
                 android:textSize="13sp"
                 android:textStyle="bold" />
@@ -111,7 +112,7 @@
                 android:layout_width="40dp"
                 android:layout_height="40dp"
                 android:background="@drawable/bg_preflight_danger_soft"
-                android:contentDescription="Eliminar inspección"
+                android:contentDescription="@string/layout_delete_inspection"
                 android:padding="8dp"
                 android:src="@android:drawable/ic_menu_delete"
                 app:tint="@color/preflight_danger_text" />

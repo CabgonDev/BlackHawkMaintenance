@@ -20,12 +20,15 @@ class SuspendedActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        androidx.core.view.WindowCompat.enableEdgeToEdge(window)
+        applyBrandSystemBars()
         setContentView(R.layout.activity_suspended)
+        findViewById<android.view.ViewGroup>(android.R.id.content).getChildAt(0).applySafeAreaPadding()
 
         val tv = findViewById<TextView>(R.id.tvSuspendedMsg)
         val btnLogout = findViewById<Button>(R.id.btnLogoutSuspended)
 
-        tv.text = "Tu cuenta ha sido suspendida, ponte en contacto con la seccion administrativa correspondiente"
+        tv.text = getString(R.string.ui_account_suspended_message)
 
         btnLogout.setOnClickListener {
             forceLogoutToLogin()

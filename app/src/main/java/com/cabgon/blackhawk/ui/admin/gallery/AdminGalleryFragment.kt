@@ -1,5 +1,7 @@
 package com.cabgon.blackhawk.ui.admin.gallery
 
+import com.cabgon.blackhawk.R
+import kotlinx.coroutines.CancellationException
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -63,6 +65,8 @@ class AdminGalleryFragment : Fragment() {
         b.btnPending.setOnClickListener { switchTo(GalleryItem.STATUS_PENDING_MODERATOR) }
         b.btnApproved.setOnClickListener { switchTo(GalleryItem.STATUS_APPROVED) }
         b.btnRejected.setOnClickListener { switchTo(GalleryItem.STATUS_REJECTED) }
+        b.btnRetryDeletions.isVisible = Roles.isAtLeast(profile.role, Roles.ADMIN)
+        b.btnRetryDeletions.setOnClickListener { choosePendingDeletion() }
         b.swipeRefresh.setOnRefreshListener { subscribe(force = true) }
 
         switchTo(GalleryItem.STATUS_PENDING_MODERATOR)
@@ -110,15 +114,13 @@ class AdminGalleryFragment : Fragment() {
     }
 
     private fun subscribePendingQueues() {
-        val all = linkedMapOf<String, GalleryItem>()
-        var finished = 0
+        val queues = mutableMapOf<String, List<GalleryItem>>()
         val total = if (Roles.isAtLeast(profile.role, Roles.ADMIN)) 2 else 1
 
         fun publishIfReady() {
-            finished++
-            if (finished < total) return
+            if (queues.size < total) return
             if (!isAdded || _b == null) return
-            val sorted = all.values.sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
+            val sorted = queues.values.flatten().distinctBy { it.id }.sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
             b.swipeRefresh.isRefreshing = false
             adapter.submit(sorted)
             b.txtEmpty.isVisible = sorted.isEmpty()
@@ -133,7 +135,7 @@ class AdminGalleryFragment : Fragment() {
         regs += repository.listenByStatus(
             status = GalleryItem.STATUS_PENDING_MODERATOR,
             onResult = { list ->
-                list.forEach { all[it.id] = it }
+                queues[GalleryItem.STATUS_PENDING_MODERATOR] = list
                 publishIfReady()
             },
             onError = ::onError
@@ -143,7 +145,7 @@ class AdminGalleryFragment : Fragment() {
             regs += repository.listenByStatus(
                 status = GalleryItem.STATUS_PENDING_ADMIN,
                 onResult = { list ->
-                    list.forEach { all[it.id] = it }
+                    queues[GalleryItem.STATUS_PENDING_ADMIN] = list
                     publishIfReady()
                 },
                 onError = ::onError
@@ -188,6 +190,31 @@ class AdminGalleryFragment : Fragment() {
             .show()
     }
 
+    private fun choosePendingDeletion() {
+        viewLifecycleOwner.lifecycleScope.launch {
+            b.btnRetryDeletions.isEnabled = false
+            try {
+                val pending = repository.pendingDeletions()
+                if (pending.isEmpty()) {
+                    Toast.makeText(requireContext(), R.string.gallery_no_pending_deletions, Toast.LENGTH_SHORT).show()
+                } else {
+                    AlertDialog.Builder(requireContext())
+                        .setTitle(R.string.gallery_retry_deletions)
+                        .setItems(pending.map { it.title.ifBlank { it.id } }.toTypedArray()) { _, index ->
+                            deleteItem(pending[index])
+                        }
+                        .show()
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Toast.makeText(requireContext(), error.localizedMessage, Toast.LENGTH_LONG).show()
+            } finally {
+                _b?.btnRetryDeletions?.isEnabled = true
+            }
+        }
+    }
+
     private fun deleteItem(item: GalleryItem) {
         if (!Roles.isAtLeast(profile.role, Roles.ADMIN)) {
             Toast.makeText(requireContext(), "Solo admin o developer pueden borrar.", Toast.LENGTH_LONG).show()
@@ -205,6 +232,7 @@ class AdminGalleryFragment : Fragment() {
                     }.onSuccess {
                         Toast.makeText(requireContext(), "Elemento borrado.", Toast.LENGTH_SHORT).show()
                     }.onFailure {
+                        if (it is CancellationException) throw it
                         Toast.makeText(requireContext(), it.localizedMessage ?: "No se pudo borrar.", Toast.LENGTH_LONG).show()
                     }
                 }

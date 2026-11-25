@@ -40,16 +40,16 @@ class Inspection120hListAdapter(
             val h = row.header
 
             // Título: tipo + matrícula
-            txtTitle.text = "Inspección 120H · ${h.matAeronave}"
+            txtTitle.text = itemView.context.getString(R.string.ui_inspection_120h_aircraft_title, h.matAeronave)
 
             // Fecha/hora desde epoch guardado
-            txtSubtitle.text = "Fecha: ${formatDateTime(h.fechaEpochMillis)}"
+            txtSubtitle.text = itemView.context.getString(R.string.ui_inspection_row_date, formatDateTime(h.fechaEpochMillis))
 
             // Supervisor: "Grado Especialidad Nombre"
             val gradoPart = if (h.supervisorGrade.isNotBlank()) "${h.supervisorGrade} " else ""
             val espPart = if (h.supervisorSpecialty.isNotBlank()) "${h.supervisorSpecialty} " else ""
             val supLinea = "$gradoPart$espPart${h.supervisorFullName}".trim()
-            txtTech.text = "Sup.: ${supLinea.ifBlank { "—" }}"
+            txtTech.text = itemView.context.getString(R.string.ui_inspection_row_supervisor, supLinea.ifBlank { "—" })
 
             // % de avance (igual lógica que PreflightAdapter)
             val total = row.header.totalItems
@@ -62,7 +62,7 @@ class Inspection120hListAdapter(
                 else -> "PENDIENTE"
             }
 
-            txtProgress.text = "Avance: $pct%  ($done / $total) · $status"
+            txtProgress.text = itemView.context.getString(R.string.ui_inspection_row_progress, pct, done, total, status)
 
             val colorRes = when {
                 row.header.state == "closed" -> R.color.inspection_success_text

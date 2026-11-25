@@ -65,6 +65,7 @@ exports.claimDevice = functions.https.onCall(async (request) => {
   const publicKey = typeof payload.publicKey === "string" ? payload.publicKey.trim() : "";
   const signature = typeof payload.signature === "string" ? payload.signature.trim() : "";
   const keyId = typeof payload.keyId === "string" ? payload.keyId.trim() : "";
+  const installIdHash = typeof payload.installIdHash === "string" ? payload.installIdHash.trim().toLowerCase() : "";
   const allowClaim = payload.allowClaim === true;
 
   logClaimDevice("payload parsed", {
@@ -80,6 +81,10 @@ exports.claimDevice = functions.https.onCall(async (request) => {
   if (!publicKey || !signature || !keyId || publicKey.length > 4096 || signature.length > 1024) {
     logClaimDevice("rejected", { reason: "incomplete-proof" });
     throw new functions.https.HttpsError("invalid-argument", "Prueba de dispositivo incompleta.");
+  }
+  if (installIdHash && !/^[0-9a-f]{64}$/.test(installIdHash)) {
+    logClaimDevice("rejected", { reason: "invalid-install-id" });
+    throw new functions.https.HttpsError("invalid-argument", "Identificador de instalación inválido.");
   }
 
   let publicKeyBytes;
@@ -99,7 +104,12 @@ exports.claimDevice = functions.https.onCall(async (request) => {
     throw new functions.https.HttpsError("invalid-argument", "Identificador de dispositivo inválido.");
   }
 
-  const challenge = `blackhawk-device-v1:${auth.uid}:${publicKey}`;
+  // v1 remains accepted for already released clients. New clients include a
+  // continuity hash so a reinstall can be recovered only on the same Android
+  // user/profile after a fresh password-authenticated rebind.
+  const challenge = installIdHash
+    ? `blackhawk-device-v2:${auth.uid}:${publicKey}:${installIdHash}`
+    : `blackhawk-device-v1:${auth.uid}:${publicKey}`;
   let proofIsValid = false;
   try {
     const verifier = crypto.createVerify("SHA256");
@@ -144,6 +154,11 @@ exports.claimDevice = functions.https.onCall(async (request) => {
         logClaimDevice("rejected", { reason: "different-device-already-bound" });
         throw new functions.https.HttpsError("failed-precondition", "Dispositivo no autorizado.");
       }
+      const storedInstallIdHash = String(userDoc.get("deviceInstallIdHash") || "").trim().toLowerCase();
+      if (storedKeyId === keyId && storedInstallIdHash && installIdHash && storedInstallIdHash !== installIdHash) {
+        logClaimDevice("rejected", { reason: "install-continuity-mismatch" });
+        throw new functions.https.HttpsError("failed-precondition", "Instalación no autorizada.");
+      }
       if (!storedKeyId && !allowClaim) {
         logClaimDevice("rejected", { reason: "claim-not-allowed" });
         throw new functions.https.HttpsError("failed-precondition", "La cuenta aún no tiene dispositivo vinculado.");
@@ -154,6 +169,7 @@ exports.claimDevice = functions.https.onCall(async (request) => {
         devicePublicKey: publicKey,
         deviceLastSeenAt: admin.firestore.FieldValue.serverTimestamp(),
       };
+      if (installIdHash) update.deviceInstallIdHash = installIdHash;
       if (!storedKeyId) update.deviceClaimedAt = admin.firestore.FieldValue.serverTimestamp();
       tx.set(userRef, update, { merge: true });
       logClaimDevice("transaction update prepared", { hadStoredKey: Boolean(storedKeyId) });
@@ -295,6 +311,8 @@ exports.releaseDevice = functions.https.onCall(async (request) => {
         devicePublicKey: admin.firestore.FieldValue.delete(),
         deviceClaimedAt: admin.firestore.FieldValue.delete(),
         deviceLastSeenAt: admin.firestore.FieldValue.delete(),
+        deviceInstallIdHash: admin.firestore.FieldValue.delete(),
+        deviceReboundAt: admin.firestore.FieldValue.delete(),
       });
     });
   } catch (error) {
@@ -304,6 +322,118 @@ exports.releaseDevice = functions.https.onCall(async (request) => {
   }
 
   return { ok: true };
+});
+
+/**
+ * Rotates a lost installation key after a clean reinstall. This endpoint is
+ * deliberately separate from claimDevice: it requires a recent password
+ * authentication and the continuity hash recorded by the previous key.
+ */
+exports.rebindDevice = functions.https.onCall(async (request) => {
+  const auth = request.auth;
+  const logRebind = (event, fields = {}) => console.log(`[rebindDevice] ${event}`, fields);
+  logRebind("request received", { authValid: Boolean(auth?.uid) });
+  if (!auth?.uid) {
+    throw new functions.https.HttpsError("unauthenticated", "Auth requerida.");
+  }
+
+  const authTime = Number(auth.token?.auth_time || 0);
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  if (!Number.isSafeInteger(authTime) || nowSeconds - authTime > 10 * 60 || authTime > nowSeconds + 60) {
+    throw new functions.https.HttpsError("failed-precondition", "Vuelve a iniciar sesión con tu contraseña.");
+  }
+  const provider = String(auth.token?.firebase?.sign_in_provider || "");
+  logRebind("auth checked", { recentAuth: nowSeconds - authTime <= 10 * 60, provider });
+  if (provider !== "password") {
+    throw new functions.https.HttpsError("failed-precondition", "La recuperación requiere contraseña.");
+  }
+
+  const payload = request.data && typeof request.data === "object" ? request.data : {};
+  const publicKey = typeof payload.publicKey === "string" ? payload.publicKey.trim() : "";
+  const signature = typeof payload.signature === "string" ? payload.signature.trim() : "";
+  const keyId = typeof payload.keyId === "string" ? payload.keyId.trim() : "";
+  const installIdHash = typeof payload.installIdHash === "string" ? payload.installIdHash.trim().toLowerCase() : "";
+  if (!publicKey || !signature || !keyId || !/^[0-9a-f]{64}$/.test(installIdHash) ||
+      publicKey.length > 4096 || signature.length > 1024) {
+    throw new functions.https.HttpsError("invalid-argument", "Prueba de recuperación incompleta.");
+  }
+
+  let publicKeyBytes;
+  let signatureBytes;
+  try {
+    publicKeyBytes = Buffer.from(publicKey, "base64");
+    signatureBytes = Buffer.from(signature, "base64");
+    if (publicKeyBytes.length < 32 || signatureBytes.length < 32) throw new Error("short proof");
+  } catch (_) {
+    throw new functions.https.HttpsError("invalid-argument", "Prueba de recuperación inválida.");
+  }
+
+  const calculatedKeyId = crypto.createHash("sha256").update(publicKeyBytes).digest("hex");
+  if (calculatedKeyId !== keyId) {
+    throw new functions.https.HttpsError("invalid-argument", "Identificador de dispositivo inválido.");
+  }
+
+  const challenge = `blackhawk-device-rebind-v1:${auth.uid}:${publicKey}:${installIdHash}`;
+  try {
+    const verifier = crypto.createVerify("SHA256");
+    verifier.update(challenge, "utf8");
+    verifier.end();
+    if (!verifier.verify({ key: publicKeyBytes, format: "der", type: "spki" }, signatureBytes)) {
+      throw new functions.https.HttpsError("permission-denied", "Prueba de recuperación inválida.");
+    }
+  } catch (error) {
+    if (error instanceof functions.https.HttpsError) throw error;
+    throw new functions.https.HttpsError("permission-denied", "Prueba de recuperación inválida.");
+  }
+
+  const userRef = admin.firestore().collection("users").doc(auth.uid);
+  try {
+    await admin.firestore().runTransaction(async (tx) => {
+      const userDoc = await tx.get(userRef);
+      if (!userDoc.exists) throw new functions.https.HttpsError("not-found", "Perfil no encontrado.");
+
+      const profileUid = String(userDoc.get("uid") || "").trim();
+      const status = String(userDoc.get("status") || "").trim().toLowerCase();
+      if (profileUid !== auth.uid || status !== "approved") {
+        throw new functions.https.HttpsError("permission-denied", "Cuenta no autorizada.");
+      }
+
+      const storedKeyId = String(userDoc.get("deviceKeyId") || "").trim();
+      const storedInstallIdHash = String(userDoc.get("deviceInstallIdHash") || "").trim().toLowerCase();
+      logRebind("continuity checked", {
+        hasStoredKey: Boolean(storedKeyId),
+        hasStoredInstallId: Boolean(storedInstallIdHash),
+        continuityMatch: Boolean(storedInstallIdHash) && storedInstallIdHash === installIdHash,
+      });
+      if (!storedKeyId || !storedInstallIdHash || storedInstallIdHash !== installIdHash) {
+        throw new functions.https.HttpsError(
+          "failed-precondition",
+          "La instalación anterior no tiene continuidad verificable. Solicita un restablecimiento al administrador."
+        );
+      }
+
+      const previousRebind = userDoc.get("deviceReboundAt");
+      const previousMillis = previousRebind?.toMillis?.() || 0;
+      if (previousMillis && Date.now() - previousMillis < 60 * 60 * 1000) {
+        throw new functions.https.HttpsError("resource-exhausted", "Espera antes de volver a recuperar el dispositivo.");
+      }
+
+      tx.set(userRef, {
+        deviceKeyId: keyId,
+        devicePublicKey: publicKey,
+        deviceInstallIdHash: installIdHash,
+        deviceLastSeenAt: admin.firestore.FieldValue.serverTimestamp(),
+        deviceReboundAt: admin.firestore.FieldValue.serverTimestamp(),
+      }, { merge: true });
+    });
+  } catch (error) {
+    if (error instanceof functions.https.HttpsError) throw error;
+    console.error("[rebindDevice] transaction failed:", error?.message || error);
+    throw new functions.https.HttpsError("internal", "No se pudo recuperar el dispositivo.");
+  }
+
+  logRebind("request succeeded");
+  return { ok: true, keyId };
 });
 
 /**

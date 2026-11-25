@@ -10,6 +10,6 @@
 
     <Button
         android:id="@+id/btnOpen"
-        android:text="Abrir"
+        android:text="@string/manuals_open_cta"
         android:layout_width="wrap_content" android:layout_height="wrap_content"/>
 </LinearLayout>

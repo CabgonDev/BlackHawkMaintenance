@@ -1,5 +1,8 @@
 package com.cabgon.blackhawk.admin.frequencies
 
+import com.cabgon.blackhawk.admin.restoreContentRelease
+import com.cabgon.blackhawk.admin.nextPublicationVersion
+import com.cabgon.blackhawk.content.ContentOtaPolicy
 import android.content.Context
 import android.net.Uri
 import com.cabgon.blackhawk.ai.await
@@ -343,7 +346,7 @@ class AdminFrequenciesRepository {
             val lockedBy = snap.getString("lockedBy")
             val lockedUntil = snap.getLong("lockedUntil") ?: 0L
 
-            val isLocked = !lockedBy.isNullOrBlank() && lockedUntil > now && lockedBy != actorUid
+            val isLocked = !lockedBy.isNullOrBlank() && lockedUntil > now
             if (isLocked) {
                 throw IllegalStateException("Publicación en curso por otro usuario (lock activo hasta ${Date(lockedUntil)}).")
             }
@@ -394,10 +397,10 @@ class AdminFrequenciesRepository {
 
         val stableMap = channelsDoc.get("stable") as? Map<*, *>
         val freqMap = stableMap?.get("frequencies") as? Map<*, *>
-        val currentVersion = (freqMap?.get("version") as? Number)?.toLong() ?: 0L
+        val newVersion = nextPublicationVersion(freqMap?.get("version"))
+        val currentVersion = newVersion - 1L
         val storagePathFromSpec = (freqMap?.get("storagePath") as? String)?.trim()
 
-        val newVersion = currentVersion + 1L
 
         val baseItems: List<FrequencyItem> = if (!storagePathFromSpec.isNullOrBlank()) {
             downloadAndParseCurrent(ctx, storagePathFromSpec)
@@ -485,7 +488,11 @@ class AdminFrequenciesRepository {
                 "stable.frequencies.bytes" to bytes,
                 "stable.frequencies.sha256" to sha
             )
-            channelsDocRef.update(updateMap).await()
+            db.runTransaction { tx ->
+                val next = nextPublicationVersion(tx.get(channelsDocRef).get("stable.frequencies.version"))
+                check(next == plan.newVersion) { "El canal se actualizó durante la publicación. Reintenta." }
+                tx.update(channelsDocRef, updateMap)
+            }.await()
 
             // Audit (incluye removed)
             auditCol.add(
@@ -666,28 +673,23 @@ class AdminFrequenciesRepository {
         bytes: Long,
         sha256: String
     ): Boolean = withContext(Dispatchers.IO) {
-        runCatching {
-            val channelsDocRef = db.collection("content_ota").document("channels")
-            val updateMap = mapOf(
-                "stable.frequencies.version" to version,
-                "stable.frequencies.storagePath" to releasePath,
-                "stable.frequencies.bytes" to bytes,
-                "stable.frequencies.sha256" to sha256
-            )
-            channelsDocRef.update(updateMap).await()
-
-            auditCol.add(
-                mapOf(
-                    "ts" to System.currentTimeMillis(),
-                    "action" to "rollback_frequencies",
-                    "channel" to "stable",
-                    "version" to version,
-                    "bytes" to bytes,
-                    "sha256" to sha256,
-                    "releasePath" to releasePath
+        try {
+            restoreContentRelease(
+                db.collection("content_ota").document("channels"),
+                "stable.frequencies", ContentOtaPolicy.FREQUENCIES_PREFIX,
+                ContentOtaPolicy.ArtifactMetadata(version, releasePath, bytes, sha256),
+                auditCol.document(), mapOf(
+                    "action" to "rollback_frequencies", "channel" to "stable",
+                    "ts" to System.currentTimeMillis(), "releasePath" to releasePath,
+                    "bytes" to bytes, "sha256" to sha256
                 )
-            ).await()
-        }.isSuccess
+            )
+            true
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            false
+        }
     }
 
     // -------------------------

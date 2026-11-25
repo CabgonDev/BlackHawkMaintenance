@@ -21,14 +21,17 @@ class PendingApprovalActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        androidx.core.view.WindowCompat.enableEdgeToEdge(window)
+        applyBrandSystemBars()
         setContentView(R.layout.activity_pending_approval)
+        findViewById<android.view.ViewGroup>(android.R.id.content).getChildAt(0).applySafeAreaPadding()
 
         val tv = findViewById<TextView>(R.id.tvPendingMsg)
         val btnRetry = findViewById<Button>(R.id.btnRetryStatus)
         val btnLogout = findViewById<Button>(R.id.btnLogoutPending)
 
-        val name = session.getProfile()?.nombre ?: "Usuario"
-        tv.text = "Hola $name.\n\nTu solicitud de registro se encuentra en validación.\nPor favor sé paciente."
+        val name = session.getProfile()?.nombre ?: getString(R.string.layout_usuario)
+        tv.text = getString(R.string.ui_approval_pending_message, name)
 
         btnRetry.setOnClickListener { checkAgain() }
         btnLogout.setOnClickListener { logout() }

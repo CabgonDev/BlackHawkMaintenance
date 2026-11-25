@@ -1,19 +1,26 @@
 package com.cabgon.blackhawk.content.frequencies
 
+import com.cabgon.blackhawk.content.InstalledMetadata
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import android.content.Context
-import android.util.Log
-import com.cabgon.blackhawk.ai.await
+import kotlinx.coroutines.tasks.await
+import com.cabgon.blackhawk.content.ContentOtaPolicy
 import com.cabgon.blackhawk.content.ota.ContentOtaRepository
+import com.cabgon.blackhawk.util.AppLog
+import com.cabgon.blackhawk.util.DownloadedFileCommit
 import com.google.firebase.Firebase
 import com.google.firebase.remoteconfig.remoteConfig
 import com.google.firebase.remoteconfig.remoteConfigSettings
 import com.google.firebase.storage.storage
+import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.security.MessageDigest
 
 object FrequenciesUpdateManager {
+
+    private val updateLock = Mutex()
 
     private const val TAG = "FreqUpdate"
 
@@ -50,6 +57,13 @@ object FrequenciesUpdateManager {
     suspend fun checkAndUpdate(
         context: Context,
         emit: ((Event) -> Unit)? = null
+    ): Result = updateLock.withLock {
+        updateLocked(context, emit)
+    }
+
+    private suspend fun updateLocked(
+        context: Context,
+        emit: ((Event) -> Unit)?
     ): Result = withContext(Dispatchers.IO) {
 
         val events = mutableListOf<Event>()
@@ -58,17 +72,23 @@ object FrequenciesUpdateManager {
             emit?.invoke(e)
         }
 
+        val outFile = frequenciesFile(context)
+        DownloadedFileCommit.cleanupOrphans(outFile.parentFile!!, namePrefix = "${outFile.name}.")
+
         push(Event.Checking)
 
         val rc = initRemoteConfig()
         runCatching { rc.fetchAndActivate().await() }
-            .onFailure { Log.w(TAG, "RemoteConfig fetch failed: ${it.message}") }
+            .onFailure {
+                if (it is CancellationException) throw it
+                AppLog.w(TAG, "Remote Config fetch failed", it)
+            }
 
         val enabled = rc.getBoolean(RC_CONTENT_OTA_ENABLED)
         val channel = rc.getString(RC_CONTENT_CHANNEL_DEFAULT).trim().ifBlank { "stable" }
 
         push(Event.ChannelSelected(channel))
-        Log.d(TAG, "RC: content_ota_enabled=$enabled channel=$channel")
+        AppLog.d(TAG, "Loaded content options from Remote Config")
 
         if (!enabled) {
             push(Event.Skipped("Frecuencias OTA deshabilitado por Remote Config."))
@@ -83,54 +103,56 @@ object FrequenciesUpdateManager {
 
         val sp = sp(context)
         val localVer = sp.getLong(KEY_FREQ_VERSION, 0L)
-        val localSha = sp.getString(KEY_FREQ_SHA, "")?.trim().orEmpty()
-        val localPath = sp.getString(KEY_FREQ_PATH, "")?.trim().orEmpty()
-
-        val outFile = frequenciesFile(context)
-
-        Log.d(
-            TAG,
-            "FREQ: localVer=$localVer remoteVer=${spec.version} path=${spec.storagePath} bytes=${spec.bytes} sha=${shaShort(spec.sha256)} " +
-                    "localSha=${shaShort(localSha)} localPath=${if (localPath.isBlank()) "—" else localPath} outFile=${fileInfo(outFile)}"
+        val validated = ContentOtaPolicy.validate(
+            spec,
+            listOf(ContentOtaPolicy.FREQUENCIES_PREFIX)
         )
+        if (validated == null) {
+            push(Event.Error("Frecuencias", "Metadata OTA incompleta o ruta inválida"))
+            return@withContext Result(updated = false, channelUsed = channel, events = events)
+        }
+        if (ContentOtaPolicy.isDowngrade(localVer, validated.version)) {
+            push(Event.Error("Frecuencias", "La versión remota es anterior a la local"))
+            return@withContext Result(updated = false, channelUsed = channel, events = events)
+        }
 
-        // ✅ Rollback-safe:
-        // UpToDate SOLO si version==, sha== (si existe), path== (si existe) y el archivo local se ve válido.
-        val sameVer = (spec.version == localVer)
-        val sameSha = spec.sha256.isNullOrBlank() || spec.sha256.equals(localSha, ignoreCase = true)
-        val samePath = spec.storagePath.isBlank() || spec.storagePath == localPath
-        val fileLooksOk = outFile.exists() && outFile.length() > 50
+        AppLog.d(TAG, "Checked the local frequencies version")
 
-        if (sameVer && sameSha && samePath && fileLooksOk) {
+        val currentPath = sp.getString(KEY_FREQ_PATH, null)
+        if (currentPath == validated.storagePath &&
+            ContentOtaPolicy.isCurrent(outFile, localVer, validated.version, validated.bytes, validated.sha256)
+        ) {
             push(Event.UpToDate("Frecuencias"))
             return@withContext Result(updated = false, channelUsed = channel, events = events)
         }
 
         push(Event.Downloading("Frecuencias"))
+        val installed = InstalledMetadata(sp, KEY_FREQ_VERSION)
         val ok = downloadStorageObject(
-            context = context,
-            storagePath = spec.storagePath,
+            storagePath = validated.storagePath,
             outFile = outFile,
-            minBytes = spec.bytes ?: 50L,
-            sha256 = spec.sha256,
+            expectedBytes = validated.bytes,
+            sha256 = validated.sha256,
             push = ::push,
-            what = "Frecuencias"
-        )
+            what = "Frecuencias",
+            installed = installed
+        ) {
+            installed.acknowledge(KEY_FREQ_VERSION, KEY_FREQ_SHA, KEY_FREQ_PATH, KEY_FREQ_LAST_UPDATE_AT) {
+                putLong(KEY_FREQ_VERSION, validated.version)
+                putString(KEY_FREQ_SHA, validated.sha256)
+                putString(KEY_FREQ_PATH, validated.storagePath)
+                putLong(KEY_FREQ_LAST_UPDATE_AT, System.currentTimeMillis())
+            }
+        }
 
         if (ok) {
-            sp.edit()
-                .putLong(KEY_FREQ_VERSION, spec.version)
-                .putString(KEY_FREQ_SHA, spec.sha256 ?: "")
-                .putString(KEY_FREQ_PATH, spec.storagePath)
-                .putLong(KEY_FREQ_LAST_UPDATE_AT, System.currentTimeMillis())
-                .apply()
 
             push(Event.Applied("Frecuencias"))
-            Log.d(TAG, "FREQ: applied remoteVer=${spec.version} outFile=${fileInfo(outFile)}")
+            AppLog.d(TAG, "Applied frequencies update")
             Result(updated = true, channelUsed = channel, events = events)
         } else {
             push(Event.Error("Frecuencias", "Descarga/verificación falló"))
-            Log.w(TAG, "FREQ: failed remoteVer=${spec.version} outFile=${fileInfo(outFile)}")
+            AppLog.w(TAG, "Frequencies update failed")
             Result(updated = false, channelUsed = channel, events = events)
         }
     }
@@ -143,7 +165,9 @@ object FrequenciesUpdateManager {
 
     fun frequenciesFile(context: Context): File {
         val dir = File(context.filesDir, "frequencies").apply { mkdirs() }
-        return File(dir, "frequencies.json")
+        val file = File(dir, "frequencies.json")
+        DownloadedFileCommit.recover(file, InstalledMetadata(sp(context), KEY_FREQ_VERSION))
+        return file
     }
 
     private fun initRemoteConfig() = Firebase.remoteConfig.apply {
@@ -161,72 +185,38 @@ object FrequenciesUpdateManager {
         ctx.getSharedPreferences(SP_FILE, Context.MODE_PRIVATE)
 
     private suspend fun downloadStorageObject(
-        context: Context,
         storagePath: String,
         outFile: File,
-        minBytes: Long,
+        expectedBytes: Long?,
         sha256: String?,
         push: (Event) -> Unit,
-        what: String
-    ): Boolean = withContext(Dispatchers.IO) {
-
+        what: String,
+        installed: InstalledMetadata,
+        onCommitted: () -> Unit
+    ): Boolean = try {
         val ref = Firebase.storage.reference.child(storagePath)
-
-        val tmp = File(outFile.parentFile ?: context.filesDir, outFile.name + ".tmp")
-        tmp.parentFile?.mkdirs()
-
-        runCatching {
-            if (tmp.exists()) tmp.delete()
-
-            ref.getFile(tmp).await()
-
-            if (!tmp.exists() || tmp.length() < minBytes) {
-                Log.w(TAG, "Downloaded file too small (${tmp.length()}) for $what; minBytes=$minBytes")
-                tmp.delete()
-                return@withContext false
-            }
-
-            push(Event.Verifying(what))
-
-            if (!sha256.isNullOrBlank()) {
-                val got = sha256(tmp)
-                if (!got.equals(sha256, ignoreCase = true)) {
-                    Log.w(TAG, "SHA256 mismatch for $what. expected=${shaShort(sha256)} got=${shaShort(got)}")
-                    tmp.delete()
-                    return@withContext false
+        ContentOtaPolicy.downloadAndCommit(
+            outFile, expectedBytes, sha256,
+            download = { part ->
+                val task = ref.getFile(part)
+                try {
+                    task.await()
+                } catch (error: CancellationException) {
+                    task.addOnCompleteListener { part.delete() }
+                    task.cancel()
+                    throw error
                 }
-            }
-
-            if (outFile.exists()) outFile.delete()
-            val renamed = tmp.renameTo(outFile)
-            if (!renamed) {
-                tmp.copyTo(outFile, overwrite = true)
-                tmp.delete()
-            }
-
-            outFile.exists() && outFile.length() >= minBytes
-        }.getOrElse {
-            Log.w(TAG, "downloadStorageObject failed for $what: ${it.message}")
-            if (tmp.exists()) tmp.delete()
-            false
-        }
+                push(Event.Verifying(what))
+            },
+            journal = installed,
+            onCommitted = onCommitted
+        )
+        true
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Exception) {
+        AppLog.w(TAG, "Content download from Storage failed", error)
+        false
     }
 
-    private fun sha256(file: File): String {
-        val md = MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buf = ByteArray(DEFAULT_BUFFER_SIZE)
-            while (true) {
-                val n = input.read(buf)
-                if (n <= 0) break
-                md.update(buf, 0, n)
-            }
-        }
-        return md.digest().joinToString("") { "%02x".format(it) }
-    }
-
-    private fun shaShort(s: String?): String = s?.take(8)?.plus("…") ?: "null"
-
-    private fun fileInfo(f: File): String =
-        "exists=${f.exists()} size=${if (f.exists()) f.length() else 0} path=${f.absolutePath}"
 }

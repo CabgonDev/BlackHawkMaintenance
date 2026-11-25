@@ -1,179 +1,176 @@
 package com.cabgon.blackhawk.manuals.update
 
 import android.content.Context
-import android.util.Log
+import com.cabgon.blackhawk.content.ContentOtaPolicy
 import com.cabgon.blackhawk.data.PackageManager
-import org.json.JSONArray
-import org.json.JSONObject
+import com.cabgon.blackhawk.data.PackageManager.ManualMeta
+import com.cabgon.blackhawk.data.PackageManager.Pkg
+import com.cabgon.blackhawk.util.AppLog
+import com.cabgon.blackhawk.util.DownloadedFileCommit
+import com.cabgon.blackhawk.util.ManualCache
+import com.squareup.moshi.JsonClass
+import com.squareup.moshi.Moshi
 import java.io.File
 
-/**
- * Catálogo local de manuales OTA por paquete.
- *
- * Fuente principal para UI:
- * - Si existe catálogo OTA válido -> se usa primero.
- * - Si no existe -> fallback a PackageManager.manuals(pkg).
- *
- * Además mezcla OTA + fallback estático para no perder manuales base durante la transición.
- */
+/** Catálogo OTA por paquete, combinado con los manuales base del APK. */
 object ManualCatalogStore {
 
     private const val TAG = "MANUAL_CATALOG"
     private const val ROOT_DIR = "manual_catalog"
 
-    data class ManifestCatalog(
-        val version: Long,
-        val manuals: List<PackageManager.ManualMeta>
+    private val adapter = Moshi.Builder().build().adapter(ManifestJson::class.java)
+
+    data class ManifestCatalog(val version: Long, val manuals: List<ManualMeta>)
+
+    @JsonClass(generateAdapter = true)
+    internal data class ManifestJson(
+        val version: Long? = null,
+        val manuals: List<ManualJson>? = null,
+        val `package`: String? = null
     )
 
-    fun resolveManuals(context: Context, pkg: PackageManager.Pkg): List<PackageManager.ManualMeta> {
-        val fallback = PackageManager.manuals(pkg)
-        val ota = loadCatalog(context, pkg)?.manuals.orEmpty()
-        if (ota.isEmpty()) return fallback
+    @JsonClass(generateAdapter = true)
+    internal data class ManualJson(
+        val remotePath: String? = null,
+        val path: String? = null,
+        val title: String? = null,
+        val id: String? = null,
+        val localRelativePath: String? = null,
+        val bytes: Long? = null,
+        val sha256: String? = null
+    )
 
-        val merged = LinkedHashMap<String, PackageManager.ManualMeta>()
+    fun resolveManuals(context: Context, pkg: Pkg): List<ManualMeta> =
+        mergeManuals(pkg, loadCatalog(context, pkg)?.manuals.orEmpty())
 
-        // OTA manda primero para respetar orden, títulos nuevos y altas OTA.
-        for (m in ota) {
-            merged[dedupeKey(m)] = sanitize(m)
-        }
-
-        // Fallback del APK para no perder manuales base si el manifest viene parcial.
-        for (m in fallback) {
-            merged.putIfAbsent(dedupeKey(m), sanitize(m))
-        }
-
-        return merged.values.toList()
+    internal fun mergeManuals(pkg: Pkg, ota: List<ManualMeta>): List<ManualMeta> {
+        val merged = (ota + PackageManager.manuals(pkg)).distinctBy { it.remotePath.lowercase() }
+        val locations = merged.map { it.localRelativePath.lowercase() }
+        require(locations.toSet().size == locations.size) { "Dos manuales comparten la misma ruta de caché" }
+        return merged
     }
 
-    fun loadCatalog(context: Context, pkg: PackageManager.Pkg): ManifestCatalog? {
+    @Synchronized
+    fun loadCatalog(context: Context, pkg: Pkg): ManifestCatalog? =
+        readCatalog(catalogFile(context, pkg), pkg)
+
+    @Synchronized
+    fun cleanupOrphanParts(context: Context, pkg: Pkg) {
         val file = catalogFile(context, pkg)
-        if (!file.exists() || file.length() <= 0L) return null
-
-        return runCatching {
-            val json = JSONObject(file.readText(Charsets.UTF_8))
-            val version = json.optLong("version", -1L).coerceAtLeast(-1L)
-            val manuals = parseManualsArray(json.optJSONArray("manuals"))
-            ManifestCatalog(version = version, manuals = manuals)
-        }.onFailure { e ->
-            Log.e(TAG, "loadCatalog FAIL pkg=$pkg file='${file.absolutePath}'", e)
-        }.getOrNull()
+        DownloadedFileCommit.cleanupOrphans(
+            requireNotNull(file.parentFile),
+            namePrefix = "${file.name}."
+        )
     }
 
-    fun saveCatalog(
-        context: Context,
-        pkg: PackageManager.Pkg,
-        version: Long,
-        manuals: List<PackageManager.ManualMeta>
-    ) {
-        val normalized = manuals
-            .map(::sanitize)
-            .distinctBy(::dedupeKey)
+    @Synchronized
+    internal fun readCatalog(file: File, pkg: Pkg): ManifestCatalog? = runCatching {
+        DownloadedFileCommit.recover(file)
+        if (!file.isFile) return@runCatching null
+        val json = decode(file.readText())
+        toCatalog(json, pkg, json.version ?: -1L)
+    }.onFailure { AppLog.e(TAG, "Manual catalog load failed", it) }.getOrNull()
 
-        val root = rootDir(context)
-        if (!root.exists()) root.mkdirs()
+    internal fun saveCatalog(context: Context, pkg: Pkg, catalog: ManifestCatalog) =
+        saveCatalog(catalogFile(context, pkg), pkg, catalog)
 
-        val out = catalogFile(context, pkg)
-        val tmp = File(out.absolutePath + ".tmp")
-
-        val json = JSONObject().apply {
-            put("package", pkg.name)
-            put("version", version)
-            put("manuals", JSONArray().apply {
-                normalized.forEach { m ->
-                    put(JSONObject().apply {
-                        put("title", m.title)
-                        put("remotePath", m.remotePath)
-                        put("id", m.id)
-                        put("localRelativePath", m.localRelativePath)
-                    })
-                }
-            })
+    @Synchronized
+    internal fun saveCatalog(file: File, pkg: Pkg, catalog: ManifestCatalog) {
+        DownloadedFileCommit.recover(file)
+        val current = readCatalog(file, pkg)
+        require(catalog.version > 0L && catalog.version >= (current?.version ?: -1L)) {
+            "La versión del catálogo de manuales es anterior a la instalada"
         }
+        if (catalog == current) return
 
-        runCatching {
-            tmp.writeText(json.toString(2), Charsets.UTF_8)
-            if (out.exists()) out.delete()
-            tmp.renameTo(out)
-            Log.d(TAG, "saveCatalog OK pkg=$pkg version=$version manuals=${normalized.size} file='${out.absolutePath}'")
-        }.onFailure { e ->
-            Log.e(TAG, "saveCatalog FAIL pkg=$pkg file='${out.absolutePath}'", e)
-            runCatching { tmp.delete() }
-        }
-    }
-
-    fun clearCatalog(context: Context, pkg: PackageManager.Pkg) {
-        runCatching { catalogFile(context, pkg).delete() }
-            .onFailure { e -> Log.e(TAG, "clearCatalog FAIL pkg=$pkg", e) }
-    }
-
-    fun parseManifest(bytes: ByteArray): ManifestCatalog {
-        val json = JSONObject(String(bytes, Charsets.UTF_8))
-        val version = json.optLong("version", -1L)
-        val manuals = parseManualsArray(json.optJSONArray("manuals"))
-        return ManifestCatalog(version = version, manuals = manuals)
-    }
-
-    private fun parseManualsArray(array: JSONArray?): List<PackageManager.ManualMeta> {
-        if (array == null) return emptyList()
-
-        val out = ArrayList<PackageManager.ManualMeta>(array.length())
-        for (i in 0 until array.length()) {
-            val obj = array.optJSONObject(i) ?: continue
-
-            val remotePath = obj.optString("remotePath").trim()
-                .ifBlank { obj.optString("path").trim() }
-            if (remotePath.isBlank()) continue
-
-            val title = obj.optString("title").trim()
-                .ifBlank { remotePath.substringAfterLast('/').substringBeforeLast('.') }
-
-            val localRelativePath = obj.optString("localRelativePath").trim()
-                .ifBlank { remotePath }
-
-            val explicitId = obj.optString("id").trim().ifBlank { null }
-
-            out += if (explicitId != null) {
-                PackageManager.ManualMeta(
-                    title = title,
-                    remotePath = remotePath,
-                    id = explicitId,
-                    localRelativePath = localRelativePath
-                )
-            } else {
-                PackageManager.ManualMeta(
-                    title = title,
-                    remotePath = remotePath,
-                    localRelativePath = localRelativePath
+        val json = ManifestJson(
+            version = catalog.version,
+            `package` = pkg.name,
+            manuals = catalog.manuals.map {
+                ManualJson(
+                    remotePath = it.remotePath,
+                    title = it.title,
+                    id = it.id,
+                    localRelativePath = it.localRelativePath,
+                    bytes = it.bytes,
+                    sha256 = it.sha256
                 )
             }
-        }
-
-        return out
-            .map(::sanitize)
-            .distinctBy(::dedupeKey)
-    }
-
-    private fun catalogFile(context: Context, pkg: PackageManager.Pkg): File {
-        return File(rootDir(context), "${pkg.name.lowercase()}_manifest.json")
-    }
-
-    private fun rootDir(context: Context): File {
-        return File(context.filesDir, ROOT_DIR)
-    }
-
-    private fun dedupeKey(meta: PackageManager.ManualMeta): String {
-        return meta.remotePath.trim().lowercase()
-    }
-
-    private fun sanitize(meta: PackageManager.ManualMeta): PackageManager.ManualMeta {
-        val remote = meta.remotePath.replace('\\', '/').trim().trimStart('/')
-        val local = meta.localRelativePath.replace('\\', '/').trim().trimStart('/').ifBlank { remote }
-        val title = meta.title.trim().ifBlank { remote.substringAfterLast('/').substringBeforeLast('.') }
-        return if (meta.id.isBlank()) {
-            PackageManager.ManualMeta(title = title, remotePath = remote, localRelativePath = local)
-        } else {
-            PackageManager.ManualMeta(title = title, remotePath = remote, id = meta.id, localRelativePath = local)
+        )
+        val parent = requireNotNull(file.absoluteFile.parentFile)
+        parent.mkdirs()
+        val part = File.createTempFile(file.name + ".", ".part", parent)
+        try {
+            part.writeText(adapter.toJson(json))
+            DownloadedFileCommit.commit(part, file.absoluteFile)
+        } finally {
+            part.delete()
         }
     }
+
+    @Synchronized
+    fun clearCatalog(context: Context, pkg: Pkg) {
+        val file = catalogFile(context, pkg)
+        File(file.path + ".bak").delete()
+        file.delete()
+    }
+
+    internal fun parseManifest(bytes: ByteArray, pkg: Pkg): ManifestCatalog {
+        val json = decode(bytes.toString(Charsets.UTF_8))
+        val version = requireNotNull(json.version) { "Falta la versión del manifiesto de manuales" }
+        require(version > 0L) { "La versión del manifiesto de manuales no es válida" }
+        requireNotNull(json.manuals) { "Falta la lista de manuales" }
+        return toCatalog(json, pkg, version)
+    }
+
+    internal fun prefixFor(pkg: Pkg): String = when (pkg) {
+        Pkg.IADS -> "iads/manuals/"
+        Pkg.SIKORSKY -> "sikorsky/manuals/"
+    }
+
+    internal fun packageFor(path: String): Pkg {
+        require('\u0000' !in path) { "Ruta de Storage del manual inválida" }
+        return requireNotNull(Pkg.entries.firstOrNull {
+            ContentOtaPolicy.isValidStoragePath(path, listOf(prefixFor(it)))
+        }) {
+            "Ruta de Storage del manual fuera de los prefijos permitidos"
+        }
+    }
+
+    private fun decode(json: String): ManifestJson =
+        requireNotNull(adapter.fromJson(json)) { "El manifiesto de manuales está vacío" }
+
+    private fun toCatalog(json: ManifestJson, pkg: Pkg, version: Long): ManifestCatalog {
+        require(json.`package` == null || json.`package`.equals(pkg.name, ignoreCase = true)) {
+            "El manifiesto de manuales pertenece a otro paquete"
+        }
+        val manuals = json.manuals.orEmpty().map { entry ->
+            val remote = requireNotNull(entry.remotePath?.takeIf { it.isNotBlank() } ?: entry.path) {
+                "Falta la ruta de Storage del manual"
+            }
+            require(packageFor(remote) == pkg) { "La ruta del manual pertenece a otro paquete" }
+            val local = entry.localRelativePath?.takeIf { it.isNotBlank() } ?: remote
+            ManualCache.validateRelativePath(local)
+            require(Pkg.entries.none { it != pkg && local.startsWith(prefixFor(it), ignoreCase = true) }) {
+                "La ruta de caché del manual pertenece a otro paquete"
+            }
+            val integrity = ManualCache.integrityFrom(entry.bytes, entry.sha256)
+            val title = entry.title?.trim()?.takeIf { it.isNotEmpty() }
+                ?: remote.substringAfterLast('/').substringBeforeLast('.')
+            val manual = ManualMeta(
+                title,
+                remote,
+                localRelativePath = local,
+                bytes = integrity.bytes,
+                sha256 = integrity.sha256
+            )
+            entry.id?.trim()?.takeIf { it.isNotEmpty() }?.let { manual.copy(id = it) } ?: manual
+        }
+        val unique = manuals.distinctBy { it.remotePath.lowercase() }
+        mergeManuals(pkg, unique)
+        return ManifestCatalog(version, unique)
+    }
+
+    private fun catalogFile(context: Context, pkg: Pkg): File =
+        File(context.filesDir, "$ROOT_DIR/${pkg.name.lowercase()}_manifest.json")
 }

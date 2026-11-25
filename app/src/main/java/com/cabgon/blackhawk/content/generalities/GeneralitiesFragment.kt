@@ -1,6 +1,5 @@
 package com.cabgon.blackhawk.content.generalities
 
-import android.content.Context
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -10,10 +9,10 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.cabgon.blackhawk.R
 import com.cabgon.blackhawk.databinding.FragmentGeneralitiesBinding
-import kotlinx.coroutines.Dispatchers
+import com.cabgon.blackhawk.util.NetworkGate
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.File
 import java.util.Locale
 
 class GeneralitiesFragment : Fragment() {
@@ -28,7 +27,7 @@ class GeneralitiesFragment : Fragment() {
             .commit()
     }
 
-    private enum class SourceUsed { OTA }
+    private var refreshJob: Job? = null
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         _b = FragmentGeneralitiesBinding.inflate(inflater, container, false)
@@ -47,81 +46,56 @@ class GeneralitiesFragment : Fragment() {
     }
 
     private fun refresh(forceUser: Boolean) {
-        b.progress.visibility = View.VISIBLE
-        b.txtStatus.text = if (forceUser) "Actualizando contenido…" else "Preparando generalidades…"
-        //b.txtStatusDetail.text = "Verificando paquete OTA y respaldo local."
-        b.txtSourceChip.text = "SYNC"
-        b.txtChannelChip.text = "OTA"
-        //b.txtSectionsCount.text = "—"
-        //b.txtTablesCount.text = "—"
+        if (refreshJob?.isActive == true) return
+        val ctx = requireContext().applicationContext
+        val binding = b
 
-        viewLifecycleOwner.lifecycleScope.launch {
-            val ctx = requireContext().applicationContext
+        refreshJob = viewLifecycleOwner.lifecycleScope.launch {
+            val online = NetworkGate.hasValidatedConnection(ctx)
+            binding.progress.visibility = View.VISIBLE
+            binding.txtStatus.setText(
+                if (forceUser && online) R.string.generalities_refreshing
+                else R.string.generalities_loading
+            )
 
-            val otaResult = GeneralitiesUpdateManager.checkAndUpdate(ctx)
-            val outFile = GeneralitiesUpdateManager.generalitiesFile(ctx)
-            val loaded = loadFromOta(outFile)
-            val binding = _b ?: return@launch
-
+            val result = if (online) {
+                try {
+                    GeneralitiesUpdateManager.checkAndUpdate(ctx)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+            } else {
+                null
+            }
+            val manifest = GeneralitiesUpdateManager.loadLocalManifest(ctx)
+            val channel = result?.channelUsed?.uppercase(Locale.ROOT)
             binding.progress.visibility = View.GONE
             binding.swipeRefresh.isRefreshing = false
+            binding.txtChannelChip.visibility = if (channel == null) View.GONE else View.VISIBLE
+            binding.txtChannelChip.text = channel.orEmpty()
 
-            if (loaded == null || loaded.first.sections.isEmpty()) {
-                binding.txtStatus.text = "Sin contenido disponible"
-                //b.txtStatusDetail.text = "No se encontró información de generalidades ni en OTA ni en local."
-                binding.txtSourceChip.text = "SIN DATOS"
-                binding.txtChannelChip.text = otaResult.channelUsed.uppercase(Locale.ROOT)
-                //b.txtSectionsCount.text = "0"
-                //b.txtTablesCount.text = "0"
-                adapter.submitList(emptyList())
+            adapter.submitList(manifest?.sections.orEmpty())
+            if (manifest == null) {
+                binding.txtSourceChip.setText(R.string.generalities_no_data_source)
+                binding.txtStatus.setText(R.string.generalities_no_data)
                 return@launch
             }
 
-            val (manifest, _) = loaded
-            val sections = manifest.sections
-            val totalTables = sections.sumOf { section -> section.blocks.count { it is GeneralitiesTableBlock } }
-            val totalRows = sections.sumOf { section ->
-                section.blocks.filterIsInstance<GeneralitiesTableBlock>().sumOf { it.rows.size }
+            val usingLocalData = result?.events.orEmpty().none {
+                it is GeneralitiesUpdateManager.Event.Applied ||
+                    it is GeneralitiesUpdateManager.Event.UpToDate
             }
-
-            adapter.submitList(sections)
-
-            val sourceLabel = "OTA"
-            val channelLabel = otaResult.channelUsed.uppercase(Locale.ROOT)
-            val hasProblem = otaResult.events.any {
-                it is GeneralitiesUpdateManager.Event.Error || it is GeneralitiesUpdateManager.Event.Skipped
-            }
-
-            binding.txtSourceChip.text = sourceLabel
-            binding.txtChannelChip.text = channelLabel
-            //b.txtSectionsCount.text = sections.size.toString()
-            //b.txtTablesCount.text = totalTables.toString()
-            binding.txtStatus.text = "Contenido sincronizado por OTA"
-
-            val statusDetailParts = mutableListOf<String>()
-            statusDetailParts += "Canal $channelLabel"
-            statusDetailParts += "V${GeneralitiesUpdateManager.localVersion(ctx)}"
-            if (hasProblem) statusDetailParts += "revisión OTA pendiente"
-            statusDetailParts += "${sections.size} secciones"
-            statusDetailParts += "$totalTables tablas"
-            statusDetailParts += "$totalRows filas"
-
-            //b.txtStatusDetail.text = statusDetailParts.joinToString(" · ")
+            binding.txtSourceChip.setText(
+                if (usingLocalData) R.string.generalities_local_source else R.string.generalities_ota_source
+            )
+            binding.txtStatus.text = getString(
+                if (usingLocalData) R.string.generalities_using_local else R.string.generalities_up_to_date,
+                GeneralitiesUpdateManager.localVersion(ctx)
+            )
         }
     }
-
-    private suspend fun loadFromOta(otaFile: File): Pair<GeneralitiesManifest, SourceUsed>? =
-        withContext(Dispatchers.IO) {
-
-            if (otaFile.exists() && otaFile.length() > 50) {
-                val parsed = runCatching { GeneralitiesJson.parse(otaFile.readText()) }.getOrNull()
-                if (parsed != null && parsed.sections.isNotEmpty()) {
-                    return@withContext parsed to SourceUsed.OTA
-                }
-            }
-
-            null
-        }
 
     override fun onDestroyView() {
         super.onDestroyView()

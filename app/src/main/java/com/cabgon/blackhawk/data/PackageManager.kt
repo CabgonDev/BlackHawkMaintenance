@@ -10,7 +10,9 @@ object PackageManager {
         val title: String,
         val remotePath: String,         // Firebase Storage path
         val id: String = stableId(remotePath),
-        val localRelativePath: String = remotePath // por defecto igual (manual_cache/<remotePath>)
+        val localRelativePath: String = remotePath, // por defecto igual (manual_cache/<remotePath>)
+        val bytes: Long? = null,
+        val sha256: String? = null
     )
 
     fun manuals(pkg: Pkg): List<ManualMeta> = when (pkg) {

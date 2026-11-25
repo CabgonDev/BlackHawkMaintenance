@@ -1,20 +1,18 @@
 package com.cabgon.blackhawk.util
 
 import android.content.Context
+import com.cabgon.blackhawk.content.ContentOtaPolicy
 import java.io.File
 
 /**
  * Cache local para PDFs grandes (manuales) descargados desde Firebase Storage.
  *
- * - NO borra al cambiar de paquete.
- * - Guarda en filesDir (privado) para offline sin permisos.
- * - Usa manualId como clave estable para metadata (updated/size), para que no se rompa
- *   si cambia la ruta local o remote.
+ * Guarda manuales en filesDir para lectura sin conexión y recupera el respaldo
+ * si una sustitución se interrumpe.
  */
 object ManualCache {
 
     private const val ROOT_DIR = "manual_cache"
-    private const val META_PREFS = "manual_cache_meta"
 
     /**
      * Archivo local donde debe vivir el manual.
@@ -30,10 +28,7 @@ object ManualCache {
         val safeRel = localRelativePath
             .replace("\\", "/")
             .trimStart('/')
-        require(safeRel.isNotBlank()) { "Ruta local de manual vacía" }
-        require(safeRel.split('/').none { it == "." || it == ".." }) {
-            "Ruta local de manual inválida"
-        }
+        validateRelativePath(safeRel)
         val baseCanonical = base.canonicalFile
         val out = File(baseCanonical, safeRel).canonicalFile
         require(out.path.startsWith(baseCanonical.path + File.separator)) {
@@ -47,36 +42,43 @@ object ManualCache {
         return out
     }
 
+    internal fun validateRelativePath(path: String) {
+        require(path.isNotBlank() && '\\' !in path && '\u0000' !in path &&
+            path.split('/').none { it.isEmpty() || it == "." || it == ".." } &&
+            !path.endsWith(".bak", ignoreCase = true) && !path.endsWith(".part", ignoreCase = true)
+        ) { "Ruta local de manual inválida" }
+    }
+
     fun getLocalIfExists(context: Context, manualId: String, localRelativePath: String): File? {
         val f = localFileFor(context, manualId, localRelativePath)
         DownloadedFileCommit.recover(f)
-        return if (f.exists() && f.length() > 0) f else null
+        return f.takeIf { it.isFile && it.length() > 0 }
     }
 
-    fun getSavedUpdatedTime(context: Context, manualId: String): Long {
-        return context.getSharedPreferences(META_PREFS, Context.MODE_PRIVATE)
-            .getLong(keyUpdatedTime(manualId), 0L)
+    @Synchronized
+    fun cleanupOrphanParts(context: Context) {
+        DownloadedFileCommit.cleanupOrphans(File(context.filesDir, ROOT_DIR), recursive = true, removeBackups = false)
     }
 
-    fun setSavedUpdatedTime(context: Context, manualId: String, updatedTimeMillis: Long) {
-        context.getSharedPreferences(META_PREFS, Context.MODE_PRIVATE)
-            .edit()
-            .putLong(keyUpdatedTime(manualId), updatedTimeMillis)
-            .apply()
+    internal data class Integrity(val bytes: Long?, val sha256: String?) {
+        init {
+            require(bytes == null || bytes > 0L) { "El tamaño del manual no es válido" }
+            require(sha256 == null || sha256.matches(Regex("[0-9a-fA-F]{64}"))) {
+                "El SHA-256 del manual no es válido"
+            }
+        }
+
+        fun matches(file: File): Boolean = ContentOtaPolicy.isVerifiedDownload(file, bytes, sha256)
     }
 
-    fun getSavedSize(context: Context, manualId: String): Long {
-        return context.getSharedPreferences(META_PREFS, Context.MODE_PRIVATE)
-            .getLong(keySize(manualId), 0L)
-    }
+    internal fun integrityFrom(bytes: Long?, sha256: String?): Integrity =
+        Integrity(bytes, sha256?.lowercase())
 
-    fun setSavedSize(context: Context, manualId: String, sizeBytes: Long) {
-        context.getSharedPreferences(META_PREFS, Context.MODE_PRIVATE)
-            .edit()
-            .putLong(keySize(manualId), sizeBytes)
-            .apply()
+    internal suspend fun downloadVerified(
+        destination: File,
+        integrity: Integrity,
+        download: suspend (File) -> Unit
+    ) {
+        ContentOtaPolicy.downloadAndCommit(destination, integrity.bytes, integrity.sha256, download) {}
     }
-
-    private fun keyUpdatedTime(manualId: String) = "u_$manualId"
-    private fun keySize(manualId: String) = "s_$manualId"
 }

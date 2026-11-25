@@ -1,82 +1,82 @@
 package com.cabgon.blackhawk.content.ota
 
-import android.util.Log
+import com.cabgon.blackhawk.content.ContentOtaPolicy.ArtifactMetadata
 import com.cabgon.blackhawk.ai.await
+import com.cabgon.blackhawk.util.AppLog
+import com.cabgon.blackhawk.util.StorageOtaPolicy
+import com.google.firebase.firestore.Source
+import kotlinx.coroutines.CancellationException
 import com.google.firebase.firestore.FirebaseFirestore
 
 object ContentOtaRepository {
 
     private const val TAG = "ContentOtaRepo"
 
-    data class ArtifactSpec(
-        val version: Long,
-        val storagePath: String,
-        val bytes: Long?,
-        val sha256: String?,
-        val minAppVersionCode: Long?
-    )
-
-    suspend fun loadGeneralitiesSpec(channel: String): ArtifactSpec? {
+    suspend fun loadGeneralitiesSpec(channel: String): ArtifactMetadata? {
         return try {
             val doc = FirebaseFirestore.getInstance()
                 .collection("content_ota")
                 .document("channels")
-                .get()
+                .get(Source.SERVER)
                 .await()
 
             val channelMap = doc.get(channel) as? Map<*, *> ?: run {
-                Log.w(TAG, "Channel map not found for '$channel'")
+                AppLog.w(TAG, "Content channel configuration is missing")
                 return null
             }
 
             val genMap = channelMap["generalities"] as? Map<*, *> ?: run {
-                Log.w(TAG, "generalities map not found under channel '$channel'")
+                AppLog.w(TAG, "Generalidades configuration is missing")
                 return null
             }
 
-            ArtifactSpec(
-                version = (genMap["version"] as? Number)?.toLong() ?: 0L,
-                storagePath = (genMap["storagePath"] as? String)?.trim().orEmpty(),
-                bytes = (genMap["bytes"] as? Number)?.toLong(),
-                sha256 = (genMap["sha256"] as? String)?.trim(),
-                minAppVersionCode = (genMap["minAppVersionCode"] as? Number)?.toLong()
-            ).takeIf { it.storagePath.isNotBlank() && it.version > 0L }
+            genMap.toOtaMetadata()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Log.w(TAG, "loadGeneralitiesSpec($channel) failed: ${e.message}")
+            AppLog.w(TAG, "Generalidades configuration read failed", e)
             null
         }
     }
 
 
-    suspend fun loadFrequenciesSpec(channel: String): ArtifactSpec? {
+    suspend fun loadFrequenciesSpec(channel: String): ArtifactMetadata? {
         return try {
             val doc = FirebaseFirestore.getInstance()
                 .collection("content_ota")
                 .document("channels")
-                .get()
+                .get(Source.SERVER)
                 .await()
 
             // Estructura: { stable: { frequencies: {...} }, beta: { frequencies: {...} } }
             val channelMap = doc.get(channel) as? Map<*, *> ?: run {
-                Log.w(TAG, "Channel map not found for '$channel'")
+                AppLog.w(TAG, "Content channel configuration is missing")
                 return null
             }
 
             val freqMap = channelMap["frequencies"] as? Map<*, *> ?: run {
-                Log.w(TAG, "frequencies map not found under channel '$channel'")
+                AppLog.w(TAG, "Frequencies configuration is missing")
                 return null
             }
 
-            ArtifactSpec(
-                version = (freqMap["version"] as? Number)?.toLong() ?: 0L,
-                storagePath = (freqMap["storagePath"] as? String)?.trim().orEmpty(),
-                bytes = (freqMap["bytes"] as? Number)?.toLong(),
-                sha256 = (freqMap["sha256"] as? String)?.trim(),
-                minAppVersionCode = (freqMap["minAppVersionCode"] as? Number)?.toLong()
-            ).takeIf { it.storagePath.isNotBlank() && it.version > 0L }
+            freqMap.toOtaMetadata()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Log.w(TAG, "loadFrequenciesSpec($channel) failed: ${e.message}")
+            AppLog.w(TAG, "Frequencies configuration read failed", e)
             null
         }
     }
+}
+
+/** Missing integrity fields are optional. Malformed published values invalidate this artifact. */
+internal fun Map<*, *>.toOtaMetadata(): ArtifactMetadata? {
+    val bytes = this["bytes"]?.let { StorageOtaPolicy.positiveInteger(it) ?: return null }
+    val hash = this["sha256"]?.let { (it as? String)?.trim()?.takeIf(String::isNotEmpty) ?: return null }
+    return ArtifactMetadata(
+        version = StorageOtaPolicy.positiveInteger(this["version"]),
+        storagePath = this["storagePath"] as? String,
+        bytes = bytes,
+        sha256 = hash
+    )
 }

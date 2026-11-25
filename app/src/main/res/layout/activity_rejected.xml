@@ -10,7 +10,7 @@
         android:id="@+id/tvRejectedTitle"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="Acceso rechazado"
+        android:text="@string/layout_acceso_rechazado"
         android:textStyle="bold"
         android:textSize="20sp"
         android:layout_marginBottom="12dp"/>
@@ -27,5 +27,5 @@
         android:id="@+id/btnLogoutRejected"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Cerrar sesión"/>
+        android:text="@string/cerrar_sesi_n"/>
 </LinearLayout>

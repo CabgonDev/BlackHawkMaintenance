@@ -126,7 +126,7 @@ class Inspection40hChecklistAdapter(
 
         when {
             pct == 100 && row.total > 0 -> {
-                holder.b.tvSectionState.text = "Lista"
+                holder.b.tvSectionState.setText(R.string.ui_preflight_ready)
                 holder.b.tvSectionState.setBackgroundResource(R.drawable.bg_preflight_status_success)
                 holder.b.tvSectionState.setTextColor(
                     ContextCompat.getColor(ctx, R.color.preflight_success_text)
@@ -141,7 +141,7 @@ class Inspection40hChecklistAdapter(
             }
 
             row.done > 0 -> {
-                holder.b.tvSectionState.text = "En curso"
+                holder.b.tvSectionState.setText(R.string.layout_en_curso)
                 holder.b.tvSectionState.setBackgroundResource(R.drawable.bg_preflight_status_active)
                 holder.b.tvSectionState.setTextColor(
                     ContextCompat.getColor(ctx, R.color.preflight_active_text)
@@ -156,7 +156,7 @@ class Inspection40hChecklistAdapter(
             }
 
             else -> {
-                holder.b.tvSectionState.text = "Pendiente"
+                holder.b.tvSectionState.setText(R.string.layout_pendiente)
                 holder.b.tvSectionState.setBackgroundResource(R.drawable.bg_preflight_status_pending)
                 holder.b.tvSectionState.setTextColor(
                     ContextCompat.getColor(ctx, R.color.preflight_pending_text)

@@ -9,7 +9,8 @@
     app:cardCornerRadius="22dp"
     app:cardElevation="0dp"
     app:strokeColor="@color/manuals_border"
-    app:strokeWidth="1dp">
+    app:strokeWidth="1dp"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <TextView
         android:id="@+id/txtTitle"
@@ -19,7 +20,7 @@
         android:paddingTop="14dp"
         android:paddingEnd="16dp"
         android:paddingBottom="14dp"
-        android:text="Tabla"
+        tools:text="Tabla"
         android:textColor="@color/manuals_text_primary"
         android:textSize="16sp"
         android:textStyle="bold" />

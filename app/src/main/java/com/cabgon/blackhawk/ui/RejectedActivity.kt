@@ -18,12 +18,15 @@ class RejectedActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        androidx.core.view.WindowCompat.enableEdgeToEdge(window)
+        applyBrandSystemBars()
         setContentView(R.layout.activity_rejected)
+        findViewById<android.view.ViewGroup>(android.R.id.content).getChildAt(0).applySafeAreaPadding()
 
         val tv = findViewById<TextView>(R.id.tvRejectedMsg)
         val btnLogout = findViewById<Button>(R.id.btnLogoutRejected)
 
-        tv.text = "Lo siento, tu acceso ha sido rechazado.\n\nPonte en contacto con la unidad administrativa correspondiente."
+        tv.text = getString(R.string.ui_approval_rejected_message)
 
         btnLogout.setOnClickListener {
             // ✅ Reset: siguiente login debe pasar por Startup normal

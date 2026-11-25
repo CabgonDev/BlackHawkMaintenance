@@ -8,7 +8,8 @@
     app:cardCornerRadius="18dp"
     app:cardElevation="0dp"
     app:strokeColor="@color/manuals_border"
-    app:strokeWidth="1dp">
+    app:strokeWidth="1dp"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -26,10 +27,11 @@
             android:layout_height="28dp"
             android:background="@drawable/bg_manuals_arrow_chip"
             android:gravity="center"
-            android:text="▼"
+            android:text="@string/layout_expand_caret"
             android:textColor="@color/manuals_text_primary"
             android:textSize="12sp"
-            android:textStyle="bold" />
+            android:textStyle="bold"
+            android:importantForAccessibility="no" />
 
         <TextView
             android:id="@+id/txtManualTitle"
@@ -37,7 +39,7 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="12dp"
             android:layout_weight="1"
-            android:text="TM-55-1234"
+            tools:text="TM-55-1234"
             android:textColor="@color/manuals_text_primary"
             android:textSize="14sp"
             android:textStyle="bold" />
@@ -51,7 +53,7 @@
             android:paddingTop="5dp"
             android:paddingEnd="10dp"
             android:paddingBottom="5dp"
-            android:text="(5)"
+            tools:text="(5)"
             android:textColor="@color/manuals_text_secondary"
             android:textSize="12sp"
             android:textStyle="bold" />

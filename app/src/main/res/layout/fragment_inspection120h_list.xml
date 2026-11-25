@@ -31,7 +31,7 @@
                     android:id="@+id/tvTitle"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Inspecciones 120 horas"
+                    android:text="@string/layout_inspecciones_120_horas"
                     android:textColor="@color/inspection_header_on"
                     android:textSize="24sp"
                     android:textStyle="bold" />
@@ -64,7 +64,7 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Total"
+                    android:text="@string/layout_total"
                     android:textColor="@color/inspection_text_secondary"
                     android:textSize="12sp"
                     android:textStyle="bold" />
@@ -74,7 +74,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="0"
+                    android:text="@string/_0"
                     android:textColor="@color/inspection_text_primary"
                     android:textSize="22sp"
                     android:textStyle="bold" />
@@ -92,7 +92,7 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="En proceso"
+                    android:text="@string/layout_en_proceso"
                     android:textColor="@color/inspection_text_secondary"
                     android:textSize="12sp"
                     android:textStyle="bold" />
@@ -102,7 +102,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="0"
+                    android:text="@string/_0"
                     android:textColor="@color/inspection_text_primary"
                     android:textSize="22sp"
                     android:textStyle="bold" />
@@ -120,7 +120,7 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Completas"
+                    android:text="@string/layout_completas"
                     android:textColor="@color/inspection_text_secondary"
                     android:textSize="12sp"
                     android:textStyle="bold" />
@@ -130,7 +130,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="0"
+                    android:text="@string/_0"
                     android:textColor="@color/inspection_text_primary"
                     android:textSize="22sp"
                     android:textStyle="bold" />
@@ -175,7 +175,8 @@
                     android:background="@drawable/bg_inspection_empty_icon"
                     android:padding="14dp"
                     android:src="@drawable/ic_inspection"
-                    app:tint="@color/inspection_header_end" />
+                    app:tint="@color/inspection_header_end"
+                    android:contentDescription="@null" />
 
                 <TextView
                     android:layout_width="match_parent"
@@ -183,7 +184,7 @@
                     android:layout_marginTop="16dp"
                     android:id="@+id/tvEmptyTitle"
                     android:gravity="center"
-                    android:text="Todavía no hay inspecciones 120H"
+                    android:text="@string/layout_todavia_no_hay_inspecciones_120h"
                     android:textColor="@color/inspection_text_primary"
                     android:textSize="18sp"
                     android:textStyle="bold" />
@@ -194,7 +195,7 @@
                     android:layout_marginTop="8dp"
                     android:id="@+id/tvEmptyBody"
                     android:gravity="center"
-                    android:text="Crea la primera bitácora desde el botón inferior para iniciar el seguimiento del paquete."
+                    android:text="@string/layout_inspection120h_list_crea_la_primera_bitacora_desde_el_boton"
                     android:textColor="@color/inspection_text_secondary"
                     android:textSize="14sp" />
             </LinearLayout>
@@ -207,8 +208,8 @@
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|end"
         android:layout_margin="16dp"
-        android:contentDescription="Nueva inspección 120h"
-        android:text="Nueva 120H"
+        android:contentDescription="@string/layout_nueva_inspeccion_120h"
+        android:text="@string/layout_nueva_120h"
         app:backgroundTint="@color/inspection_header_end"
         app:icon="@android:drawable/ic_input_add"
         app:iconTint="@color/inspection_header_on"

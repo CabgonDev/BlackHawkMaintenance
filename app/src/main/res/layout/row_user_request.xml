@@ -36,14 +36,14 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Autorizar"/>
+                android:text="@string/layout_autorizar"/>
 
             <Button
                 android:id="@+id/btnReject"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Rechazar"
+                android:text="@string/rechazar"
                 android:layout_marginStart="10dp"/>
         </LinearLayout>
 

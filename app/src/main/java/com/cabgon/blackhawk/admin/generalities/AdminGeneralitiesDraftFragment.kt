@@ -1,7 +1,6 @@
 package com.cabgon.blackhawk.admin.generalities
 
 import android.os.Bundle
-import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -11,6 +10,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.cabgon.blackhawk.data.user.UserSessionStore
 import com.cabgon.blackhawk.databinding.FragmentAdminGeneralitiesDraftBinding
+import com.cabgon.blackhawk.util.AppLog
 import com.cabgon.blackhawk.util.Roles
 import com.cabgon.blackhawk.util.navigateClean
 import kotlinx.coroutines.launch
@@ -39,7 +39,7 @@ class AdminGeneralitiesDraftFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         role = Roles.normalize(UserSessionStore(requireContext()).getProfile()?.role)
-        Log.d(TAG, "onViewCreated role='$role' canEdit=$canEdit")
+        AppLog.d(TAG, "Opened Generalidades admin draft")
 
         b.txtRole.text = "Rol: $role"
         b.txtStatus.text = "Cargando estado OTA…"

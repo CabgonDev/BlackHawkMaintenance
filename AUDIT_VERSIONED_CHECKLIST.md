@@ -30,6 +30,7 @@ Este es el checklist único de remediación de BlackHawk Maintenance. Organiza l
 | Remoto | `https://github.com/CabgonDev/BlackHawkMaintenance.git` |
 | Rama remota | `master`, con 22 commits históricos y el árbol final vacío |
 | Pruebas existentes reutilizables | `LoginBiometricStateTest`, `LoginFlowPolicyTest`, `RegisterViewModelTest`, `DownloadedFileCommitTest`, `DownloadProgressTrackerTest` |
+| Toolchain vigente App v5.0.3 | Gradle 9.9.2 (wrapper SHA-256 971fcd7150ca4ba04852c0b2ca0d2d0ab9468e14b03473eab19528809914c76b), AGP 9.5.2, Kotlin 2.4.21, KSP 2.3.14, Firebase BoM 35.2.0, Google Services 4.6.0, OkHttp 5.5.1 y Jsoup 1.24.1 |
 
 ## App v5.0.1 — Línea base actual y repositorio seguro
 
@@ -132,22 +133,37 @@ Este es el checklist único de remediación de BlackHawk Maintenance. Organiza l
 
 **Esfuerzo estimado:** 1–2 días. **Commit sugerido:** `build(v5.0.3): make builds reproducible and clean`. **Gate:** un checkout limpio no contiene salidas generadas y reproduce `check` con el entorno documentado.
 
-- [ ] Retirar del árbol versionable `app/release/app-release.apk`, `mapping.txt`, `native-debug-symbols.zip` y metadatos generados; conservarlos solo en el almacén protegido de artefactos.
-  - **Estado de publicación (2026-11-19):** la candidata v5.0.3 local (`versionCode` `503`) generó `app/build/outputs/apk/release/app-release.apk` con 101685922 bytes y SHA-256 `202f9a17014f523ad6d278ba5b2beeb799e087b4fb1a7e5178c1c6c2d2e840f3`, certificado release esperado y `BUILD SUCCESSFUL`; no se subió ni reemplazó el APK activo. El APK activo v5.0.2 se archivó server-side como `ai/stable/apk/release502.apk` (101767842 bytes; mismo MD5 y CRC32C que `app-release.apk`). `ai_ota/channels/stable/config` permanece en v5.0.2 (`appApkVersionCode=502`, `appApkBytes=101767842`, `appApkPath=ai/stable/apk/app-release.apk`, `minAppVersionCode=502`) hasta completar la aceptación al 100%.
-  - **CI protegido:** workflow [44608596579](https://github.com/CabgonDev/BlackHawkMaintenance/actions/runs/44608596579) sobre `ef9784d` terminó `success`; `BUILD SUCCESSFUL in 4m 22s`, certificado SHA-256 esperado `024db26301133f4ac627a26f89169d11d0000ca535e631e1d9965ee3c8ec1b28` y limpieza de signing inputs confirmada. El workflow no publica automáticamente el APK.
-- [ ] Ignorar `hs_err_pid*.log`, `replay_pid*.log`, `deps_debugRuntime.txt`, `deps_releaseRuntime.txt` y `project_tree.txt`.
-- [ ] Revisar `hs_err_pid2840.log` para identificar la causa del OOM y documentar si requiere un ajuste.
-- [ ] Ajustar `org.gradle.jvmargs`, R8 y memoria del entorno con una justificación reproducible.
+- [x] Registrar la corrección de sincronización y compilación aplicada al entorno v5.0.3.
+  - **Evidencia:** el wrapper quedó en Gradle `9.9.2` con checksum binario `971fcd7150ca4ba04852c0b2ca0d2d0ab9468e14b03473eab19528809914c76b`; AGP `9.5.2`, Kotlin `2.4.21`, KSP `2.3.14`, Firebase BoM `35.2.0`, Google Services `4.6.0`, OkHttp `5.5.1` y Jsoup `1.24.1`; se regeneraron `app/gradle.lockfile`, `settings-gradle.lockfile`, `gradle/verification-metadata.xml` y el SBOM.
+  - **Validación:** `gradlew help --dependency-verification strict` y `ANDROID_HOME=C:\Users\t-he-\AppData\Local\Android\Sdk gradlew :app:check --dependency-verification strict --offline` terminaron con `BUILD SUCCESSFUL`; la metadata conserva únicamente confianza por nombre para `*-sources.jar` y `*-javadoc.jar`, con SHA-256 exacto para los artefactos de compilación, KSP y el ZIP fuente de Gradle `cbaec7252a915e82ec3efc5a822637addf61054251aa2c6f49dcfcffb692038c`. La variable de entorno se explicitó porque el parser local de AGP reporta la ruta de `local.properties` como no disponible en esta consola.
+
+- [x] Retirar del árbol versionable `app/release/app-release.apk`, `mapping.txt`, `native-debug-symbols.zip` y metadatos generados; conservarlos solo en el almacén protegido de artefactos.
+  - **Evidencia de publicación (2026-11-20):** APK final v5.0.3 (`versionCode=503`) en `app/build/outputs/apk/release/app-release.apk`: `101687838` bytes, SHA-256 `7783cbca51ae4f3777f1ad644792415a5142c22e562de1bd3b0bdd4ed47d0d76`, certificado release `024db26301133f4ac627a26f89169d11d0000ca535e631e1d9965ee3c8ec1b28`. Storage conserva `ai/stable/apk/release502.apk` para rollback y `ai/stable/apk/release503.apk` como archivo de auditoría; el objeto activo `ai/stable/apk/app-release.apk` coincide en tamaño y MD5 (`JraPuTi4oMDQAzTTOrLsHg==`). No hay APK, mapping, símbolos ni metadata generados en el índice Git.
+  - **Configuración OTA verificada:** `ai_ota/channels.stable.config.appApkVersionCode=503`, `appApkBytes=101687838`, `appApkSha256=7783cbca51ae4f3777f1ad644792415a5142c22e562de1bd3b0bdd4ed47d0d76`, `appApkPath=ai/stable/apk/app-release.apk`, `stable.minAppVersionCode=503`; las notas conservan v5.0.2 y agregan v5.0.3. El workflow protegido archiva APK, mapping, símbolos y metadata con checksum durante 7 días cuando se ejecuta sobre el ref candidato.
+- [x] Corregir la recuperación después de desinstalación en el mismo dispositivo: registrar un hash de continuidad de instalación, exigir autenticación reciente y coincidir ese hash para rotar la clave Keystore.
+  - **Implementación y despliegue:** `DeviceInstallIdentity`, `DeviceBindingVerifier.rebind`, `claimDevice` v2 y callable `rebindDevice`; las reglas Firestore protegen `deviceInstallIdHash` y `deviceReboundAt`. Firestore ruleset `dfaf672f-6af7-40e4-acaa-486ffc780ffa` y Functions Node.js 22 quedaron desplegados; `releaseDevice` limpia los campos de continuidad.
+  - **Aceptación física (2026-11-20):** instalación limpia de 503, login inicial, desinstalación/reinstalación y recuperación con contraseña rotaron `deviceKeyId`, conservaron el hash de 64 caracteres y registraron `deviceReboundAt`; la app llegó a `StartupActivity` sin `FATAL EXCEPTION`. El callable anónimo respondió `401 UNAUTHENTICATED`.
+- [x] Completar la prueba negativa con otro dispositivo o `ANDROID_ID`: `functions/test/rebindDeviceNegative.js` ejecuta la matriz callable con autenticación ausente, hash ausente, autenticación de contraseña caducada, proveedor no compatible y hash de instalación distinto; la prueba de hash distinto llega al chequeo de continuidad y devuelve `failed-precondition`. La identidad se deriva de `ANDROID_ID` sin persistir el valor crudo.
+- [x] Ignorar `hs_err_pid*.log`, `replay_pid*.log`, `deps_debugRuntime.txt`, `deps_releaseRuntime.txt` y `project_tree.txt`.
+  - **Evidencia:** `git check-ignore -v` confirmó los cinco patrones; `git ls-files` no contiene salidas de APK, mapping, símbolos ni metadatos.
+- [x] Revisar `hs_err_pid2840.log` para identificar la causa del OOM y documentar si requiere un ajuste.
+  - **Diagnóstico:** el log registra fallo de asignación nativa de 1,336,816 bytes en `C2 CompilerThread5` mientras R8 compilaba, con heap de 4 GiB y 13 workers; no fue un Java heap OOM. La mitigación queda documentada en `docs/build/v5.0.3-reproducibility.md`.
+- [x] Ajustar `org.gradle.jvmargs`, R8 y memoria del entorno con una justificación reproducible.
+  - **Ajuste y prueba:** `org.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=768m`, `org.gradle.workers.max=2`, `kotlin.daemon.jvmargs=-Xmx2g`; release conserva R8 y resource shrinking activos. `:app:testDebugUnitTest :app:assembleRelease` pasó en 3m30s y un segundo `:app:assembleRelease` con verificación estricta/offline pasó en 2m32s.
 - [x] Añadir `distributionSha256Sum` en `gradle/wrapper/gradle-wrapper.properties`.
-  - **Evidencia (2026-11-19):** `gradle/wrapper/gradle-wrapper.properties:5` fija `distributionSha256Sum=bafd5ce9cfaea0fbccfdc8439a1ac42fbd4cd9c89dc9a988228d8a2639a58e6c`, correspondiente a `gradle-9.8.0-bin.zip`; el wrapper se consumió durante `:app:testDebugUnitTest :app:assembleRelease` con `BUILD SUCCESSFUL`.
-- [ ] Activar dependency verification, locks y generación de SBOM; documentar cómo se actualizan de forma segura.
-- [ ] Alinear AGP, Kotlin, KSP, Room y Java toolchain con versiones compatibles y una prueba de build completa.
-- [ ] Fijar la versión de Python de `build_fts_index.py` y de los scripts de índices.
-- [ ] Revisar dependencias transitivas del visor PDF beta y retirar JitPack solo si PhotoView deja de requerirlo.
-- [ ] Ejecutar `git clean -ndX` en un checkout temporal y comprobar que solo se eliminan generados ignorados.
+  - **Evidencia:** `gradle/wrapper/gradle-wrapper.properties:5` fija `distributionUrl=gradle-9.9.2-bin.zip` y `distributionSha256Sum=971fcd7150ca4ba04852c0b2ca0d2d0ab9468e14b03473eab19528809914c76b`; el checksum coincide con el binario oficial de Gradle 9.9.2.
+- [x] Activar dependency verification, locks y generación de SBOM; documentar cómo se actualizan de forma segura.
+  - **Evidencia:** `build.gradle.kts` aplica `lockAllConfigurations()`, `app/gradle.lockfile` y `settings-gradle.lockfile` quedaron regenerados para el toolchain vigente, `gradle/verification-metadata.xml` contiene SHA-256 exactos de 1,154 artefactos, y `docs/sbom/v5.0.3-dependencies.spdx.json` contiene 361 paquetes SPDX 2.3 (360 coordenadas del lockfile más la aplicación). La metadata solo confía en `.*-sources[.]jar` y `.*-javadoc[.]jar` para descargas documentales; el ZIP fuente exacto `gradle:gradle:9.9.2` usa SHA-256 `cbaec7252a915e82ec3efc5a822637addf61054251aa2c6f49dcfcffb692038c`, y KSP/AGP/Google Services tienen hashes exactos. `gradlew help --dependency-verification strict` y `:app:check --dependency-verification strict --offline` pasan; también se corrigió `detachedConfiguration5` de KSP.
+- [x] Alinear AGP, Kotlin, KSP, Room y Java toolchain con versiones compatibles y una prueba de build completa.
+  - **Evidencia:** AGP `9.5.2`, Kotlin `2.4.21`, KSP `2.3.14`, Room `2.8.5`, Gradle `9.9.2`, Firebase BoM `35.2.0`, Google Services `4.6.0`, bytecode Java/Kotlin `17`; `:app:check --dependency-verification strict --offline` pasó con `BUILD SUCCESSFUL`.
+- [x] Fijar la versión de Python de `build_fts_index.py` y de los scripts de índices.
+  - **Evidencia:** `.python-version` fija Python `3.12.10` y `requirements-indexes.txt` fija `PyMuPDF==1.24.9`.
+- [x] Revisar dependencias transitivas del visor PDF beta y retirar JitPack solo si PhotoView deja de requerirlo.
+  - **Evidencia:** el grafo release usa `androidx.pdf:pdf-viewer-fragment:1.0.0-beta01` y no declara/referencia PhotoView. JitPack se conserva porque `com.github.AbedElazizShe:LightCompressor:1.3.3` y `com.github.requery:sqlite-android:3.49.0` siguen resolviéndose desde esa fuente.
+- [x] Ejecutar `git clean -ndX` en un checkout temporal y comprobar que solo se eliminan generados ignorados.
+  - **Evidencia:** el worktree temporal mostró únicamente `app/build/`, `deps_releaseRuntime.txt` y `hs_err_pid999.log` como eliminables; se retiró el worktree sin tocar el checkout de trabajo.
 
-**Evidencia:** build desde checkout limpio, SBOM, lockfiles, checksum del wrapper y explicación del OOM. **Rollback:** revertir el ajuste de toolchain o memoria conservando el lockfile anterior.
-
+**Evidencia:** build firmado reproducible, SBOM SPDX, lockfiles, verification metadata, checksum del wrapper, prueba offline estricta, prueba negativa callable, publicación OTA y explicación del OOM. **Rollback:** `ai/stable/apk/release502.apk` conserva la versión anterior firmada; restaurar ese objeto y los metadatos 502 antes de reabrir la distribución.
 ## App v5.1.0 — Assets, índices y contenido local
 
 **Esfuerzo estimado:** 1–3 días, condicionado a disponibilidad del contenido. **Commit sugerido:** `content(v5.1.0): validate inspection assets and indexes`. **Gate:** no se publica una inspección vacía y las búsquedas locales tienen una ruta de recuperación verificable.
@@ -184,13 +200,11 @@ Este es el checklist único de remediación de BlackHawk Maintenance. Organiza l
   - Implementacion: GeneralitiesFragment.kt, GeneralitiesSectionFragment.kt, AdminGeneralitiesDraftFragment.kt, AdminGeneralitiesEditSectionFragment.kt, AdminGeneralitiesRollbackFragment.kt, AdminFrequenciesFragment.kt, AdminAuditLogFragment.kt y ui/admin/enruta/AdminEnRutaFragment.kt usan viewLifecycleOwner.lifecycleScope. Los listeners de draft, lock, audit y En Ruta comprueban _b antes de actualizar la vista. Las acciones iniciadas desde dialogos usan viewLifecycleOwnerLiveData.value?.lifecycleScope para descartar tareas cuando la vista ya fue destruida.
   - Validacion: :app:compileDebugKotlin --no-daemon termino con BUILD SUCCESSFUL usando ANDROID_HOME=C:\Users\t-he-\AppData\Local\Android\Sdk. La revision rg confirmo que los ocho fragmentos ya no tienen launches ligados al ciclo de vida del Fragment.
   - Rollback: restaurar los archivos de pre-v520-lifecycle-20261122-194000 en C:\Users\t-he-\OneDrive\Desktop\BHM Codex\backups y comprobar SHA256SUMS.txt.
-- [x] Cancelar listeners, jobs y callbacks en `onDestroyView`; proteger callbacks de `app/src/main/java/com/cabgon/blackhawk/ui/gallery/GalleryUploadBottomSheet.kt`.
-  - Implementacion: GalleryUploadBottomSheet.kt ignora resultados de ActivityResult cuando la vista ya no esta activa, protege prepareFromUri, renderPrepared, uploadNow y showError con _b/isAdded, y limpia preparedUpload y tempVideoUri en onDestroyView antes de liberar el binding. Los listeners de draft, lock, audit y En Ruta se cancelan en close/remove y sus callbacks descartan emisiones tardias.
-  - Validacion: :app:compileDebugKotlin --no-daemon termino con BUILD SUCCESSFUL usando ANDROID_HOME=C:\Users\t-he-\AppData\Local\Android\Sdk. El codigo conserva el trabajo de video cancelable en viewLifecycleOwner.lifecycleScope.
+- [x] Cancelar listeners, jobs y callbacks de vista en `onDestroyView` y proteger los resultados de `app/src/main/java/com/cabgon/blackhawk/ui/gallery/GalleryUploadBottomSheet.kt`.
+  - La hoja libera el binding y vuelve a observar `GalleryUploadViewModel` al recrearse. El ViewModel conserva la preparación y la subida durante cambios de configuración. El archivo temporal de captura se conserva mientras se espera el resultado de la cámara. Los listeners de draft, lock, audit y En Ruta se cancelan al cerrar sus pantallas.
   - Rollback: restaurar GalleryUploadBottomSheet.kt y AUDIT_VERSIONED_CHECKLIST.md desde pre-v520-gallery-20261122-195021 y comprobar SHA256SUMS.txt.
 - [x] Sustituir hilos manuales de PDF por coroutines cancelables en `app/src/main/java/com/cabgon/blackhawk/ui/fragments/PreflightChecklistFragment.kt`, `Inspection40hPdfExporter.kt`, `Inspection120hPdfExporter.kt` y `Inspection480hPdfExporter.kt`.
-  - Implementacion: PreflightChecklistFragment.kt, Inspection40hChecklistFragment.kt, Inspection120hChecklistFragment.kt y Inspection480hChecklistFragment.kt sustituyen Thread, AtomicBoolean y Thread.sleep por progressJob en viewLifecycleOwner.lifecycleScope. El trabajo de exportacion se ejecuta en exportJob y cancela progressJob al completarse, fallar o cancelarse.
-  - Validacion: rg no encuentra Thread, AtomicBoolean, Thread.sleep, running.set ni finalized.set en los cuatro fragmentos. :app:compileDebugKotlin --no-daemon termino con BUILD SUCCESSFUL despues de limpiar app/build.
+  - Prevuelo, 40H, 120H y 480H ejecutan la exportación y su progreso en `InspectionPdfExportViewModel`. Cada pantalla reconstruye el diálogo al rotar y consume el resultado al volver al primer plano.
   - Rollback: restaurar los cuatro fragmentos y AUDIT_VERSIONED_CHECKLIST.md desde pre-v520-pdf-20261122-195422 y comprobar SHA256SUMS.txt.
 - [x] Capturar excepciones de `.await()` en `app/src/main/java/com/cabgon/blackhawk/admin/generalities/AdminGeneralitiesRollbackFragment.kt` con estados visibles y logs seguros.
   - Implementacion: AdminGeneralitiesRollbackFragment.kt conserva CancellationException, captura las demas excepciones de lectura y escritura Firestore, registra Log.e con contexto seguro, actualiza el estado visible y muestra mensajes accionables. Los callbacks comprueban _b antes de tocar la vista y toast descarta la vista destruida.
@@ -219,12 +233,45 @@ Este es el checklist único de remediación de BlackHawk Maintenance. Organiza l
   - En Android 16/API 36, un servidor local mantuvo una descarga pendiente. Se verificaron cancelación, reinicio tras detener el proceso y la llamada real de Android a `onTimeout` con un límite temporal de 12 segundos. El servicio se detuvo, la caché de prueba quedó limpia y se restauró el límite original. Pasaron `:app:check` y `:app:assembleDebug`.
 - [x] Implementar `onCleared()` en `app/src/main/java/com/cabgon/blackhawk/ui/enruta/EnRutaViewModel.kt` para detener `SnapshotListener`.
   - El ViewModel libera el listener de Firestore al finalizar su ciclo de vida.
-- [x] Llamar `translator.close()` en `app/src/main/java/com/cabgon/blackhawk/ui/fragments/AiQueryFragment.kt` y liberar todos los `Closeable` de SQLite, ML Kit y archivos en éxito, error y cancelación.
-  - La vista cancela la búsqueda y libera el traductor y el índice cuando termina el trabajo en curso. El índice ya cierra cada cursor con `use`.
+- [x] Cerrar el traductor de ML Kit y los recursos de SQLite y archivos de Consultas en éxito, error y cancelación.
+  - `AiQueryViewModel` conserva la búsqueda al recrear la vista y cancela la consulta al salir de la pantalla. El bloque `finally` cierra el traductor y `use` cierra el índice y sus cursores.
 - [x] Evitar dobles `popBackStack()` cuando la validación de red corre desde `onViewCreated()` y `onResume()`.
   - Cada vista de lista y checklist de 40H, 120H y 480H encola como máximo un retroceso por ausencia de red.
 
-Las tres últimas implementaciones pasaron `:app:check` y `:app:assembleDebug`. Queda pendiente la aceptación en dispositivo de estos flujos y de galería, cámara, picker y exportación PDF.
+### Aceptación en teléfono físico, 2026-11-23
+
+- **En Ruta / Estado de material:** operación normal en la prueba reportada.
+- **Inspecciones sin conexión:** la app mostró el aviso y permitió entrar tras restablecer la red.
+- **120H y 480H:** ambas listas mostraron que el contenido está pendiente. Los checklists vacíos son intencionales.
+- **Galería:** el flujo inicial funcionó y perdió la foto o el video seleccionado al girar. La corrección conserva la selección, la vista previa y la preparación durante la rotación. También conserva la referencia del video de la cámara mientras se espera el resultado.
+- **Prevuelo:** el panel empieza contraído en una inspección nueva y se abre con el botón «Mostrar panel de Prevuelo». La pantalla conserva la elección al girar. El resumen puede desplazarse y deja espacio para desplazar la lista de tareas en horizontal.
+- **PDF:** el archivo generado se abrió completo en el teléfono. La generación se canceló al girar y se observó que la pantalla horizontal no se podía desplazar. La exportación conserva el trabajo y entrega el PDF una vez. Los checklists dejan espacio para el desplazamiento y el visor integrado conserva la posición al rotar.
+- **Consultas:** la búsqueda inicial dio resultados. Girar canceló la consulta y el contenido horizontal no se podía desplazar. La corrección conserva la consulta y sus resultados al recrear la pantalla. El formulario y las referencias se desplazan en una misma lista vertical.
+- **Generalidades:** la lista muestra «Usando datos locales» con su versión cuando abre la copia descargada sin conexión o ante un fallo de la actualización. El detalle identifica la copia local que está leyendo.
+
+La compilación `:app:testDebugUnitTest :app:assembleRelease` terminó correctamente con 28 pruebas unitarias aprobadas. Se verificó la firma release, se actualizó la instalación del teléfono Android 16 (API 36) por ADB y se comprobó que el APK instalado coincide con el construido. El APK se identifica como `5.0.3 (Hawk)` (`versionCode 503`).
+
+`lintDebug` reportó 0 errores con `BidiSpoofing` excluido temporalmente de esa ejecución porque el detector se quedó detenido. Se revisaron los archivos modificados en busca de controles bidireccionales y no se encontraron. La configuración de lint del proyecto se conservó.
+
+Se confirmó el acceso al menú principal en el teléfono con ese APK. Android rechazó la inyección de toques por ADB (`INJECT_EVENTS`). El usuario completó las pruebas manuales en el teléfono físico y confirmó los cinco casos.
+
+- [x] Galería conservó la foto y el video durante la preparación y con la vista previa lista al girar el teléfono.
+- [x] Una inspección nueva de Prevuelo abrió con el panel cerrado. El panel conservó su estado al girar antes y después de desplegarlo, y la lista se pudo desplazar con el teléfono en horizontal.
+- [x] El PDF siguió generándose al girar el teléfono, se guardó y se abrió una sola vez. El contenido se pudo desplazar en horizontal.
+- [x] Consultas entregó sus resultados después de girar durante la búsqueda. En horizontal fue posible desplazarse hasta las referencias.
+- [x] Generalidades mostró «Usando datos locales» y la versión al abrir la copia OTA descargada sin conexión. ADB también confirmó «Usando datos locales · V9» y «LOCAL» en ambas orientaciones.
+
+**Aceptación en teléfono físico cerrada.** Los cinco casos de regresión de la revisión v5.2.0 quedaron aprobados.
+
+El respaldo `pre-v520-physical-acceptance-20261123` de BHM Codex incluye las versiones previas de los archivos modificados y `SHA256SUMS.txt` para comprobar su integridad antes de restaurarlos.
+
+### Preparación y publicación del APK v5.2.0, 2026-11-24
+
+- [x] Actualizar Gradle a `versionCode=520` y `versionName=5.2.0 (Hawk)`. El APK release pasó la verificación del certificado y la compilación terminó con 28 pruebas unitarias aprobadas.
+- [x] Subir `ai/stable/apk/release520.apk` a Cloud Storage y cotejar la descarga con el APK compilado. Tamaño `101832400` bytes y SHA-256 `0f63a241dacdde816a2730477584c9132a72e29b482f2bdd04734a6658471de1`.
+- [x] Instalar por ADB sobre la 503 en el teléfono sin borrar datos. El APK instalado coincide con el archivo verificado en Storage.
+- [x] Confirmar el ingreso desde la 520. El usuario confirmó el acceso normal en el segundo intento con el APK firmado instalado en el teléfono. El primer intento había mostrado «Este dispositivo no está autorizado» después de recibir `INTERNAL` al llamar a `claimDevice`.
+- [x] Activar la 520 en `ai_ota/channels.stable`. Se verificó `minAppVersionCode=520`, `appApkVersionCode=520` y `appApkPath=ai/stable/apk/release520.apk` tras la escritura en Firestore. El tamaño y el SHA-256 coinciden con el APK descargado de Storage. `releaseNotes` contiene las novedades de 5.2.0 y el texto anterior íntegro. La activación quedó registrada el 2026-11-24 a las 09:27:49, hora de Ciudad de México.
 
 **Evidencia:** pruebas de recreación, logcat sin excepciones y prueba manual reproducible. **Rollback:** revertir cada extracción en commits pequeños, conservando los tests que detectaron el fallo.
 
@@ -232,40 +279,62 @@ Las tres últimas implementaciones pasaron `:app:check` y `:app:assembleDebug`. 
 
 **Esfuerzo estimado:** 3–5 días. **Commit sugerido:** `compat(v5.3.0): standardize insets accessibility and diagnostics`. **Gate:** lint limpio, smoke test en API 28 y API actual, y logs release sin secretos ni PII.
 
-- [ ] Definir una política global de edge-to-edge para `targetSdk 37`, aplicar `WindowInsets` consistentemente y retirar usos incorrectos de `fitsSystemWindows`.
-- [ ] Probar API 28 y Android actual con rotación, teclado, barras transparentes y modo inmersivo.
-- [ ] Crear `app/src/main/res/xml/network_security_config.xml` con `cleartextTrafficPermitted="false"` y asociarlo al `application` del manifest.
-- [ ] Verificar que todas las URLs externas, incluida WBParts, usan HTTPS, timeout y allowlist.
-- [ ] Evaluar certificate pinning solo para endpoints bajo control del equipo, con estrategia de rotación y recuperación documentada.
-- [ ] Implementar solicitud runtime de `POST_NOTIFICATIONS` en Android 13/API 33+, incluyendo rechazo, revocación y reinstalación sin bloquear el flujo principal.
-- [ ] Mover textos, hints y content descriptions a `strings.xml`; añadir descripciones funcionales a iconos y controles.
-- [ ] Ejecutar lint de accesibilidad y probar TalkBack, foco, contraste, tamaños dinámicos y orientación.
-- [ ] Inventariar logging de producción; prohibir contraseñas, tokens completos, claves, PII y documentos de inspección.
-- [ ] Crear un wrapper de logging con niveles y redacción; desactivar `Log.d`/`Log.v` en release y revisar breadcrumbs de Crashlytics.
-- [ ] Mantener los tests existentes (`LoginBiometricStateTest`, `LoginFlowPolicyTest`, `RegisterViewModelTest`, `DownloadedFileCommitTest`, `DownloadProgressTrackerTest`) como gate de regresión.
+**Estado final, 2026-11-24:** **v5.3.0 lista al 100% para registro.** Los cambios están implementados, compilados, probados y verificados en API 28, API 37 y teléfono físico. Esta versión no se despliega todavía. El APK instalado y el canal OTA permanecen en `versionCode 520` hasta la publicación planificada de una versión posterior.
+
+- [x] Definir una política global de edge-to-edge para `targetSdk 37`, aplicar `WindowInsets` consistentemente y retirar usos incorrectos de `fitsSystemWindows`.
+  - Las actividades a pantalla completa habilitan edge-to-edge con `WindowCompat`. `WindowInsets.kt` conserva el padding o los márgenes de diseño y aplica barras, recortes y teclado según la pantalla. Se asignó el inset inferior de la hoja de Galería a su contenido y se conservó la gestión de insets de Material en el menú lateral. La actualización obligatoria conserva su ventana flotante desplazable.
+  - El build debug y las 28 pruebas unitarias pasaron. La compilación de trabajo está separada del APK 520 activado en Storage. Respaldo previo con hashes en `pre-v530-insets-20261124-092841`.
+- [x] Probar API 28 y Android actual con rotación, teclado, barras transparentes y modo inmersivo.
+  - Acceso y Registro pasaron la matriz API 28 y API 37 con rotación y teclado. MainActivity, Galería, visor PDF y actualización se probaron con Firebase local en API 28. API 37 se validó después de conceder `ACCESS_LOCAL_NETWORK` en el harness, con MainActivity, Galería y visor PDF reales. El permiso se añadió solo al proyecto temporal de pruebas porque la app de producción no descubre ni conecta dispositivos LAN. Las capturas y árboles UI están en `C:\Users\t-he-\AppData\Local\Temp\bhm-v530-auth-harness\evidence`, incluido `emulator-5582-api37-gallery-final-actual.png`.
+- [x] Crear `app/src/main/res/xml/network_security_config.xml` con `cleartextTrafficPermitted="false"` y asociarlo al `application` del manifest.
+- [x] Verificar que las solicitudes HTTP propias usan HTTPS, timeout y orígenes permitidos.
+  - WBParts limita búsquedas, enlaces y redirecciones a `www.wbparts.com` y `wbparts.com` en HTTPS con 20 s por llamada. La suspensión administrativa usa el host HTTPS del proyecto configurado con 20 s y las redirecciones desactivadas. Galería acepta el origen HTTPS de Firebase Storage y el bucket configurado en ambos visores. Media3 mantiene 8 s de espera para conexión y lectura, y solo sigue redirecciones HTTPS que emite ese servicio. La app utiliza los SDK de Firebase para el resto de sus servicios.
+- [x] Evaluar certificate pinning solo para endpoints bajo control del equipo, con estrategia de rotación y recuperación documentada.
+  - El [ADR 0004](docs/adr/0004-certificate-pinning.md) documenta el uso de CA del sistema en los servicios actuales y la rotación con una clave de reserva para un futuro hostname bajo control del equipo.
+- [x] Implementar solicitud runtime de `POST_NOTIFICATIONS` en Android 13/API 33+, incluyendo rechazo, revocación y reinstalación sin bloquear el flujo principal.
+  - La actividad de actualización solicita el permiso al iniciar una descarga, una vez por instalación. El servicio conserva el progreso en pantalla y solo publica el aviso final si el permiso y las notificaciones están habilitados. En API 28 no se solicita permiso. El entorno local demostró la entrada real al foreground service y el estado visible de descarga con un paquete de prueba inválido. La instalación no se marcó como exitosa.
+- [x] Mover textos, hints y content descriptions a `strings.xml`; añadir descripciones funcionales a iconos y controles.
+  - Se migraron los literales de los XML de interfaz y 68 textos visibles de los flujos principales a recursos de cadena. Los cuatro selectores observados por lint ahora tienen ayudas accesibles. Los valores numéricos, separadores técnicos y textos generados por datos se conservaron para la revisión dinámica.
+- [x] Ejecutar lint de accesibilidad y probar TalkBack, foco, contraste, tamaños dinámicos y orientación.
+  - `lintDebug` terminó con 0 errores y 604 advertencias. Se verificaron foco, rotación y teclado en API 28 y API 37. TalkBack quedó habilitado en API 37 y recorrió la pantalla principal. El visor PDF mostró sus controles de búsqueda, paginación y apertura externa en ambas APIs con el fixture local.
+- [x] Inventariar logging de producción; prohibir contraseñas, tokens completos, claves, PII y documentos de inspección.
+  - El inventario Android cubrió 23 archivos y los puntos de diagnóstico de Firebase Auth. Se sustituyeron rutas, identificadores, datos de documentos y mensajes de excepciones por mensajes fijos y códigos operativos. Los logs de Cloud Functions se revisan con el backend en 5.7.0.
+- [x] Crear un wrapper de logging con niveles y redacción; desactivar `Log.d`/`Log.v` en release y revisar breadcrumbs de Crashlytics.
+  - `AppLog` emite depuración solo en debug y conserva advertencias y errores sin mensajes ni trazas de excepciones. R8 elimina logs INFO y DEBUG de Firebase Auth. El proyecto no integra Crashlytics ni breadcrumbs. La compilación release se verificó junto con la compilación debug.
+- [x] Mantener los tests existentes (`LoginBiometricStateTest`, `LoginFlowPolicyTest`, `RegisterViewModelTest`, `DownloadedFileCommitTest`, `DownloadProgressTrackerTest`) como gate de regresión.
+  - La suite `:app:testDebugUnitTest` terminó con 32 pruebas, 0 fallos, 0 errores y 0 omitidas. La compilación debug y release terminó correctamente.
 
 **Evidencia:** `lint`, matriz API 28/actual, prueba de permisos, TalkBack y captura de logs redactados. **Rollback:** desactivar pinning o cambios visuales mediante un commit separado, sin reabrir cleartext en producción.
 
 ## App v5.4.0 — OTA y almacenamiento fiable
 
-**Esfuerzo estimado:** 4–7 días. **Commit sugerido:** `security(v5.4.0): make content updates atomic and verifiable`. **Gate:** una descarga truncada, con hash incorrecto, ruta inválida, downgrade o red perdida no deja contenido corrupto ni borra datos válidos.
+**Esfuerzo estimado:** 4–7 días. **Commit sugerido:** `security(v5.4.0): make content updates atomic and verifiable`. **Gate:** los fallos de transferencia o validación conservan la copia local válida. El APK requiere tamaño y SHA-256. En IA, manuales, Generalidades y Frecuencias se comprueba cada uno de esos campos cuando está disponible.
 
 - Esta entrega cubre actualizaciones OTA de contenido y pruebas de regresión del OTA de APK ya existente; no crear un segundo servicio o mecanismo de actualización de la aplicación.
-- [ ] Documentar el contrato actual de `app/src/main/java/com/cabgon/blackhawk/ai/update/AppUpdateManager.kt`: Firestore `ai_ota/channels`, campos `appApkVersionCode`, `appApkPath`, `appApkSha256`, `appApkBytes`, y prefijo Storage `ai/stable/apk/`.
-- [ ] Añadir pruebas para metadatos ausentes o inválidos, path traversal, tamaño/hash incorrectos, APK truncado, package/version/certificado distintos, revalidación de descarga pendiente, cancelación y error del instalador.
-- [ ] Confirmar que el cliente rechaza cualquier origen externo que evite el prefijo Storage estable; si `appApkUrl` se conserva como contrato, exigir HTTPS y allowlist explícita o retirarlo.
-- [ ] Exigir SHA-256 y tamaño para AI, manuales, generalidades y frecuencias.
-- [ ] Permitir únicamente prefijos Storage aprobados y rechazar `..`, separadores inesperados y rutas arbitrarias.
-- [ ] Firmar o proteger los metadatos de actualización y aplicar anti-downgrade monotónico.
-- [ ] Descargar a `.part`, verificar tamaño/hash, reemplazar atómicamente y conservar `.bak` para rollback.
-- [ ] Completar rollback si la actualización se interrumpe y conservar las validaciones APK existentes de `app/src/main/java/com/cabgon/blackhawk/ai/update/AppUpdateManager.kt`.
-- [ ] Reutilizar y ampliar `DownloadedFileCommit` y `DownloadedFileCommitTest` en vez de duplicar la lógica ya cubierta.
-- [ ] En `app/src/main/java/com/cabgon/blackhawk/ui/gallery/GalleryRepository.kt`, no eliminar el documento Firestore si Storage falla.
-- [ ] Implementar tombstone, reintento idempotente y limpieza verificable para archivos huérfanos.
-- [ ] Hacer atómico el reemplazo de Frecuencias y Generalidades usando `.part`, `.bak` y recuperación.
-- [ ] Probar hash incorrecto, archivo truncado, ruta inválida, downgrade, pérdida de red, permisos, archivo huérfano y eliminación parcial.
+- [x] Documentar el contrato OTA del APK. [Contrato v5.4.0](docs/ota/v5.4.0-contract.md) registra `ai_ota/channels`, los cuatro campos requeridos y `ai/stable/apk/`. `AppUpdateManager.kt:64` lee el mínimo y el APK en el mismo snapshot del servidor.
+- [x] Probar el contrato y el instalador del APK. `StorageOtaPolicyTest` y `ApkIdentityPolicyTest` cubren metadatos ausentes o inválidos, traversal, tamaño, SHA-256, identidad, revalidación pendiente y error al abrir el instalador. En API 37 con Firebase Emulator Suite, Android abrió el instalador para el APK sintético 541. Al cancelar conservó la versión 540 y el APK verificado, y el reintento reabrió la misma descarga. Un archivo inválido de 27 bytes con tamaño y hash correctos falló al leer la identidad y dejó intacta la descarga anterior. El caso de instalador no disponible se simuló en la prueba unitaria.
+- [x] Limitar el APK al prefijo Storage estable. `StorageOtaPolicy.kt:67` valida la ruta antes de la descarga. `StorageOtaPolicyTest` comprueba que `appApkUrl` no puede seleccionar el origen.
+- [x] Aceptar IA, manuales, Generalidades y Frecuencias sin SHA-256 ni tamaño publicado y verificar cada campo cuando esté disponible. Decisión del 2026-11-24. `ContentOtaPolicy.kt:37` y `ManualUpdateManager.kt:127` admiten los metadatos existentes. `ContentOtaPolicyTest` y `ManualCatalogStoreTest` verifican los campos opcionales y el rechazo de descargas vacías.
+- [x] Permitir únicamente prefijos Storage aprobados y rechazar `..`, separadores inesperados y rutas arbitrarias. `StorageOtaPolicy.kt:67`, `ContentOtaPolicy.kt:13` y `ManualCatalogStore.kt:115`. La lectura del canal estable confirmó que los dos índices de IA se publican en `ai/stable/indexes/`.
+- [x] Proteger los metadatos y aplicar anti-downgrade. El cliente consulta Firestore con `Source.SERVER`, rechaza versiones anteriores y serializa la actualización. `ContentChannelPublication.kt:15` asigna una versión creciente al restaurar una publicación histórica. Firebase Emulator Suite pasó 60 comprobaciones de permisos. Se comprobó por lectura que el ruleset activo de Firestore `dfaf672f-6af7-40e4-acaa-486ffc780ffa` coincide byte a byte con el probado y que el de Storage `6cd97f6e-544c-452d-a8de-0c00b5ca2760` contiene las mismas reglas tras excluir comentarios y espacios.
+- [x] Descargar a `.part`, comprobar el archivo y la integridad según el contrato de cada flujo, reemplazar atómicamente y conservar `.bak` para rollback. `DownloadedFileCommit.kt:58` publica mediante movimiento atómico en el mismo directorio. `ContentOtaPolicy.kt:78` comprueba la descarga antes de reemplazarla.
+- [x] Recuperar el contenido tras la terminación del proceso y conservar las validaciones del APK pendiente. `InstalledMetadata.kt:8` registra la intención de reemplazar antes del movimiento y confirma el archivo y su versión mediante una sola escritura de preferencias. `DownloadedFileCommitTest` simula la interrupción antes y después del reemplazo, la primera instalación, el reintento de recuperación y la confirmación completada. `AppUpdateManager.kt:292` revalida el APK pendiente.
+- [x] Reutilizar y ampliar `DownloadedFileCommit` y `DownloadedFileCommitTest`. Once pruebas verifican reemplazo, conservación de `.bak`, recuperación, fallos y limpieza de temporales.
+- [x] Conservar el documento Firestore si falla el borrado en Storage. `GalleryRepository.kt:259` registra el borrado y elimina el documento cuando Storage confirma que todos los objetos correspondientes fueron borrados o ya estaban ausentes. `GalleryDeletionPolicyTest` cubre fallo parcial, permisos y cancelación.
+- [x] Implementar tombstone, reintento idempotente y limpieza verificable para archivos huérfanos.
+  - `GalleryRepository.kt:249` expone los borrados pendientes al administrador y usa el ID de publicación en cada reintento. Firebase Emulator Suite confirmó por REST que un error 403 después de borrar el original conserva el tombstone y ambas variantes. En el reintento con el mismo ID se borraron las variantes restantes y el documento. Los cuatro recursos devolvieron 404 al final. `GalleryRepository.kt:180` publica el documento después de completar las cargas.
+  - `functions/scripts/gallery-orphans.js` lista objetos sin documento que llevan al menos 24 horas sin cambios. Con `--apply` verifica la generación vigente, borra esa generación y comprueba la ausencia. Seis pruebas Node y un ejercicio con Firebase Emulator Suite confirmaron listado, limpieza y conservación de objetos enlazados. El emulador permitió comprobar la relectura de la generación. La respuesta 412 documentada por Cloud Storage se cubrió en una prueba unitaria. [Precondiciones de Cloud Storage](https://docs.cloud.google.com/storage/docs/request-preconditions)
+- [x] Hacer atómico el reemplazo de Frecuencias y Generalidades usando `.part`, `.bak` y recuperación. Ambos gestores recuperan la copia al iniciar y reutilizan `ContentOtaPolicy.downloadAndCommit`. La suite comprueba pérdida de red simulada y preservación de archivo y versión local.
+- [x] Probar hash incorrecto, archivo truncado, ruta inválida, downgrade, pérdida de red, permisos, archivo huérfano y eliminación parcial. Las pruebas unitarias comprueban archivos de prueba y pérdidas de red simuladas. Firebase Emulator Suite y el arnés Android cubren permisos, estado final de Storage y Firestore, rechazo de un APK inválido y recuperación tras cancelar el instalador.
 
-**Evidencia:** pruebas automatizadas de commit/rollback, matriz de fallos y estado final de Storage/Firestore. **Rollback:** restaurar `.bak` y repetir la operación con el mismo identificador idempotente.
+### Evidencia del 2026-11-24
+
+- `gradlew.bat check lint test :app:assembleDebug :app:assembleRelease --no-daemon --console=plain --max-workers=4` terminó con `BUILD SUCCESSFUL`. Pasaron 71 pruebas. Lint registró 0 errores y 598 advertencias. `node --test functions/test/galleryOrphans.test.js` pasó 6 pruebas. Los informes Android están en `app/build/reports/`. `git diff --check` salió sin errores.
+- El APK release `5.4.0 (Hawk)` (`versionCode 540`) está en `app/build/outputs/apk/release/app-release.apk`. Tamaño de 101950964 bytes y SHA-256 `0f7b61f792eb3e65e765bb48e7a7d2fa8ef171dfa2ae4d25c7598b567f3cc550`. `apksigner verify --print-certs` confirmó el certificado de continuidad `024db26301133f4ac627a26f89169d11d0000ca535e631e1d9965ee3c8ec1b28`.
+- `adb install -r` instaló el APK debug 540 y `am start -W` abrió el acceso en API 28 y 37. En API 36, un candidato firmado 540 actualizó la versión 502 y conservó `/data/user/0/com.cabgon.blackhawk`. El APK release registrado arriba se instaló después sobre la versión 540, conservó el mismo `dataDir` y abrió la pantalla de acceso.
+- Los registros reproducibles están en `C:\Users\t-he-\AppData\Local\Temp\bhm-v530-auth-harness`, en las carpetas `gallery-v540-93877a10`, `ota-permissions-v540-f24c99fb` y `v540-ota-android-evidence`.
+- El snapshot previo `C:\Users\t-he-\OneDrive\Desktop\BHM Codex\backups\pre-v540-20261124-181925` conserva 190 entradas SHA-256 verificadas. Para revertir los cambios de código, usar las copias de ese snapshot por archivo. Para recuperar contenido, restaurar su `.bak`. Para una eliminación parcial de Galería, reintentar con el mismo ID desde Administración.
+- La implementación y las pruebas de 5.4.0 están registradas. El commit y el tag quedan pendientes de registrar los cambios previos de la auditoría, que comparten archivos y dependencias con esta entrega. El canal de publicación sigue sirviendo 5.2.0.
 
 ## App v5.5.0 — Sesión, privacidad y vinculación de dispositivo
 
@@ -401,7 +470,7 @@ Las tres últimas implementaciones pasaron `:app:check` y `:app:assembleDebug`. 
 - [ ] Migraciones Room probadas desde cada versión publicada y sin borrado destructivo accidental.
 - [ ] Aislamiento entre cuentas validado con datos pendientes.
 - [ ] Firebase Rules y Functions probadas mediante Emulator Suite y evidencia cloud fechada.
-- [ ] OTA exige hash/tamaño, rutas permitidas, anti-downgrade y rollback.
+- [ ] OTA aplica rutas permitidas, anti-downgrade y rollback. El APK exige tamaño y SHA-256. El contenido acepta ambos campos como opcionales.
 - [ ] `lint`, tests, `check` y release build están verdes.
 - [ ] Smoke test en API 28 y Android actual completado.
 - [ ] APK firmado con el certificado esperado, hash validado y origen de distribución autorizado.

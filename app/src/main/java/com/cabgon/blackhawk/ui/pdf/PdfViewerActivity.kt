@@ -17,6 +17,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.core.content.FileProvider
 import androidx.core.view.MenuItemCompat
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import com.cabgon.blackhawk.R
 import com.cabgon.blackhawk.databinding.ActivityPdfViewerBinding
@@ -25,7 +26,10 @@ import com.cabgon.blackhawk.util.ManualCache
 import com.cabgon.blackhawk.util.Prefs
 import com.cabgon.blackhawk.util.SessionFlags
 import com.cabgon.blackhawk.ui.StartupActivity
+import com.cabgon.blackhawk.ui.applySafeAreaPadding
+import com.cabgon.blackhawk.ui.applyBrandSystemBars
 import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.io.File
 import java.security.MessageDigest
@@ -52,6 +56,7 @@ class PdfViewerActivity : AppCompatActivity() {
         const val EXTRA_PART_DESCRIPTION_NSN = "extra_part_description_nsn"
         private const val FRAGMENT_TAG = "androidx_pdf_viewer"
         private const val ADOBE_READER_PACKAGE = "com.adobe.reader"
+        private const val STATE_CURRENT_PAGE = "current_pdf_page"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -65,7 +70,10 @@ class PdfViewerActivity : AppCompatActivity() {
             return
         }
         binding = ActivityPdfViewerBinding.inflate(layoutInflater)
+        WindowCompat.enableEdgeToEdge(window)
+        applyBrandSystemBars()
         setContentView(binding.root)
+        binding.root.applySafeAreaPadding()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 closeViewer()
@@ -84,14 +92,19 @@ class PdfViewerActivity : AppCompatActivity() {
         binding.toolbar.title = assetPath.substringAfterLast('/').substringBeforeLast('.')
 
         val requestedPage = intent.getIntExtra(EXTRA_PAGE, -1)
-        startPage1 = if (requestedPage >= 1) requestedPage else Prefs.getManualLastPage1(this, assetPath)
+        startPage1 = savedInstanceState?.getInt(STATE_CURRENT_PAGE)?.takeIf { it >= 1 }
+            ?: requestedPage.takeIf { it >= 1 }
+            ?: Prefs.getManualLastPage1(this, assetPath)
         currentPage1 = startPage1
         persistPdfState()
 
         if (savedInstanceState != null) {
             viewerFragment = supportFragmentManager.findFragmentByTag(FRAGMENT_TAG)
                 as? AndroidXPdfViewerFragment
-            if (viewerFragment != null) return
+            if (viewerFragment != null) {
+                localPdfFile = ManualCache.getLocalIfExists(this, sha1(assetPath), assetPath)
+                return
+            }
         }
 
         openPdfSmart(startPage1)
@@ -332,6 +345,11 @@ class PdfViewerActivity : AppCompatActivity() {
         saveCurrentPage()
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt(STATE_CURRENT_PAGE, currentPage1)
+    }
+
     private fun downloadToCacheThenOpen(page1: Int) {
         val message = TextView(this).apply {
             text = getString(R.string.descargando_manual)
@@ -375,14 +393,17 @@ class PdfViewerActivity : AppCompatActivity() {
                 dialog.dismiss()
                 localPdfFile = file
                 loadPdf(file, page1)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
-                dialog.dismiss()
                 Toast.makeText(
                     this@PdfViewerActivity,
                     "No se pudo descargar: ${e.localizedMessage}",
                     Toast.LENGTH_LONG
                 ).show()
                 finish()
+            } finally {
+                dialog.dismiss()
             }
         }
     }

@@ -5,7 +5,6 @@
     android:layout_height="match_parent"
     android:clipToPadding="false"
     android:fillViewport="true"
-    android:fitsSystemWindows="true"
     android:overScrollMode="ifContentScrolls"
     android:paddingBottom="12dp">
 
@@ -99,7 +98,8 @@
                         android:background="@drawable/bg_gallery_upload_option_icon"
                         android:padding="11dp"
                         android:src="@drawable/ic_gallery_image"
-                        app:tint="@color/primary" />
+                        app:tint="@color/primary"
+                        android:contentDescription="@null" />
 
                     <TextView
                         android:layout_width="match_parent"
@@ -153,7 +153,8 @@
                         android:background="@drawable/bg_gallery_upload_option_icon"
                         android:padding="11dp"
                         android:src="@android:drawable/ic_menu_camera"
-                        app:tint="@color/primary" />
+                        app:tint="@color/primary"
+                        android:contentDescription="@null" />
 
                     <TextView
                         android:layout_width="match_parent"
@@ -210,7 +211,8 @@
                         android:background="@drawable/bg_gallery_upload_option_icon"
                         android:padding="11dp"
                         android:src="@drawable/ic_gallery_video"
-                        app:tint="@color/primary" />
+                        app:tint="@color/primary"
+                        android:contentDescription="@null" />
 
                     <TextView
                         android:layout_width="match_parent"
@@ -264,7 +266,8 @@
                         android:background="@drawable/bg_gallery_upload_option_icon"
                         android:padding="11dp"
                         android:src="@android:drawable/presence_video_online"
-                        app:tint="@color/primary" />
+                        app:tint="@color/primary"
+                        android:contentDescription="@null" />
 
                     <TextView
                         android:layout_width="match_parent"
@@ -327,7 +330,8 @@
                         android:importantForAccessibility="no"
                         android:padding="16dp"
                         android:src="@drawable/ic_gallery_image"
-                        app:tint="@color/primary" />
+                        app:tint="@color/primary"
+                        android:contentDescription="@null" />
 
                     <LinearLayout
                         android:layout_width="0dp"

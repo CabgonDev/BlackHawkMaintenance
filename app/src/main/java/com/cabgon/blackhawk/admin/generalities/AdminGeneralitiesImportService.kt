@@ -1,10 +1,10 @@
 package com.cabgon.blackhawk.admin.generalities
 
 import android.content.Context
-import android.util.Log
 import com.cabgon.blackhawk.ai.await
 import com.cabgon.blackhawk.content.generalities.GeneralitiesJson
 import com.cabgon.blackhawk.content.generalities.GeneralitiesTableBlock
+import com.cabgon.blackhawk.util.AppLog
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.storage.FirebaseStorage
 import kotlinx.coroutines.Dispatchers
@@ -23,7 +23,7 @@ class AdminGeneralitiesImportService {
 
     suspend fun importFromStableToDraft(ctx: Context): Result = withContext(Dispatchers.IO) {
         try {
-            Log.d(TAG, "importFromStableToDraft start")
+            AppLog.d(TAG, "importFromStableToDraft start")
 
             val channels = db.collection("content_ota").document("channels").get().await()
             val stable = channels.get("stable") as? Map<*, *> ?: return@withContext Result(false, "No existe canal stable en content_ota/channels.")
@@ -31,7 +31,7 @@ class AdminGeneralitiesImportService {
             val storagePath = (gen["storagePath"] as? String)?.trim().orEmpty()
             if (storagePath.isBlank()) return@withContext Result(false, "stable.generalities.storagePath está vacío.")
 
-            Log.d(TAG, "importFromStableToDraft path=$storagePath")
+            AppLog.d(TAG, "Importing the stable Generalidades package")
 
             val bytes = storage.reference.child(storagePath).getBytes(10L * 1024L * 1024L).await()
             val json = bytes.toString(Charsets.UTF_8)
@@ -65,7 +65,7 @@ class AdminGeneralitiesImportService {
             batch.commit().await()
             Result(true, "Importación STABLE completada: $count sección(es) cargadas a draft.")
         } catch (e: Exception) {
-            Log.w(TAG, "importFromStableToDraft failed: ${e.message}", e)
+            AppLog.w(TAG, "Generalidades import failed", e)
             Result(false, "Error importando STABLE: ${e.message}")
         }
     }

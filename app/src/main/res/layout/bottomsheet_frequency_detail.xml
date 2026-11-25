@@ -7,7 +7,8 @@
     android:paddingStart="20dp"
     android:paddingEnd="20dp"
     android:paddingTop="14dp"
-    android:paddingBottom="18dp">
+    android:paddingBottom="18dp"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Handle -->
     <View
@@ -35,7 +36,7 @@
             android:paddingEnd="12dp"
             android:paddingTop="6dp"
             android:paddingBottom="6dp"
-            android:text="MMTO"
+            tools:text="MMTO"
             android:textSize="14sp"
             android:textStyle="bold"
             android:fontFamily="monospace" />
@@ -84,7 +85,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1.2"
-            android:text="FRECUENCIA"
+            android:text="@string/frecuencia_label"
             android:textStyle="bold"
             android:gravity="center"
             android:alpha="0.7"
@@ -95,7 +96,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="SERVICIO"
+            android:text="@string/layout_servicio"
             android:gravity="center"
             android:textStyle="bold"
             android:alpha="0.7"
@@ -106,7 +107,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="CALLSIGN"
+            android:text="@string/layout_callsign"
             android:gravity="center"
             android:textStyle="bold"
             android:alpha="0.7"
@@ -135,7 +136,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1.2"
-                android:text="118.00 MHz"
+                tools:text="118.00 MHz"
                 android:textStyle="bold"
                 android:textSize="21sp" />
 
@@ -145,7 +146,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:gravity="center"
-                android:text="TWR"
+                tools:text="TWR"
                 android:textStyle="bold"
                 android:textAppearance="?attr/textAppearanceBodyMedium" />
 
@@ -155,7 +156,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:gravity="center"
-                android:text="TOLUCA"
+                tools:text="TOLUCA"
                 android:textStyle="bold"
                 android:textAppearance="?attr/textAppearanceBodyMedium"
                 android:maxLines="2"

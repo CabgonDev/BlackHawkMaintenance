@@ -30,6 +30,7 @@
 
     <style name="App.BottomSheetStyle" parent="Widget.MaterialComponents.BottomSheet.Modal">
         <item name="android:background">@color/sheet_bg</item>
+        <item name="paddingBottomSystemWindowInsets">false</item>
     </style>
 
     <style name="Theme.BlackHawk.UpdateDialog" parent="@style/Theme.BlackHawk">

@@ -2,6 +2,7 @@ package com.cabgon.blackhawk.ui.gallery
 
 import android.os.Bundle
 import android.content.Intent
+import android.view.View
 import android.widget.Toast
 import androidx.annotation.OptIn
 import androidx.appcompat.app.AppCompatActivity
@@ -16,6 +17,8 @@ import androidx.media3.ui.PlayerView
 import com.cabgon.blackhawk.databinding.ActivityGalleryVideoFullscreenBinding
 import com.cabgon.blackhawk.util.SessionFlags
 import com.cabgon.blackhawk.ui.StartupActivity
+import com.cabgon.blackhawk.ui.applySystemBarMargins
+import com.cabgon.blackhawk.ui.applyBrandSystemBars
 import com.google.firebase.auth.FirebaseAuth
 
 @OptIn(UnstableApi::class)
@@ -38,13 +41,17 @@ class GalleryVideoFullscreenActivity : AppCompatActivity() {
             return
         }
         b = ActivityGalleryVideoFullscreenBinding.inflate(layoutInflater)
+        WindowCompat.enableEdgeToEdge(window)
+        applyBrandSystemBars()
         setContentView(b.root)
+        b.btnClose.applySystemBarMargins()
+        b.playerView.findViewById<View>(androidx.media3.ui.R.id.exo_controller)?.applySystemBarMargins()
 
         enterImmersiveMode()
 
         val url = intent.getStringExtra(EXTRA_VIDEO_URL).orEmpty()
-        if (url.isBlank()) {
-            Toast.makeText(this, "No se encontró el video.", Toast.LENGTH_LONG).show()
+        if (!isGalleryVideoUrlAllowed(url)) {
+            Toast.makeText(this, "El video no está disponible.", Toast.LENGTH_LONG).show()
             finish()
             return
         }
@@ -61,7 +68,7 @@ class GalleryVideoFullscreenActivity : AppCompatActivity() {
             resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
         }
 
-        val exo = ExoPlayer.Builder(this).build().also { created ->
+        val exo = createGalleryVideoPlayer(this).also { created ->
             b.playerView.player = created
             created.setMediaItem(MediaItem.fromUri(url))
             created.prepare()
@@ -74,7 +81,6 @@ class GalleryVideoFullscreenActivity : AppCompatActivity() {
     }
 
     private fun enterImmersiveMode() {
-        WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowInsetsControllerCompat(window, window.decorView).apply {
             hide(WindowInsetsCompat.Type.systemBars())
             systemBarsBehavior =

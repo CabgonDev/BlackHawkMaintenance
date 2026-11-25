@@ -13,7 +13,8 @@
     app:cardCornerRadius="24dp"
     app:cardElevation="0dp"
     app:strokeColor="@color/inspection_border"
-    app:strokeWidth="1dp">
+    app:strokeWidth="1dp"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <androidx.constraintlayout.widget.ConstraintLayout
         android:layout_width="match_parent"
@@ -25,7 +26,7 @@
             android:id="@+id/txtTitle"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:text="Inspección 480H · 1091"
+            tools:text="Inspección 480H · 1091"
             android:textColor="@color/inspection_text_primary"
             android:textSize="17sp"
             android:textStyle="bold"
@@ -42,14 +43,15 @@
             android:src="@drawable/ic_delete_24"
             app:tint="@color/inspection_delete_tint"
             app:layout_constraintEnd_toEndOf="parent"
-            app:layout_constraintTop_toTopOf="parent" />
+            app:layout_constraintTop_toTopOf="parent"
+            android:contentDescription="@string/layout_delete_inspection" />
 
         <TextView
             android:id="@+id/txtSubtitle"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="Fecha: 01/01/2025 12:00"
+            tools:text="Fecha: 01/01/2025 12:00"
             android:textColor="@color/inspection_text_secondary"
             android:textSize="13sp"
             app:layout_constraintEnd_toStartOf="@id/btnDelete"
@@ -61,7 +63,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:text="Sup.: STTE F.A.E.E.A. Juan Pérez"
+            tools:text="Sup.: STTE F.A.E.E.A. Juan Pérez"
             android:textColor="@color/inspection_text_secondary"
             android:textSize="13sp"
             app:layout_constraintEnd_toStartOf="@id/btnDelete"
@@ -78,7 +80,7 @@
             android:paddingTop="7dp"
             android:paddingEnd="12dp"
             android:paddingBottom="7dp"
-            android:text="Avance: 0% (0 / 0) · EN PROCESO"
+            tools:text="Avance: 0% (0 / 0) · EN PROCESO"
             android:textSize="12sp"
             android:textStyle="bold"
             app:layout_constraintBottom_toBottomOf="parent"

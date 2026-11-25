@@ -5,7 +5,8 @@
     android:layout_height="wrap_content"
     android:layout_margin="8dp"
     app:cardUseCompatPadding="true"
-    app:cardCornerRadius="12dp">
+    app:cardCornerRadius="12dp"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -19,7 +20,7 @@
             android:layout_height="wrap_content"
             android:textStyle="bold"
             android:textSize="14sp"
-            android:text="Title" />
+            tools:text="Title" />
 
         <TextView
             android:id="@+id/snippet"
@@ -27,7 +28,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
             android:textSize="13sp"
-            android:text="Snippet" />
+            tools:text="Snippet" />
 
     </LinearLayout>
 

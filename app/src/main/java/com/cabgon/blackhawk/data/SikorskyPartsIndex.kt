@@ -1,9 +1,9 @@
 package com.cabgon.blackhawk.data
 
 import android.content.Context
-import android.util.Log
 import android.content.SharedPreferences
 import android.os.Build
+import com.cabgon.blackhawk.util.AppLog
 import io.requery.android.database.sqlite.SQLiteDatabase
 import java.io.Closeable
 import java.io.File
@@ -173,7 +173,7 @@ class SikorskyPartsIndex(private val db: SQLiteDatabase) : Closeable {
                     }
                 }
             } catch (error: Exception) {
-                Log.d(TAG, "Sikorsky part query failed", error)
+                AppLog.d(TAG, "Sikorsky part query failed", error)
             }
             if (hits.isNotEmpty()) return hits
         }

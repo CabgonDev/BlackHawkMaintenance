@@ -16,13 +16,13 @@ pluginManagement {
 }
 
 plugins {
-    id("com.android.application") version "9.4.1" apply false
+    id("com.android.application") version "9.5.2" apply false
 
-    // ✅ Kotlin: usa 2.3.20 (misma que tu libs.versions.toml)
-    id("org.jetbrains.kotlin.android") version "2.4.20" apply false
+    // Kotlin 2.4.21 is paired with the repository's KSP and Room versions.
+    id("org.jetbrains.kotlin.android") version "2.4.21" apply false
 
     // Google services
-    id("com.google.gms.google-services") version "4.5.0" apply false
+    id("com.google.gms.google-services") version "4.6.0" apply false
     id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
 }
 

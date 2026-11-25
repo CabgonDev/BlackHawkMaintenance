@@ -4,6 +4,9 @@
 -keepattributes RuntimeVisibleAnnotations,RuntimeInvisibleAnnotations,RuntimeVisibleParameterAnnotations,RuntimeInvisibleParameterAnnotations,AnnotationDefault,Signature,InnerClasses,EnclosingMethod
 -keep class kotlin.Metadata { *; }
 
+# Firebase Auth logs login addresses and account identifiers at INFO/DEBUG.
+-maximumremovedandroidloglevel 4 class com.google.firebase.auth.**
+
 ############################################
 # Application components and Fragment restoration
 ############################################

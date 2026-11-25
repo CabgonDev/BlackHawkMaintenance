@@ -66,7 +66,8 @@
                         android:background="@drawable/bg_inspection_chip_soft"
                         android:padding="12dp"
                         android:src="@drawable/ic_inspection"
-                        app:tint="@color/inspection_header_end" />
+                        app:tint="@color/inspection_header_end"
+                        android:contentDescription="@null" />
                 </LinearLayout>
 
                 <LinearLayout
@@ -85,7 +86,8 @@
                         android:layout_width="16dp"
                         android:layout_height="16dp"
                         android:src="@drawable/ic_check_circle"
-                        app:tint="@color/inspection_header_end" />
+                        app:tint="@color/inspection_header_end"
+                        android:contentDescription="@null" />
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -182,7 +184,8 @@
                     android:background="@drawable/bg_inspection_chip_soft"
                     android:padding="10dp"
                     android:src="@drawable/ic_chevron_right_24"
-                    app:tint="@color/inspection_header_end" />
+                    app:tint="@color/inspection_header_end"
+                    android:contentDescription="@null" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
@@ -252,7 +255,8 @@
                     android:background="@drawable/bg_inspection_chip_soft"
                     android:padding="10dp"
                     android:src="@drawable/ic_chevron_right_24"
-                    app:tint="@color/inspection_header_end" />
+                    app:tint="@color/inspection_header_end"
+                    android:contentDescription="@null" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
@@ -322,7 +326,8 @@
                     android:background="@drawable/bg_inspection_chip_soft"
                     android:padding="10dp"
                     android:src="@drawable/ic_chevron_right_24"
-                    app:tint="@color/inspection_header_end" />
+                    app:tint="@color/inspection_header_end"
+                    android:contentDescription="@null" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
     </LinearLayout>

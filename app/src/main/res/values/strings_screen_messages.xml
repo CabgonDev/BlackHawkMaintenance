@@ -1,0 +1,40 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ui_account_suspended_message">Tu cuenta ha sido suspendida, ponte en contacto con la seccion administrativa correspondiente</string>
+    <string name="ui_approval_pending_message">Hola %1$s.\n\nTu solicitud de registro se encuentra en validación.\nPor favor sé paciente.</string>
+    <string name="ui_approval_rejected_message">Lo siento, tu acceso ha sido rechazado.\n\nPonte en contacto con la unidad administrativa correspondiente.</string>
+    <string name="ui_enruta_aircraft">UH-60L Mat. %1$s</string>
+    <string name="ui_enruta_category">Categoría: %1$s</string>
+    <string name="ui_enruta_last_edit">Última edición: %1$s</string>
+    <string name="ui_enruta_location">Ubicación: %1$s</string>
+    <string name="ui_enruta_technician">Técnico: %1$s</string>
+    <string name="ui_inspection_120h_aircraft_title">Inspección 120H · %1$s</string>
+    <string name="ui_inspection_40h_aircraft_title">Inspección 40H · %1$s</string>
+    <string name="ui_inspection_480h_aircraft_title">Inspección 480H · %1$s</string>
+    <string name="ui_inspection_checklist_progress">Avance: %1$d%%  (%2$d / %3$d)</string>
+    <string name="ui_inspection_date_time">Fecha / Hora: %1$s</string>
+    <string name="ui_inspection_row_date">Fecha: %1$s</string>
+    <string name="ui_inspection_row_progress">Avance: %1$d%%  (%2$d / %3$d) · %4$s</string>
+    <string name="ui_inspection_row_supervisor">Sup.: %1$s</string>
+    <string name="ui_preflight_aircraft_title">Inspección · %1$s</string>
+    <string name="ui_preflight_checklist_progress">Avance: %1$d%% · %2$d / %3$d pasos</string>
+    <string name="ui_preflight_inspection">Inspección Pre-vuelo</string>
+    <string name="ui_preflight_ready">Lista</string>
+    <string name="ui_preflight_registered_at">Se registrará: %1$s · %2$s</string>
+    <string name="ui_preflight_row_progress">Avance %1$d%% · %2$d / %3$d pasos</string>
+    <string name="ui_query_checking_index">Comprobando el índice local…</string>
+    <string name="ui_query_experimental_message">Esta búsqueda es asistida por IA local y puede priorizar referencias, pero no sustituye la verificación directa en manuales oficiales.</string>
+    <string name="ui_query_experimental_title">Función experimental</string>
+    <string name="ui_query_index_unavailable">Conéctate a internet y vuelve a abrir la app para descargar el índice local de %1$s.</string>
+    <string name="ui_query_no_clear_results">Sin resultados claros</string>
+    <string name="ui_query_no_more_results">No hay más resultados</string>
+    <string name="ui_query_reference_page">%1$s, pág. %2$d</string>
+    <string name="ui_query_reference_without_snippet">Referencia relevante encontrada.</string>
+    <string name="ui_query_references_found">%1$d referencias encontradas</string>
+    <string name="ui_query_search_failed">No se pudo consultar el índice local. Reintenta la búsqueda.</string>
+    <string name="ui_query_search_in_progress">Consultando…</string>
+    <string name="ui_query_searching_references">Buscando referencias…</string>
+    <string name="ui_query_showing_count">Mostrando %1$d de %2$d</string>
+    <string name="ui_query_zero_results">0 resultados</string>
+</resources>
+

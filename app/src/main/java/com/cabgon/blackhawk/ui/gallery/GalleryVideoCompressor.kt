@@ -9,12 +9,13 @@ import com.abedelazizshe.lightcompressorlibrary.config.AppSpecificStorageConfigu
 import com.abedelazizshe.lightcompressorlibrary.config.Configuration
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.File
-import kotlin.coroutines.resume
+import java.util.UUID
 import kotlin.coroutines.resumeWithException
 
 object GalleryVideoCompressor {
 
     private const val TARGET_MAX_BYTES = 40L * 1024L * 1024L
+    private const val OUTPUT_FOLDER = "gallery_video_compressed"
 
     data class CompressionOutput(
         val file: File,
@@ -62,17 +63,18 @@ object GalleryVideoCompressor {
         onProgress: (Float) -> Unit
     ): CompressionOutput = suspendCancellableCoroutine { cont ->
 
-        val baseName = buildOutputName(displayName, suffix)
+        val outputName = buildOutputName(displayName, suffix)
+        val outputFile = File(File(context.filesDir, OUTPUT_FOLDER), outputName)
 
         VideoCompressor.start(
             context = context.applicationContext,
             uris = listOf(sourceUri),
             isStreamable = false,
             storageConfiguration = AppSpecificStorageConfiguration(
-                subFolderName = "gallery_video_compressed"
+                subFolderName = OUTPUT_FOLDER
             ),
             configureWith = Configuration(
-                videoNames = listOf(baseName),
+                videoNames = listOf(outputName),
                 quality = quality,
                 isMinBitrateCheckEnabled = false
             ),
@@ -81,22 +83,27 @@ object GalleryVideoCompressor {
                 override fun onStart(index: Int) = Unit
 
                 override fun onProgress(index: Int, percent: Float) {
-                    if (index == 0) onProgress(percent)
+                    if (index == 0 && cont.isActive) onProgress(percent)
                 }
 
                 override fun onSuccess(index: Int, size: Long, path: String?) {
                     if (index != 0) return
                     val finalPath = path?.takeIf { it.isNotBlank() }
-                        ?: return if (cont.isActive) {
+                    if (finalPath == null) {
+                        outputFile.delete()
+                        if (cont.isActive) {
                             cont.resumeWithException(
                                 IllegalStateException("La compresión terminó sin devolver ruta de salida.")
                             )
-                        } else Unit
+                        }
+                        return
+                    }
 
                     val outFile = File(finalPath)
                     val finalSize = if (size > 0L) size else outFile.length()
 
                     if (!outFile.exists() || finalSize <= 0L) {
+                        outFile.delete()
                         if (cont.isActive) {
                             cont.resumeWithException(
                                 IllegalStateException("No se pudo generar el video optimizado.")
@@ -106,12 +113,17 @@ object GalleryVideoCompressor {
                     }
 
                     if (cont.isActive) {
-                        cont.resume(CompressionOutput(outFile, finalSize))
+                        cont.resume(CompressionOutput(outFile, finalSize)) { _, output, _ ->
+                            output.file.delete()
+                        }
+                    } else {
+                        outFile.delete()
                     }
                 }
 
                 override fun onFailure(index: Int, failureMessage: String) {
                     if (index != 0) return
+                    outputFile.delete()
                     if (cont.isActive) {
                         cont.resumeWithException(
                             IllegalStateException(
@@ -123,6 +135,7 @@ object GalleryVideoCompressor {
 
                 override fun onCancelled(index: Int) {
                     if (index != 0) return
+                    outputFile.delete()
                     if (cont.isActive) {
                         cont.resumeWithException(
                             IllegalStateException("La optimización del video fue cancelada.")
@@ -134,6 +147,7 @@ object GalleryVideoCompressor {
 
         cont.invokeOnCancellation {
             runCatching { VideoCompressor.cancel() }
+            outputFile.delete()
         }
     }
 
@@ -146,6 +160,6 @@ object GalleryVideoCompressor {
             .trim('_')
             .ifBlank { "gallery_video_${System.currentTimeMillis()}" }
 
-        return "${sanitized}_$suffix.mp4"
+        return "${sanitized.take(60)}_${suffix}_${UUID.randomUUID()}.mp4"
     }
 }

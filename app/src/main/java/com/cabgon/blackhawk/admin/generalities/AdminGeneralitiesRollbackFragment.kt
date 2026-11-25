@@ -1,7 +1,6 @@
 package com.cabgon.blackhawk.admin.generalities
 
 import android.os.Bundle
-import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -11,9 +10,11 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.cabgon.blackhawk.ai.await
 import com.cabgon.blackhawk.databinding.FragmentAdminGeneralitiesRollbackBinding
+import com.cabgon.blackhawk.util.AppLog
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.SetOptions
+import com.cabgon.blackhawk.admin.restoreContentRelease
+import com.cabgon.blackhawk.content.ContentOtaPolicy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -68,7 +69,7 @@ class AdminGeneralitiesRollbackFragment : Fragment() {
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                Log.e(TAG, "No se pudieron cargar los audit logs de Generalidades", error)
+                AppLog.e(TAG, "No se pudieron cargar los audit logs de Generalidades", error)
                 _b?.txtStatus?.text = "No se pudieron cargar las publicaciones. Reintenta."
                 toast("No se pudieron cargar las publicaciones.")
             }
@@ -83,47 +84,24 @@ class AdminGeneralitiesRollbackFragment : Fragment() {
                 _b?.txtStatus?.text = "Aplicando rollback a v${item.version}..."
 
                 val channelsRef = db.collection("content_ota").document("channels")
-                val channelsSnap = channelsRef.get().await()
-                val stable = channelsSnap.get("stable") as? Map<*, *> ?: emptyMap<String, Any>()
-
-                val newSpec = mapOf(
-                    "version" to item.version,
-                    "storagePath" to item.releasePath,
-                    "bytes" to item.bytes,
-                    "sha256" to item.sha256,
-                    "minAppVersionCode" to 0
+                val audit = db.collection("content_admin").document("audit_root")
+                    .collection("audit_logs").document()
+                val published = restoreContentRelease(
+                    channelsRef, "stable.generalities", ContentOtaPolicy.GENERALITIES_PREFIX,
+                    ContentOtaPolicy.ArtifactMetadata(item.version, item.releasePath, item.bytes, item.sha256),
+                    audit, mapOf(
+                        "module" to "generalities", "action" to "rollback_stable", "byUid" to uid,
+                        "createdAt" to System.currentTimeMillis(), "storagePath" to item.releasePath,
+                        "sha256" to item.sha256, "bytes" to item.bytes
+                    )
                 )
-
-                val newStableMap = HashMap<String, Any>()
-                stable.forEach { (key, value) ->
-                    if (key is String && value != null) newStableMap[key] = value
-                }
-                newStableMap["generalities"] = newSpec
-
-                channelsRef.set(mapOf("stable" to newStableMap), SetOptions.merge()).await()
-
-                db.collection("content_admin")
-                    .document("audit_root")
-                    .collection("audit_logs")
-                    .add(
-                        mapOf(
-                            "module" to "generalities",
-                            "action" to "rollback_stable",
-                            "byUid" to uid,
-                            "createdAt" to System.currentTimeMillis(),
-                            "version" to item.version,
-                            "storagePath" to item.releasePath,
-                            "sha256" to item.sha256,
-                            "bytes" to item.bytes
-                        )
-                    ).await()
-
-                _b?.txtStatus?.text = "Rollback aplicado a v${item.version}."
-                toast("Rollback aplicado a v${item.version}.")
+                val message = "Contenido de v${item.version} publicado como v$published."
+                _b?.txtStatus?.text = message
+                toast(message)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                Log.e(TAG, "No se pudo aplicar rollback de Generalidades v${item.version}", error)
+                AppLog.e(TAG, "No se pudo aplicar rollback de Generalidades", error)
                 _b?.txtStatus?.text = "No se pudo aplicar el rollback. Revisa la conexión y reintenta."
                 toast("No se pudo aplicar el rollback.")
             }

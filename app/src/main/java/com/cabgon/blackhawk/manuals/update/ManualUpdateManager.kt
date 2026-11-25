@@ -5,52 +5,37 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
-import com.cabgon.blackhawk.util.DownloadedFileCommit
 import com.cabgon.blackhawk.ai.await
-import com.cabgon.blackhawk.data.PackageManager
+import com.cabgon.blackhawk.data.PackageManager.ManualMeta
+import com.cabgon.blackhawk.data.PackageManager.Pkg
+import com.cabgon.blackhawk.util.AppLog
 import com.cabgon.blackhawk.util.ManualCache
 import com.google.firebase.storage.FileDownloadTask
-import com.google.firebase.storage.OnProgressListener
 import com.google.firebase.storage.FirebaseStorage
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withContext
+import com.google.firebase.storage.OnProgressListener
+import com.google.firebase.storage.StorageException
+import com.google.firebase.storage.StorageReference
 import java.io.File
+import java.io.IOException
+import java.security.MessageDigest
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 object ManualUpdateManager {
 
     private const val TAG = "MANUAL_UPDATE"
-
-    private fun manifestPathFor(pkg: PackageManager.Pkg): String {
-        return when (pkg) {
-            PackageManager.Pkg.IADS -> "iads/manuals/manifest.json"
-            PackageManager.Pkg.SIKORSKY -> "sikorsky/manuals/manifest.json"
-        }
-    }
-
     private const val MANIFEST_MAX_BYTES = 50_000L
-
     private const val PREFS_MANIFEST = "manual_manifest_prefs"
-    private fun keyManifestVersion(pkg: PackageManager.Pkg) = "manifest_version_${pkg.name}"
-
-    private fun getSavedManifestVersion(context: Context, pkg: PackageManager.Pkg): Long {
-        return context.getSharedPreferences(PREFS_MANIFEST, Context.MODE_PRIVATE)
-            .getLong(keyManifestVersion(pkg), -1L)
-    }
-
-    private fun setSavedManifestVersion(context: Context, pkg: PackageManager.Pkg, version: Long) {
-        context.getSharedPreferences(PREFS_MANIFEST, Context.MODE_PRIVATE)
-            .edit()
-            .putLong(keyManifestVersion(pkg), version)
-            .apply()
-    }
+    private val updateLock = Mutex()
 
     sealed class Event {
         data object Checking : Event()
@@ -75,263 +60,153 @@ object ManualUpdateManager {
         val hasErrors: Boolean = false
     )
 
-    /**
-     * Estimates pending manual bytes before any file download starts.
-     * Metadata is read from Storage so the cellular-data warning is meaningful.
-     */
-    suspend fun estimatePendingDownloadBytes(
-        context: Context,
-        pkg: PackageManager.Pkg
-    ): Long? = withContext(Dispatchers.IO) {
-        if (!hasInternet(context)) return@withContext null
-
-        val storage = FirebaseStorage.getInstance().reference
-        val remoteManifest = try {
-            storage.child(manifestPathFor(pkg))
-                .getBytes(MANIFEST_MAX_BYTES)
-                .await()
-                .let(ManualCatalogStore::parseManifest)
-        } catch (e: CancellationException) { throw e }
-        catch (_: Exception) { return@withContext null }
-
-        val remoteVersion = remoteManifest.version.takeIf { it > 0L }
-        val manuals = (remoteManifest.manuals + PackageManager.manuals(pkg))
-            .distinctBy { it.remotePath.replace('\\', '/').lowercase() }
-
-        if (remoteVersion != null && remoteVersion == getSavedManifestVersion(context, pkg)) {
-            val allCached = manuals.isNotEmpty() && manuals.all { manual ->
-                ManualCache.getLocalIfExists(
-                    context,
-                    manual.id,
-                    manual.localRelativePath
-                ) != null
-            }
-            if (allCached) return@withContext 0L
-        }
-
-        var pendingBytes = 0L
-        for (manual in manuals) {
-            currentCoroutineContext().ensureActive()
-            try {
-                val ref = storage.child(manual.remotePath)
-                val meta = ref.metadata.await()
-                val local = ManualCache.getLocalIfExists(
-                    context,
-                    manual.id,
-                    manual.localRelativePath
-                )
-                val savedUpdated = ManualCache.getSavedUpdatedTime(context, manual.id)
-                val savedSize = ManualCache.getSavedSize(context, manual.id)
-                val needsDownload = local == null ||
-                        savedUpdated <= 0L ||
-                        meta.updatedTimeMillis > savedUpdated ||
-                        (meta.sizeBytes > 0L && savedSize > 0L && meta.sizeBytes != savedSize)
-                if (needsDownload) {
-                    if (meta.sizeBytes <= 0L) return@withContext null
-                    pendingBytes += meta.sizeBytes
+    suspend fun estimatePendingDownloadBytes(context: Context, pkg: Pkg): Long? =
+        withContext(Dispatchers.IO) {
+            if (!hasInternet(context)) return@withContext null
+            updateLock.withLock {
+                try {
+                    val storage = FirebaseStorage.getInstance().reference
+                    val manifest = loadRemoteManifest(context, pkg, storage)
+                    val manuals = manualsForUpdate(context, pkg, manifest)
+                    var pendingBytes = 0L
+                    for (manual in manuals) {
+                        currentCoroutineContext().ensureActive()
+                        val ref = manualReference(storage, manual.remotePath, pkg)
+                        val integrity = expectedIntegrity(ref, manual)
+                        val local = ManualCache.getLocalIfExists(context, manual.id, manual.localRelativePath)
+                        if (local == null || !integrity.matches(local)) {
+                            val size = integrity.bytes ?: return@withLock null
+                            if (size > Long.MAX_VALUE - pendingBytes) return@withLock null
+                            pendingBytes += size
+                        }
+                    }
+                    pendingBytes
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    null
                 }
-            } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { return@withContext null }
+            }
         }
-        pendingBytes
-    }
 
-    /**
-     * Flujo nuevo:
-     * - Lee manifest por paquete.
-     * - Si trae versión nueva, guarda el catálogo OTA local.
-     * - Descarga usando la lista del manifest; si no trae lista, fallback al catálogo estático.
-     * - Si el manifest no se puede leer, cae a legacy 1x1 con fallback del APK.
-     */
     suspend fun checkAndUpdateForPackage(
         context: Context,
-        pkg: PackageManager.Pkg,
+        pkg: Pkg,
         emit: (Event) -> Unit = {}
     ): Result = withContext(Dispatchers.IO) {
-
         if (!hasInternet(context)) {
-            Log.w(TAG, "SKIP manuals update: no internet (pkg=$pkg)")
             return@withContext Result(forceBlocked = false, downloadedCount = 0, checkedCount = 0, hasErrors = true)
         }
-
-        val fallbackManuals = ManualCatalogStore.resolveManuals(context, pkg)
-        val storage = FirebaseStorage.getInstance().reference
-
-        val manifestPath = manifestPathFor(pkg)
-        val manifestRef = storage.child(manifestPath)
-
-        val remoteManifest = runCatching {
-            emit(Event.Checking)
-            Log.d(TAG, "MANIFEST fetch start pkg=$pkg path='$manifestPath'")
-            val bytes = manifestRef.getBytes(MANIFEST_MAX_BYTES).await()
-            ManualCatalogStore.parseManifest(bytes)
-        }.onFailure { e ->
-            if (e is CancellationException) throw e
-            Log.w(TAG, "MANIFEST read failed (fallback legacy). Reason=${e.localizedMessage}")
-        }.getOrNull()
-
-        var shouldSaveManifestVersion: Long? = null
-        var manualsForUpdate = fallbackManuals
-
-        if (remoteManifest != null) {
-            val remoteVersion = remoteManifest.version.takeIf { it > 0L }
-            val remoteManuals = remoteManifest.manuals
-
-            if (remoteManuals.isNotEmpty()) {
-                manualsForUpdate = remoteManuals
-            }
-
-            if (remoteVersion != null) {
-                val savedVersion = getSavedManifestVersion(context, pkg)
-
-                if (remoteVersion == savedVersion) {
-                    val cachedManuals = ManualCatalogStore.resolveManuals(context, pkg)
-                    val allCached = cachedManuals.isNotEmpty() && cachedManuals.all { manual ->
-                        ManualCache.getLocalIfExists(
-                            context,
-                            manual.id,
-                            manual.localRelativePath
-                        ) != null
+        updateLock.withLock {
+            try {
+                ManualCache.cleanupOrphanParts(context)
+                ManualCatalogStore.cleanupOrphanParts(context, pkg)
+                val storage = FirebaseStorage.getInstance().reference
+                emit(Event.Checking)
+                val manifest = loadRemoteManifest(context, pkg, storage)
+                val manuals = manualsForUpdate(context, pkg, manifest)
+                val result = updateManuals(context, pkg, storage, manuals, emit)
+                if (!result.hasErrors && manifest != null) {
+                    currentCoroutineContext().ensureActive()
+                    try {
+                        ManualCatalogStore.saveCatalog(context, pkg, manifest)
+                    } catch (error: Exception) {
+                        if (error is CancellationException) throw error
+                        reportManifestError(error, emit)
+                        return@withLock result.copy(hasErrors = true)
                     }
-                    if (allCached) {
-                        Log.d(TAG, "MANIFEST same version=$remoteVersion -> SKIP per-manual checks pkg=$pkg")
-                        return@withContext Result(forceBlocked = false, downloadedCount = 0, checkedCount = 0)
-                    }
-                    Log.w(TAG, "MANIFEST same version=$remoteVersion but local manuals are incomplete; retrying pkg=$pkg")
                 }
-
-                Log.d(TAG, "MANIFEST changed local=$savedVersion remote=$remoteVersion -> update available pkg=$pkg")
-                emit(Event.Info("Actualización disponible"))
-                emit(Event.Info("Actualizando…"))
-                shouldSaveManifestVersion = remoteVersion
-            } else {
-                emit(Event.Info("Comprobando manuales…"))
+                result
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                reportManifestError(error, emit)
+                Result(forceBlocked = false, downloadedCount = 0, checkedCount = 0, hasErrors = true)
             }
-
-            if (remoteManuals.isNotEmpty()) {
-                ManualCatalogStore.saveCatalog(
-                    context = context,
-                    pkg = pkg,
-                    version = remoteVersion ?: getSavedManifestVersion(context, pkg),
-                    manuals = remoteManuals
-                )
-                manualsForUpdate = ManualCatalogStore.resolveManuals(context, pkg)
-            }
-        } else {
-            emit(Event.Info("Comprobando manuales…"))
         }
-
-        val manualsResolved = when {
-            manualsForUpdate.isNotEmpty() -> manualsForUpdate
-            else -> ManualCatalogStore.resolveManuals(context, pkg)
-        }
-
-        if (manualsResolved.isEmpty()) {
-            return@withContext Result(forceBlocked = false, downloadedCount = 0, checkedCount = 0)
-        }
-
-        val legacyRes = legacyCheckAndUpdate(context, pkg, manualsResolved, emit)
-
-        if (!legacyRes.hasErrors) shouldSaveManifestVersion?.let { v ->
-            setSavedManifestVersion(context, pkg, v)
-            Log.d(TAG, "MANIFEST saved new version=$v pkg=$pkg")
-        }
-
-        legacyRes
     }
 
-    private suspend fun legacyCheckAndUpdate(
+    private suspend fun loadRemoteManifest(
         context: Context,
-        pkg: PackageManager.Pkg,
-        manuals: List<PackageManager.ManualMeta>,
+        pkg: Pkg,
+        storage: StorageReference
+    ): ManualCatalogStore.ManifestCatalog? {
+        val ref = storage.child(ManualCatalogStore.prefixFor(pkg) + "manifest.json")
+        val metadata = try {
+            ref.metadata.await()
+        } catch (error: StorageException) {
+            if (error.errorCode == StorageException.ERROR_OBJECT_NOT_FOUND) return null
+            throw error
+        }
+        val integrity = ManualCache.integrityFrom(
+            metadata.sizeBytes.takeIf { it > 0L },
+            metadata.getCustomMetadata("sha256")
+        )
+        val maxBytes = integrity.bytes ?: MANIFEST_MAX_BYTES
+        require(maxBytes <= MANIFEST_MAX_BYTES) { "El manifiesto de manuales excede el tamaño permitido" }
+        val bytes = ref.getBytes(maxBytes).await()
+        if (bytes.isEmpty() ||
+            (integrity.bytes != null && bytes.size.toLong() != integrity.bytes) ||
+            (integrity.sha256 != null && sha256(bytes) != integrity.sha256)
+        ) {
+            throw IOException("El manifiesto de manuales no coincide con su tamaño o SHA-256")
+        }
+        val manifest = ManualCatalogStore.parseManifest(bytes, pkg)
+        val catalogVersion = ManualCatalogStore.loadCatalog(context, pkg)?.version ?: -1L
+        val legacyVersion = context.getSharedPreferences(PREFS_MANIFEST, Context.MODE_PRIVATE)
+            .getLong("manifest_version_${pkg.name}", -1L)
+        require(manifest.version >= maxOf(catalogVersion, legacyVersion)) {
+            "La versión del manifiesto de manuales es anterior a la instalada"
+        }
+        return manifest
+    }
+
+    private fun manualsForUpdate(
+        context: Context,
+        pkg: Pkg,
+        manifest: ManualCatalogStore.ManifestCatalog?
+    ): List<ManualMeta> = if (manifest == null) {
+        ManualCatalogStore.resolveManuals(context, pkg)
+    } else {
+        ManualCatalogStore.mergeManuals(pkg, manifest.manuals)
+    }
+
+    private suspend fun updateManuals(
+        context: Context,
+        pkg: Pkg,
+        storage: StorageReference,
+        manuals: List<ManualMeta>,
         emit: (Event) -> Unit
     ): Result {
-        val storage = FirebaseStorage.getInstance().reference
-
         var downloaded = 0
-        var checked = 0
         var hasErrors = false
-
-        Log.d(TAG, "LEGACY checkAndUpdate pkg=$pkg manuals=${manuals.size}")
-
-        for ((index, m) in manuals.withIndex()) {
+        for ((index, manual) in manuals.withIndex()) {
             currentCoroutineContext().ensureActive()
-            checked++
             val itemIndex = index + 1
-            val itemCount = manuals.size
-
-            val id = m.id
-            val remotePath = m.remotePath
-            val localRel = m.localRelativePath
-            val title = m.title
-
             try {
                 emit(Event.Checking)
-
-                val ref = storage.child(remotePath)
-                val meta = ref.metadata.await()
-
-                val local = ManualCache.getLocalIfExists(context, id, localRel)
-                val savedUpdated = ManualCache.getSavedUpdatedTime(context, id)
-                val savedSize = ManualCache.getSavedSize(context, id)
-
-                val remoteUpdated = meta.updatedTimeMillis
-                val remoteSize = meta.sizeBytes
-
-                val needsDownload =
-                    local == null ||
-                            savedUpdated <= 0L ||
-                            remoteUpdated > savedUpdated ||
-                            (remoteSize > 0 && savedSize > 0 && remoteSize != savedSize)
-
-                if (!needsDownload) {
-                    emit(Event.UpToDate(title, itemIndex, itemCount))
+                val ref = manualReference(storage, manual.remotePath, pkg)
+                val integrity = expectedIntegrity(ref, manual)
+                val local = ManualCache.getLocalIfExists(context, manual.id, manual.localRelativePath)
+                if (local != null && integrity.matches(local)) {
+                    emit(Event.UpToDate(manual.title, itemIndex, manuals.size))
                     continue
                 }
-
-                val outFile = ManualCache.localFileFor(context, id, localRel)
-                val tempFile = prepareTempFile(outFile)
-                try {
-                    ref.getFile(tempFile).awaitWithProgress(onCanceled = { tempFile.delete() }) { tr, tot ->
-                        val p = if (tot > 0L) (tr.toFloat() / tot.toFloat()).coerceIn(0f, 1f) else 0f
-                        emit(
-                            Event.Downloading(
-                                what = title,
-                                progress01 = p,
-                                itemIndex = itemIndex,
-                                itemCount = itemCount,
-                                bytesTransferred = tr,
-                                totalBytes = tot
-                            )
-                        )
-                    }
-
-                    currentCoroutineContext().ensureActive()
-                    commitDownloadedFile(tempFile, outFile)
-                } finally {
-                    if (tempFile.exists()) tempFile.delete()
+                val destination = ManualCache.localFileFor(context, manual.id, manual.localRelativePath)
+                downloadManual(ref, destination, integrity) { transferred, total ->
+                    emit(progress(manual.title, transferred, total, itemIndex, manuals.size))
                 }
-
-                ManualCache.setSavedUpdatedTime(context, id, remoteUpdated)
-                ManualCache.setSavedSize(context, id, remoteSize.takeIf { it > 0 } ?: outFile.length())
-
                 downloaded++
-                emit(Event.Applied(title, itemIndex, itemCount))
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
+                emit(Event.Applied(manual.title, itemIndex, manuals.size))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
                 hasErrors = true
-                Log.e(TAG, "LEGACY ERROR title='$title' id=$id remotePath='$remotePath' localRel='$localRel'", e)
-                emit(Event.Error(title, e.localizedMessage ?: e.toString()))
+                AppLog.e(TAG, "Manual download failed", error)
+                emit(Event.Error(manual.title, error.localizedMessage ?: error.toString()))
             }
         }
-
-        Log.d(TAG, "LEGACY DONE pkg=$pkg checked=$checked downloaded=$downloaded")
-        return Result(
-            forceBlocked = false,
-            downloadedCount = downloaded,
-            checkedCount = checked,
-            hasErrors = hasErrors
-        )
+        return Result(forceBlocked = false, downloadedCount = downloaded, checkedCount = manuals.size, hasErrors = hasErrors)
     }
 
     suspend fun ensureManualCached(
@@ -347,62 +222,76 @@ object ManualUpdateManager {
         fun emitOnMain(event: Event) {
             mainHandler.post { if (callerJob?.isActive != false) emit(event) }
         }
-        ManualCache.getLocalIfExists(context, manualId, localRelativePath)?.let {
-            Log.d(TAG, "ensureManualCached HIT title='${titleForUi ?: manualId}' id=$manualId file='${it.absolutePath}' size=${it.length()}")
-            return@withContext it
-        }
 
-        if (!hasInternet(context)) {
-            val msg = "Sin internet y el manual no está en cache."
-            Log.w(TAG, "ensureManualCached SKIP id=$manualId remotePath='$remotePath' -> $msg")
-            throw IllegalStateException(msg)
-        }
+        updateLock.withLock {
+            ManualCache.cleanupOrphanParts(context)
+            ManualCatalogStore.cleanupOrphanParts(context, ManualCatalogStore.packageFor(remotePath))
+            ManualCache.getLocalIfExists(context, manualId, localRelativePath)?.let { return@withLock it }
+            check(hasInternet(context)) { "Sin internet y el manual no está en caché." }
 
-        val ref = FirebaseStorage.getInstance().reference.child(remotePath)
-
-        emitOnMain(Event.Checking)
-
-        val meta = ref.metadata.await()
-
-        val outFile = ManualCache.localFileFor(context, manualId, localRelativePath)
-        val tempFile = prepareTempFile(outFile)
-        try {
-            ref.getFile(tempFile).awaitWithProgress(onCanceled = { tempFile.delete() }) { tr, tot ->
-                val p = if (tot > 0L) (tr.toFloat() / tot.toFloat()).coerceIn(0f, 1f) else 0f
-                emitOnMain(
-                    Event.Downloading(
-                        what = titleForUi ?: manualId,
-                        progress01 = p,
-                        bytesTransferred = tr,
-                        totalBytes = tot
-                    )
-                )
+            val pkg = ManualCatalogStore.packageFor(remotePath)
+            val storage = FirebaseStorage.getInstance().reference
+            val ref = manualReference(storage, remotePath, pkg)
+            val manual = ManualCatalogStore.loadCatalog(context, pkg)?.manuals?.firstOrNull {
+                it.remotePath == remotePath && it.localRelativePath == localRelativePath
             }
-
-            currentCoroutineContext().ensureActive()
-            commitDownloadedFile(tempFile, outFile)
-        } finally {
-            if (tempFile.exists()) tempFile.delete()
+            val destination = ManualCache.localFileFor(context, manualId, localRelativePath)
+            val title = titleForUi ?: manualId
+            emitOnMain(Event.Checking)
+            val integrity = expectedIntegrity(ref, manual)
+            downloadManual(ref, destination, integrity) { transferred, total ->
+                emitOnMain(progress(title, transferred, total))
+            }
+            emitOnMain(Event.Applied(title))
+            destination
         }
-
-        ManualCache.setSavedUpdatedTime(context, manualId, meta.updatedTimeMillis)
-        ManualCache.setSavedSize(context, manualId, meta.sizeBytes.takeIf { it > 0 } ?: outFile.length())
-
-        emitOnMain(Event.Applied(titleForUi ?: manualId))
-        outFile
     }
 
-    private fun prepareTempFile(finalFile: File): File {
-        finalFile.parentFile?.mkdirs()
-        return File.createTempFile(finalFile.name + ".", ".part", finalFile.parentFile)
+    private fun manualReference(storage: StorageReference, path: String, pkg: Pkg): StorageReference {
+        require(ManualCatalogStore.packageFor(path) == pkg) { "La ruta del manual pertenece a otro paquete" }
+        return storage.child(path)
     }
 
-    private fun commitDownloadedFile(tempFile: File, finalFile: File) {
-        if (!tempFile.exists() || tempFile.length() <= 0L) {
-            throw IllegalStateException("La descarga terminó sin contenido")
+    private suspend fun expectedIntegrity(ref: StorageReference, manual: ManualMeta?): ManualCache.Integrity {
+        if (manual?.bytes != null && manual.sha256 != null) {
+            return ManualCache.integrityFrom(manual.bytes, manual.sha256)
         }
+        val metadata = ref.metadata.await()
+        return ManualCache.integrityFrom(
+            manual?.bytes ?: metadata.sizeBytes.takeIf { it > 0L },
+            manual?.sha256 ?: metadata.getCustomMetadata("sha256")
+        )
+    }
 
-        DownloadedFileCommit.commit(tempFile, finalFile)
+    private suspend fun downloadManual(
+        ref: StorageReference,
+        destination: File,
+        integrity: ManualCache.Integrity,
+        onProgress: (Long, Long) -> Unit
+    ) {
+        ManualCache.downloadVerified(destination, integrity) { part ->
+            ref.getFile(part).awaitWithProgress(onCanceled = { part.delete() }, onProgress = onProgress)
+        }
+    }
+
+    private fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256")
+        .digest(bytes)
+        .joinToString("") { "%02x".format(it) }
+
+    private fun progress(
+        title: String,
+        transferred: Long,
+        total: Long,
+        index: Int = 1,
+        count: Int = 1
+    ): Event.Downloading {
+        val fraction = if (total > 0L) (transferred.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
+        return Event.Downloading(title, fraction, index, count, transferred, total)
+    }
+
+    private fun reportManifestError(error: Exception, emit: (Event) -> Unit) {
+        AppLog.e(TAG, "Manual manifest update failed", error)
+        emit(Event.Error("Catálogo de manuales", error.localizedMessage ?: error.toString()))
     }
 
     private fun hasInternet(ctx: Context): Boolean {
@@ -411,7 +300,7 @@ object ManualUpdateManager {
             val net = cm.activeNetwork ?: return false
             val caps = cm.getNetworkCapabilities(net) ?: return false
             caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
         } catch (_: Exception) {
             true
         }
@@ -419,31 +308,28 @@ object ManualUpdateManager {
 }
 
 private suspend fun FileDownloadTask.awaitWithProgress(
-    onCanceled: () -> Unit = {},
+    onCanceled: () -> Unit,
     onProgress: (transferred: Long, total: Long) -> Unit
 ): FileDownloadTask.TaskSnapshot = suspendCancellableCoroutine { cont ->
-    val prog = OnProgressListener<FileDownloadTask.TaskSnapshot> { snap ->
-        if (cont.isActive) onProgress(snap.bytesTransferred, snap.totalByteCount)
+    val progress = OnProgressListener<FileDownloadTask.TaskSnapshot> { snapshot ->
+        if (cont.isActive) onProgress(snapshot.bytesTransferred, snapshot.totalByteCount)
     }
-    addOnProgressListener(prog)
-    addOnSuccessListener { snap ->
-        removeOnProgressListener(prog)
-        if (cont.isActive) cont.resume(snap)
+    addOnProgressListener(progress)
+    addOnSuccessListener { snapshot ->
+        removeOnProgressListener(progress)
+        if (cont.isActive) cont.resume(snapshot)
     }
-
-    addOnFailureListener { e ->
-        removeOnProgressListener(prog)
-        Log.e("MANUAL_UPDATE", "DOWNLOAD FAIL (FileDownloadTask)", e)
-        if (cont.isActive) cont.resumeWithException(e)
+    addOnFailureListener { error ->
+        removeOnProgressListener(progress)
+        if (cont.isActive) cont.resumeWithException(error)
     }
     addOnCanceledListener {
-        removeOnProgressListener(prog)
+        removeOnProgressListener(progress)
         onCanceled()
         if (cont.isActive) cont.cancel(CancellationException("Descarga cancelada"))
     }
-
     cont.invokeOnCancellation {
-        runCatching { removeOnProgressListener(prog) }
+        runCatching { removeOnProgressListener(progress) }
         runCatching { cancel() }
     }
 }

@@ -2,12 +2,13 @@ package com.cabgon.blackhawk.ui
 
 import android.animation.ValueAnimator
 import android.content.Intent
-import android.graphics.Matrix
 import android.graphics.Color
-import android.os.Bundle
-import android.os.SystemClock
+import android.graphics.Matrix
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.os.Bundle
+import android.os.SystemClock
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.text.InputType
 import android.text.method.KeyListener
 import android.view.MotionEvent
@@ -19,50 +20,52 @@ import android.widget.EditText
 import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.content.res.AppCompatResources
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
-import androidx.core.view.doOnPreDraw
-import androidx.core.view.isVisible
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.DrawableCompat
-import androidx.appcompat.content.res.AppCompatResources
-import androidx.lifecycle.lifecycleScope
+import androidx.core.view.WindowCompat
+import androidx.core.view.doOnPreDraw
+import androidx.core.view.isVisible
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
 import com.cabgon.blackhawk.R
-import com.cabgon.blackhawk.data.user.UserSessionStore
-import com.cabgon.blackhawk.data.user.BiometricCredentialStore
 import com.cabgon.blackhawk.data.user.AuthStateCleaner
-import com.cabgon.blackhawk.data.user.DeviceBindingVerifier
-import com.cabgon.blackhawk.data.user.DeviceBindingStore
-import com.cabgon.blackhawk.data.user.LoginFlowPolicy
-import com.cabgon.blackhawk.data.user.LoginBiometricState
+import com.cabgon.blackhawk.data.user.BiometricCredentialStore
 import com.cabgon.blackhawk.data.user.CorruptBiometricCredentialsException
+import com.cabgon.blackhawk.data.user.DeviceBindingStore
+import com.cabgon.blackhawk.data.user.DeviceBindingVerifier
+import com.cabgon.blackhawk.data.user.LoginBiometricState
+import com.cabgon.blackhawk.data.user.LoginFlowPolicy
+import com.cabgon.blackhawk.data.user.UserSessionStore
+import com.cabgon.blackhawk.util.AppLog
 import com.cabgon.blackhawk.util.LogoutBus
 import com.cabgon.blackhawk.util.Prefs
 import com.cabgon.blackhawk.util.SessionFlags
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.AuthResult
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.TaskCompletionSource
+import com.google.android.material.snackbar.Snackbar
+import com.google.firebase.auth.AuthResult
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
-import com.google.android.material.snackbar.Snackbar
+import com.google.firebase.functions.FirebaseFunctionsException
+import java.security.UnrecoverableKeyException
+import javax.crypto.AEADBadTagException
+import javax.crypto.Cipher
+import kotlin.math.roundToInt
+import kotlin.math.roundToLong
+import kotlin.random.Random
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import javax.crypto.Cipher
-import javax.crypto.AEADBadTagException
-import android.security.keystore.KeyPermanentlyInvalidatedException
-import java.security.UnrecoverableKeyException
-import android.util.Log
-import kotlin.math.roundToInt
-import kotlin.math.roundToLong
-import kotlin.random.Random
-import kotlin.time.Duration.Companion.milliseconds
 
 class LoginActivity : AppCompatActivity() {
 
@@ -163,12 +166,19 @@ class LoginActivity : AppCompatActivity() {
     @Suppress("UNUSED_PARAMETER")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.enableEdgeToEdge(window)
+        applyBrandSystemBars()
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
         biometricState = ViewModelProvider(this)[LoginBiometricState::class.java]
         processBiometricLock = biometricState.processRequiresLogin || !SessionFlags.loginCompleted ||
             intent.getBooleanExtra(EXTRA_PROCESS_BIOMETRIC_LOCK, false)
         biometricState.processRequiresLogin = processBiometricLock
         requireCredentials = intent.getBooleanExtra(EXTRA_REQUIRE_CREDENTIALS, false)
         setContentView(R.layout.activity_login)
+        findViewById<View>(R.id.loginScroll).applySafeAreaPadding(includeIme = true)
 
         auth = FirebaseAuth.getInstance()
         db = FirebaseFirestore.getInstance()
@@ -201,6 +211,7 @@ class LoginActivity : AppCompatActivity() {
         tvForgetUser = findViewById(R.id.tvForgetUser)
         loginContent = findViewById(R.id.loginContent)
         loginProgress = findViewById(R.id.loginProgress)
+        loginProgress.applySafeAreaPadding(includeIme = true)
         tvLoginStatus = findViewById(R.id.tvLoginStatus)
         tvLoginStatusDetail = findViewById(R.id.tvLoginStatusDetail)
         loginStatusSpinner = findViewById(R.id.loginStatusSpinner)
@@ -404,7 +415,9 @@ class LoginActivity : AppCompatActivity() {
                                 )
                                 if (!isFinishing && !isDestroyed) showWelcomeAndContinue()
                             },
-                            onFailure = { if (!isFinishing && !isDestroyed) failClosedToLogin("Este dispositivo no está autorizado.") }
+                            onFailure = {
+                                if (!isFinishing && !isDestroyed) handleDeviceBindingFailure(uid, it)
+                            }
                         )
                     }
                     "rejected" -> {
@@ -429,6 +442,41 @@ class LoginActivity : AppCompatActivity() {
             .addOnFailureListener {
                 failClosedToLogin("No se pudo validar el perfil. Intenta de nuevo.")
             }
+    }
+
+    private fun handleDeviceBindingFailure(uid: String, error: Exception) {
+        val functionsError = error as? FirebaseFunctionsException
+        val isStoredBindingConflict = functionsError?.code?.name == "FAILED_PRECONDITION" &&
+            !signedInWithBiometrics && !pendingPassword.isNullOrBlank()
+        if (!isStoredBindingConflict) {
+            failClosedToLogin("Este dispositivo no está autorizado.")
+            return
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle(R.string.recuperar_dispositivo_titulo)
+            .setMessage(R.string.recuperar_dispositivo_mensaje)
+            .setNegativeButton(R.string.cancelar) { _, _ ->
+                failClosedToLogin("Este dispositivo no está autorizado.")
+            }
+            .setPositiveButton(R.string.recuperar_dispositivo_action) { _, _ ->
+                setLoginLoading(true)
+                DeviceBindingVerifier.rebind(
+                    context = applicationContext,
+                    uid = uid,
+                    onSuccess = {
+                        Prefs.markAuthMigrationComplete(this, Prefs.AUTH_MIGRATION_VERSION_CODE)
+                        if (!isFinishing && !isDestroyed) showWelcomeAndContinue()
+                    },
+                    onFailure = {
+                        if (!isFinishing && !isDestroyed) {
+                            failClosedToLogin(getString(R.string.recuperar_dispositivo_error))
+                        }
+                    }
+                )
+            }
+            .setOnCancelListener { failClosedToLogin("Este dispositivo no está autorizado.") }
+            .show()
     }
 
     private fun failClosedToLogin(message: String) {
@@ -530,7 +578,7 @@ class LoginActivity : AppCompatActivity() {
                 SessionFlags.biometricUnlockCompleted = true
                 Toast.makeText(this, "Acceso con huella habilitado.", Toast.LENGTH_SHORT).show()
             } catch (e: Exception) {
-                Log.e("LoginActivity", "No se pudo guardar la credencial biométrica", e)
+                AppLog.e("LoginActivity", "No se pudo guardar la credencial biométrica", e)
                 SessionFlags.biometricUnlockCompleted = true
                 Toast.makeText(this, "No se pudo guardar el acceso biométrico.", Toast.LENGTH_LONG).show()
             }

@@ -26,7 +26,7 @@
             android:paddingTop="5dp"
             android:paddingEnd="12dp"
             android:paddingBottom="5dp"
-            android:text="CONTROL · USUARIOS"
+            android:text="@string/layout_control_usuarios"
             android:textAllCaps="true"
             android:textColor="@color/admin_header_on_secondary"
             android:textSize="10sp"
@@ -45,7 +45,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="Altas, aprobaciones y control de roles operativos."
+            android:text="@string/layout_altas_aprobaciones_y_control_de_roles_operativos"
             android:textColor="@color/admin_header_on_secondary"
             android:textSize="13sp" />
     </LinearLayout>

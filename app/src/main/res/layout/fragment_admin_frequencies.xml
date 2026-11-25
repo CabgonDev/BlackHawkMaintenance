@@ -27,7 +27,7 @@
             android:paddingTop="5dp"
             android:paddingEnd="12dp"
             android:paddingBottom="5dp"
-            android:text="OTA · FRECUENCIAS"
+            android:text="@string/layout_ota_frecuencias"
             android:textAllCaps="true"
             android:textColor="@color/admin_header_on_secondary"
             android:textSize="10sp"
@@ -61,7 +61,7 @@
                 android:paddingTop="6dp"
                 android:paddingEnd="12dp"
                 android:paddingBottom="6dp"
-                android:text="Rol: —"
+                android:text="@string/layout_rol"
                 android:textColor="@color/admin_header_on"
                 android:textSize="12sp"
                 android:textStyle="bold" />
@@ -72,7 +72,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="10dp"
                 android:layout_weight="1"
-                android:text="Lock: —"
+                android:text="@string/layout_lock"
                 android:textColor="@color/admin_header_on_secondary"
                 android:textSize="12sp" />
         </LinearLayout>
@@ -107,7 +107,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="—"
+            android:text="@string/none"
             android:textColor="@color/admin_text_secondary"
             android:textSize="13sp" />
     </LinearLayout>
@@ -149,7 +149,7 @@
                 android:layout_marginStart="10dp"
                 android:layout_weight="1"
                 android:background="@android:color/transparent"
-                android:hint="Filtrar frecuencias…"
+                android:hint="@string/layout_filtrar_frecuencias"
                 android:inputType="text"
                 android:maxLines="1"
                 android:textColor="@color/admin_text_primary"
@@ -196,7 +196,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="6dp"
                     android:layout_weight="1"
-                    android:text="Agregar"
+                    android:text="@string/layout_agregar"
                     android:textSize="13sp" />
 
                 <com.google.android.material.button.MaterialButton
@@ -217,7 +217,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:text="Importar publicado a Draft"
+                android:text="@string/layout_importar_publicado_a_draft"
                 android:textSize="13sp" />
 
             <com.google.android.material.button.MaterialButton
@@ -225,7 +225,7 @@
                 style="@style/Widget.MaterialComponents.Button.TextButton"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Ver Audit Log"
+                android:text="@string/layout_ver_audit_log"
                 android:textSize="13sp" />
 
             <!-- Developer only — hidden by default -->
@@ -235,7 +235,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="Force Unlock (solo Developer)"
+                android:text="@string/layout_force_unlock_solo_developer"
                 android:textColor="#B42318"
                 android:textSize="13sp"
                 android:visibility="gone"

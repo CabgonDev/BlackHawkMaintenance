@@ -8,7 +8,8 @@
     app:cardCornerRadius="22dp"
     app:cardElevation="0dp"
     app:strokeColor="@color/manuals_border"
-    app:strokeWidth="1dp">
+    app:strokeWidth="1dp"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -25,7 +26,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:paddingEnd="6dp"
-            android:text="Col 1"
+            tools:text="Col 1"
             android:textColor="@color/manuals_text_primary"
             android:textSize="12sp"
             android:textStyle="bold" />
@@ -37,7 +38,7 @@
             android:layout_weight="1"
             android:paddingStart="3dp"
             android:paddingEnd="3dp"
-            android:text="Col 2"
+            tools:text="Col 2"
             android:textColor="@color/manuals_text_primary"
             android:textSize="12sp"
             android:textStyle="bold" />
@@ -48,7 +49,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:paddingStart="6dp"
-            android:text="Col 3"
+            tools:text="Col 3"
             android:textColor="@color/manuals_text_primary"
             android:textSize="12sp"
             android:textStyle="bold" />

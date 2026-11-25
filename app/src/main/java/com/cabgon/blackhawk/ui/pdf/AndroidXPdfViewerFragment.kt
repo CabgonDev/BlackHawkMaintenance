@@ -29,6 +29,7 @@ class AndroidXPdfViewerFragment : PdfViewerFragment() {
     private var partNumberForDescription: String? = null
     private var partNsnForDescription: String? = null
     private var firstContentLoaded = false
+    private var needsInitialPage = true
     private var renderReadyView: PdfView? = null
     private var renderReadyRunnable: Runnable? = null
     private var appliedHighlights: List<Highlight> = emptyList()
@@ -44,9 +45,15 @@ class AndroidXPdfViewerFragment : PdfViewerFragment() {
         partDescription = args.getString(ARG_PART_DESCRIPTION)
         partNumberForDescription = args.getString(ARG_PART_DESCRIPTION_NUMBER)
         partNsnForDescription = args.getString(ARG_PART_DESCRIPTION_NSN)
+        needsInitialPage = savedInstanceState?.getBoolean(STATE_NEEDS_INITIAL_PAGE, true) ?: true
         if (savedInstanceState == null) {
             documentUri = Uri.fromFile(File(pdfFilePath))
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_NEEDS_INITIAL_PAGE, needsInitialPage || !firstContentLoaded)
     }
 
     @OptIn(ExperimentalPdfApi::class)
@@ -64,7 +71,9 @@ class AndroidXPdfViewerFragment : PdfViewerFragment() {
                 pageLocations: SparseArray<RectF>,
                 zoomLevel: Float
             ) {
-                (activity as? PdfViewerActivity)?.onPageChanged(firstVisiblePage + 1)
+                if (activePdfView === pdfView && visiblePagesCount > 0) {
+                    (activity as? PdfViewerActivity)?.onPageChanged(firstVisiblePage + 1)
+                }
                 scheduleHighlightReapply(pdfView)
             }
         })
@@ -76,13 +85,23 @@ class AndroidXPdfViewerFragment : PdfViewerFragment() {
         (activity as? PdfViewerActivity)?.onDocumentLoaded(document.pageCount)
 
         val view = activePdfView ?: return
+        if (document.pageCount < 1) return
         val page1 = startPage1.coerceIn(1, document.pageCount)
         val targetPageIndex = page1 - 1
         appliedHighlights = emptyList()
-        view.post { view.scrollToPage(page1 - 1) }
+        val isInitialOpen = needsInitialPage
+        if (isInitialOpen) {
+            // PdfView restores its own scroll position and zoom when the view is recreated.
+            view.post {
+                if (activePdfView === view && needsInitialPage) {
+                    view.scrollToPage(targetPageIndex)
+                    needsInitialPage = false
+                }
+            }
+        }
 
         if (highlightQueries.isEmpty() && partDescription.isNullOrBlank()) {
-            waitUntilVisibleContentReady(view, targetPageIndex)
+            if (isInitialOpen) waitUntilVisibleContentReady(view, targetPageIndex)
             return
         }
         viewLifecycleOwner.lifecycleScope.launch {
@@ -132,7 +151,7 @@ class AndroidXPdfViewerFragment : PdfViewerFragment() {
             if (!awaitPdfDocumentAttached(view, document)) return@launch
             appliedHighlights = highlights.toList()
             view.setHighlights(appliedHighlights)
-            waitUntilVisibleContentReady(view, targetPageIndex)
+            if (isInitialOpen) waitUntilVisibleContentReady(view, targetPageIndex)
         }
     }
 
@@ -330,6 +349,7 @@ class AndroidXPdfViewerFragment : PdfViewerFragment() {
     }
 
     companion object {
+        private const val STATE_NEEDS_INITIAL_PAGE = "needs_initial_page"
         private const val ARG_START_PAGE = "start_page"
         private const val ARG_FILE_PATH = "file_path"
         private const val ARG_HIGHLIGHT_QUERIES = "highlight_queries"

@@ -6,6 +6,8 @@ import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Locale
@@ -25,7 +27,8 @@ object GalleryMediaValidator {
         val uri: Uri? = null,
         val imageBytes: ByteArray? = null,
         val thumbBytes: ByteArray? = null,
-        val displayName: String = ""
+        val displayName: String = "",
+        val temporaryFile: File? = null
     )
 
     fun prepareImageFromUri(context: Context, uri: Uri): PreparedUpload {
@@ -95,42 +98,39 @@ object GalleryMediaValidator {
         val originalSize = querySize(resolver, uri)
         val displayName = queryDisplayName(resolver, uri)
 
-        val finalUri: Uri
-        val finalSize: Long
-
-        if (originalSize in 1..MAX_VIDEO_BYTES) {
-            finalUri = uri
-            finalSize = originalSize
+        val compressed = if (originalSize in 1..MAX_VIDEO_BYTES) {
+            null
         } else {
             onProgressText("Optimizando video…")
-            val compressed = GalleryVideoCompressor.compressToFit(
+            GalleryVideoCompressor.compressToFit(
                 context = context,
                 sourceUri = uri,
                 displayName = displayName,
                 onProgress = onProgressText
             )
 
-            require(compressed.bytes <= MAX_VIDEO_BYTES) {
-                "El video excede el límite permitido (40 MB)."
-            }
-
-            finalUri = Uri.fromFile(compressed.file)
-            finalSize = compressed.bytes
         }
 
-        val thumbBytes = GalleryThumbnailGenerator.createVideoThumb(context, finalUri)
+        try {
+            currentCoroutineContext().ensureActive()
+            val finalUri = compressed?.file?.let(Uri::fromFile) ?: uri
+            val thumbBytes = GalleryThumbnailGenerator.createVideoThumb(context, finalUri)
 
-        return PreparedUpload(
-            mediaType = GalleryItem.TYPE_VIDEO,
-            mimeType = "video/mp4",
-            sizeBytes = finalSize,
-            durationSec = durationSec,
-            extension = "mp4",
-            uri = finalUri,
-            imageBytes = null,
-            thumbBytes = thumbBytes,
-            displayName = displayName
-        )
+            return PreparedUpload(
+                mediaType = GalleryItem.TYPE_VIDEO,
+                mimeType = "video/mp4",
+                sizeBytes = compressed?.bytes ?: originalSize,
+                durationSec = durationSec,
+                extension = "mp4",
+                uri = finalUri,
+                thumbBytes = thumbBytes,
+                displayName = displayName,
+                temporaryFile = compressed?.file
+            )
+        } catch (error: Exception) {
+            compressed?.file?.delete()
+            throw error
+        }
     }
 
     private fun readDurationSeconds(context: Context, uri: Uri): Int {

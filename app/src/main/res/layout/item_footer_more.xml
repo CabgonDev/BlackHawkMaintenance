@@ -22,14 +22,14 @@
             style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Ver más" />
+            android:text="@string/layout_ver_mas" />
 
         <TextView
             android:id="@+id/tvMoreMeta"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:text="Mostrando 0 de 0"
+            android:text="@string/layout_mostrando_0_de_0"
             android:textSize="12sp"
             android:alpha="0.8" />
     </LinearLayout>

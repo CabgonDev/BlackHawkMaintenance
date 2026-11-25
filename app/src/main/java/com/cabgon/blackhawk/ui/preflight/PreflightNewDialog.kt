@@ -100,7 +100,7 @@ class PreflightNewDialog : DialogFragment() {
             ?: savedInstanceState?.getString(ARG_HORA_24)
             ?: formatHour(fechaMillis)
         v.findViewById<TextView>(R.id.tvFechaHoraResumen)?.text =
-            "Se registrará: ${formatDate(fechaMillis)} · $hora24"
+            getString(R.string.ui_preflight_registered_at, formatDate(fechaMillis), hora24)
 
         val dialog = AlertDialog.Builder(requireContext())
             .setView(v)

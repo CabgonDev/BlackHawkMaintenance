@@ -27,7 +27,7 @@
             android:paddingTop="5dp"
             android:paddingEnd="12dp"
             android:paddingBottom="5dp"
-            android:text="OPERACIÓN · EN RUTA"
+            android:text="@string/layout_operacion_en_ruta"
             android:textAllCaps="true"
             android:textColor="@color/admin_header_on_secondary"
             android:textSize="10sp"
@@ -47,7 +47,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="Registros de aeronaves y estado de material en campo."
+            android:text="@string/layout_admin_enruta_registros_de_aeronaves_y_estado_de_material"
             android:textColor="@color/admin_header_on_secondary"
             android:textSize="13sp" />
 
@@ -61,7 +61,7 @@
             android:paddingTop="6dp"
             android:paddingEnd="12dp"
             android:paddingBottom="6dp"
-            android:text="Rol: —"
+            android:text="@string/layout_rol"
             android:textColor="@color/admin_header_on"
             android:textSize="12sp"
             android:textStyle="bold" />
@@ -96,7 +96,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="—"
+            android:text="@string/none"
             android:textColor="@color/admin_text_secondary"
             android:textSize="13sp" />
     </LinearLayout>

@@ -3,7 +3,8 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="@color/preflight_surface">
+    android:background="@color/preflight_surface"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -29,7 +30,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="NUEVA INSPECCIÓN"
+                    android:text="@string/layout_nueva_inspeccion"
                     android:textAllCaps="true"
                     android:textColor="@color/manuals_header_on_secondary"
                     android:textSize="11sp"
@@ -39,7 +40,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:text="Abrir panel de prevuelo"
+                    android:text="@string/layout_abrir_panel_de_prevuelo"
                     android:textColor="@color/manuals_header_on"
                     android:textSize="24sp"
                     android:textStyle="bold" />
@@ -49,7 +50,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:text="Se registrará: --/--/---- · --:--"
+                    tools:text="Se registrará: --/--/---- · --:--"
                     android:textColor="@color/manuals_header_on_secondary"
                     android:textSize="14sp" />
             </LinearLayout>
@@ -74,7 +75,7 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Configuración de misión"
+                    android:text="@string/layout_configuracion_de_mision"
                     android:textColor="@color/preflight_text_primary"
                     android:textSize="16sp"
                     android:textStyle="bold" />
@@ -83,7 +84,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="Define la aeronave y el técnico responsable para abrir el checklist operativo."
+                    android:text="@string/layout_preflight_new_define_la_aeronave_y_el_tecnico_responsable"
                     android:textColor="@color/preflight_text_secondary"
                     android:textSize="13sp" />
 
@@ -93,12 +94,13 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="14dp"
-                    android:hint="Mat. Aeronave">
+                    android:hint="@string/layout_mat_aeronave">
 
                     <AutoCompleteTextView
                         android:id="@+id/etMatAeronave"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:hint="@string/layout_mat_aeronave"
                         android:inputType="none" />
                 </com.google.android.material.textfield.TextInputLayout>
 
@@ -108,12 +110,13 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
-                    android:hint="Grado">
+                    android:hint="@string/grado">
 
                     <AutoCompleteTextView
                         android:id="@+id/etGrado"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:hint="@string/grado"
                         android:inputType="none" />
                 </com.google.android.material.textfield.TextInputLayout>
 
@@ -123,12 +126,13 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
-                    android:hint="Especialidad">
+                    android:hint="@string/especialidad">
 
                     <AutoCompleteTextView
                         android:id="@+id/etEsp"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:hint="@string/especialidad"
                         android:inputType="none" />
                 </com.google.android.material.textfield.TextInputLayout>
 
@@ -138,7 +142,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
-                    android:hint="Nombre del técnico">
+                    android:hint="@string/layout_nombre_del_tecnico">
 
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/etTecnicoNombre"
@@ -168,7 +172,7 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Datos complementarios"
+                    android:text="@string/layout_datos_complementarios"
                     android:textColor="@color/preflight_text_primary"
                     android:textSize="16sp"
                     android:textStyle="bold" />
@@ -177,7 +181,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="Horas y matrícula del técnico para el PDF y la bitácora de inspección."
+                    android:text="@string/layout_preflight_new_horas_y_matricula_del_tecnico_para_el"
                     android:textColor="@color/preflight_text_secondary"
                     android:textSize="13sp" />
 
@@ -187,7 +191,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="14dp"
-                    android:hint="Hs. Totales">
+                    android:hint="@string/layout_hs_totales">
 
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/etHsTot"
@@ -202,7 +206,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
-                    android:hint="Hs. Disp.">
+                    android:hint="@string/layout_hs_disp">
 
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/etHsDisp"
@@ -217,7 +221,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
-                    android:hint="Matrícula (técnico)">
+                    android:hint="@string/layout_matricula_tecnico">
 
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/etMatTec"

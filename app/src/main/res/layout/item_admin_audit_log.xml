@@ -37,7 +37,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Detalle" />
+            android:text="@string/detalle" />
 
         <Button
             android:id="@+id/btnRollback"
@@ -45,7 +45,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:layout_marginStart="10dp"
-            android:text="Rollback"
+            android:text="@string/layout_rollback"
             android:visibility="gone" />
     </LinearLayout>
 

@@ -1,29 +1,34 @@
 package com.cabgon.blackhawk.ai.update
 
+import com.cabgon.blackhawk.content.InstalledMetadata
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import android.content.Context
-import android.util.Log
-import com.cabgon.blackhawk.util.DownloadedFileCommit
 import com.cabgon.blackhawk.ai.await
+import com.cabgon.blackhawk.content.ContentOtaPolicy
 import com.cabgon.blackhawk.data.PackageManager
+import com.cabgon.blackhawk.util.AppLog
+import com.cabgon.blackhawk.util.DownloadedFileCommit
 import com.google.firebase.Firebase
 import com.google.firebase.remoteconfig.FirebaseRemoteConfig
 import com.google.firebase.remoteconfig.remoteConfig
 import com.google.firebase.remoteconfig.remoteConfigSettings
-import com.google.firebase.storage.storage
 import com.google.firebase.storage.FileDownloadTask
 import com.google.firebase.storage.OnProgressListener
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
+import com.google.firebase.storage.storage
 import java.io.File
-import java.security.MessageDigest
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 
 object AiUpdateManager {
+
+    private val updateLock = Mutex()
 
     private const val TAG = "AiUpdateManager"
 
@@ -86,32 +91,38 @@ object AiUpdateManager {
             PackageManager.Pkg.IADS -> spec.indexes?.iads
             PackageManager.Pkg.SIKORSKY -> spec.indexes?.sikorsky
         } ?: return@withContext 0L
+        val validated = artifact.metadata?.let {
+            ContentOtaPolicy.validate(it, ContentOtaPolicy.AI_INDEX_PREFIXES)
+        } ?: return@withContext null
 
-        val outFile = ragIndexFile(context, pkg)
-        val expectedBytes = artifact.bytes?.takeIf { it > 0L }
-        val expectedSha = artifact.sha256?.trim()?.takeIf { it.isNotEmpty() }
+        val outFile = cachedIndexFile(context, PackageManager.indexAssetPath(pkg))
         val prefs = sp(context)
         val localVersion = prefs.getLong(
             if (pkg == PackageManager.Pkg.IADS) KEY_IADS_VERSION else KEY_SIKORSKY_VERSION,
             0L
         )
 
-        val current = outFile.isFile && outFile.length() > 0L &&
-                (expectedBytes == null || outFile.length() == expectedBytes) &&
-                if (expectedSha != null) {
-                    runCatching { sha256(outFile) }
-                        .getOrNull()?.equals(expectedSha, ignoreCase = true) == true
-                } else {
-                    artifact.version <= localVersion
-                }
+        if (ContentOtaPolicy.isDowngrade(localVersion, validated.version)) return@withContext null
+        val current = ContentOtaPolicy.isCurrent(
+            outFile, localVersion, validated.version, validated.bytes, validated.sha256
+        )
 
-        if (current) 0L else expectedBytes
+        // A pending index without a published size has an unknown download estimate.
+        if (current) 0L else validated.bytes
     }
 
     suspend fun checkAndUpdateForPackage(
         context: Context,
         pkg: PackageManager.Pkg?,
         emit: ((Event) -> Unit)? = null
+    ): Result = updateLock.withLock {
+        updateLocked(context, pkg, emit)
+    }
+
+    private suspend fun updateLocked(
+        context: Context,
+        pkg: PackageManager.Pkg?,
+        emit: ((Event) -> Unit)?
     ): Result = withContext(Dispatchers.IO) {
 
         val events = mutableListOf<Event>()
@@ -120,19 +131,24 @@ object AiUpdateManager {
             emit?.invoke(e)
         }
 
+        val localOutFile = pkg?.let { cachedIndexFile(context, PackageManager.indexAssetPath(it)) }
+        localOutFile?.let { file ->
+            DownloadedFileCommit.cleanupOrphans(context.filesDir, namePrefix = "${file.name}.")
+        }
+
         push(Event.Checking)
 
         // 1) Remote Config (flags + canal)
         val rc = initRemoteConfig()
         try { rc.fetchAndActivate().await() } catch (e: CancellationException) { throw e }
-        catch (e: Exception) { Log.w(TAG, "RemoteConfig fetch failed: ${e.message}") }
+        catch (e: Exception) { AppLog.w(TAG, "Remote Config fetch failed", e) }
         currentCoroutineContext().ensureActive()
 
         val otaEnabled = rc.getBoolean(RC_OTA_ENABLED)
         val force = rc.getBoolean(RC_OTA_FORCE)
         val channel = rc.getString(RC_CHANNEL_DEFAULT).trim().ifBlank { "stable" }
         push(Event.ChannelSelected(channel))
-        Log.d(TAG, "RC: ota_enabled=$otaEnabled ota_force=$force channel=$channel")
+        AppLog.d(TAG, "Loaded content options from Remote Config")
 
         if (!otaEnabled) {
             push(Event.Skipped("OTA deshabilitado por Remote Config."))
@@ -156,11 +172,11 @@ object AiUpdateManager {
             )
         }
 
-        Log.d(TAG, "FS: channel=$channel minAppVersionCode=${spec.minAppVersionCode} hasIndexes=${spec.indexes != null}")
+        AppLog.d(TAG, "Loaded cloud content channel")
 
         // Informativo
         spec.minAppVersionCode?.let { minVc ->
-            Log.d(TAG, "Channel '$channel' minAppVersionCode=$minVc")
+            AppLog.d(TAG, "Loaded minimum app version for content channel")
         }
 
         var updatedIndex = false
@@ -185,71 +201,54 @@ object AiUpdateManager {
                 val lastKey = if (pkg == PackageManager.Pkg.IADS) KEY_LAST_UPDATE_AT_IADS else KEY_LAST_UPDATE_AT_SIKORSKY
 
                 val localVer = sp.getLong(localKey, 0L)
-                val localSha = sp.getString(localShaKey, null)
-                val outFile = ragIndexFile(context, pkg)
-                val expectedSha = artifact.sha256?.trim()?.takeIf { it.isNotEmpty() }
-                val expectedBytes = artifact.bytes?.takeIf { it > 0L }
-                val fileHasExpectedSize = outFile.isFile && outFile.length() > 0L &&
-                        (expectedBytes == null || outFile.length() == expectedBytes)
-                val localShaMatches = if (!fileHasExpectedSize || expectedSha == null) {
-                    false
-                } else if (localSha.equals(expectedSha, ignoreCase = true)) {
-                    true
-                } else {
-                    runCatching { sha256(outFile).equals(expectedSha, ignoreCase = true) }
-                        .getOrDefault(false)
+                val outFile = checkNotNull(localOutFile)
+                val validated = artifact.metadata?.let {
+                    ContentOtaPolicy.validate(it, ContentOtaPolicy.AI_INDEX_PREFIXES)
                 }
-                val upToDateReason = when {
-                    localShaMatches -> "verified local SHA-256"
-                    expectedSha == null && fileHasExpectedSize && artifact.version <= localVer ->
-                        "saved version and size"
-                    else -> null
-                }
+                val upToDate = validated?.let {
+                    !ContentOtaPolicy.isDowngrade(localVer, it.version) &&
+                        ContentOtaPolicy.isCurrent(outFile, localVer, it.version, it.bytes, it.sha256)
+                } == true
 
-                Log.d(
-                    TAG,
-                    "INDEX(${pkg.name}): localVer=$localVer remoteVer=${artifact.version} path=${artifact.storagePath} bytes=${artifact.bytes} sha=${shaShort(artifact.sha256)} localSha=${shaShort(localSha)} outFile=${fileInfo(outFile)}"
-                )
+                AppLog.d(TAG, "Checked the local search index version")
 
-                if (upToDateReason != null) {
-                    sp.edit()
-                        .putLong(localKey, maxOf(localVer, artifact.version))
-                        .putString(localShaKey, expectedSha)
-                        .commit()
-                    Log.d(TAG, "INDEX(${pkg.name}): skip download reason=$upToDateReason")
+                if (validated == null) {
+                    push(Event.Error("Índice RAG (${pkg.name})", "Metadata OTA incompleta o ruta inválida"))
+                    if (force) forceBlocked = true
+                } else if (ContentOtaPolicy.isDowngrade(localVer, validated.version)) {
+                    push(Event.Error("Índice RAG (${pkg.name})", "La versión remota es anterior a la local"))
+                    if (force) forceBlocked = true
+                } else if (upToDate) {
+                    AppLog.d(TAG, "Skipping current search index")
                     push(Event.UpToDate("Índice RAG (${pkg.name})"))
                 } else {
-                    Log.d(TAG, "INDEX(${pkg.name}): download required reason=${when {
-                        !outFile.isFile -> "file missing"
-                        expectedBytes != null && outFile.length() != expectedBytes -> "size mismatch"
-                        expectedSha != null -> "SHA-256 mismatch or newer content"
-                        artifact.version > localVer -> "remote version is newer"
-                        else -> "local artifact not verified"
-                    }}")
+                    AppLog.d(TAG, "The search index needs to be downloaded")
                     push(Event.Downloading("Índice RAG (${pkg.name})"))
+                    val installed = InstalledMetadata(sp, localKey)
                     val ok = downloadStorageObject(
-                        context = context,
-                        storagePath = artifact.storagePath,
+                        storagePath = validated.storagePath,
                         outFile = outFile,
-                        minBytes = artifact.bytes ?: 500_000L,
-                        sha256 = artifact.sha256,
+                        expectedBytes = validated.bytes,
+                        sha256 = validated.sha256,
                         push = ::push,
-                        what = "Índice RAG (${pkg.name})"
-                    )
+                        what = "Índice RAG (${pkg.name})",
+                        installed = installed
+                    ) {
+                        installed.acknowledge(localKey, localShaKey, lastKey) {
+                            putLong(localKey, validated.version)
+                            putString(localShaKey, validated.sha256)
+                            putLong(lastKey, System.currentTimeMillis())
+                        }
+                    }
 
                     if (ok) {
-                        sp.edit()
-                            .putLong(localKey, artifact.version)
-                            .putString(localShaKey, expectedSha)
-                            .putLong(lastKey, System.currentTimeMillis())
-                            .apply()
 
                         updatedIndex = true
                         push(Event.Applied("Índice RAG (${pkg.name})"))
-                        Log.d(TAG, "INDEX(${pkg.name}): applied remoteVer=${artifact.version} outFile=${fileInfo(ragIndexFile(context, pkg))}")
+                        AppLog.d(TAG, "Applied the search index")
                     } else {
                         push(Event.Error("Índice RAG (${pkg.name})", "Descarga/verificación falló"))
-                        Log.w(TAG, "INDEX(${pkg.name}): failed remoteVer=${artifact.version} outFile=${fileInfo(outFile)}")
+                        AppLog.w(TAG, "Search index update failed")
                         if (force) forceBlocked = true
                     }
                 }
@@ -282,89 +281,50 @@ object AiUpdateManager {
     private fun sp(ctx: Context) =
         ctx.getSharedPreferences(SP_FILE, Context.MODE_PRIVATE)
 
-    private fun ragIndexFile(ctx: Context, pkg: PackageManager.Pkg): File {
-        val fileName = PackageManager.indexAssetPath(pkg).substringAfterLast("/")
-        return File(ctx.filesDir, fileName).also(DownloadedFileCommit::recover)
+    internal fun cachedIndexFile(ctx: Context, indexAssetPath: String): File {
+        val fileName = indexAssetPath.substringAfterLast("/")
+        val versionKey = when (fileName) {
+            PackageManager.indexAssetPath(PackageManager.Pkg.IADS).substringAfterLast("/") -> KEY_IADS_VERSION
+            PackageManager.indexAssetPath(PackageManager.Pkg.SIKORSKY).substringAfterLast("/") -> KEY_SIKORSKY_VERSION
+            else -> null
+        }
+        val file = File(ctx.filesDir, fileName)
+        val journal = versionKey?.let { InstalledMetadata(sp(ctx), it) }
+        DownloadedFileCommit.recover(file, journal)
+        return file
     }
 
     private suspend fun downloadStorageObject(
-        context: Context,
         storagePath: String,
         outFile: File,
-        minBytes: Long,
+        expectedBytes: Long?,
         sha256: String?,
         push: (Event) -> Unit,
-        what: String
-    ): Boolean = withContext(Dispatchers.IO) {
-
+        what: String,
+        installed: InstalledMetadata,
+        onCommitted: () -> Unit
+    ): Boolean = try {
         val ref = Firebase.storage.reference.child(storagePath)
-
-        val parent = outFile.parentFile ?: context.filesDir
-        parent.mkdirs()
-        val tmp = File.createTempFile(outFile.name + ".", ".part", parent)
-
-        try {
-            runCatching {
-                if (tmp.exists()) tmp.delete()
-
-                ref.getFile(tmp).awaitWithProgress(onCanceled = { tmp.delete() }) { transferred, total ->
-                    val progress = if (total > 0L) {
-                        (transferred.toFloat() / total.toFloat()).coerceIn(0f, 1f)
-                    } else {
-                        0f
-                    }
-                    push(Event.Downloading(what, progress, transferred, total))
+        ContentOtaPolicy.downloadAndCommit(
+            outFile, expectedBytes, sha256,
+            download = { part ->
+                ref.getFile(part).awaitWithProgress(onCanceled = { part.delete() }) { transferred, total ->
+                    val fraction = if (total > 0) (transferred.toFloat() / total).coerceIn(0f, 1f) else 0f
+                    push(Event.Downloading(what, fraction, transferred, total))
                 }
-
-                if (!tmp.exists() || tmp.length() < minBytes) {
-                    Log.w(TAG, "Downloaded file too small (${tmp.length()}) for $what; minBytes=$minBytes")
-                    tmp.delete()
-                    return@withContext false
-                }
-
                 push(Event.Verifying(what))
-
-                if (!sha256.isNullOrBlank()) {
-                    val got = sha256(tmp)
-                    if (!got.equals(sha256, ignoreCase = true)) {
-                        Log.w(TAG, "SHA256 mismatch for $what. expected=${shaShort(sha256)} got=${shaShort(got)}")
-                        tmp.delete()
-                        return@withContext false
-                    }
-                }
-
-                currentCoroutineContext().ensureActive()
-                DownloadedFileCommit.commit(tmp, outFile)
-
-                outFile.exists() && outFile.length() >= minBytes
-            }.getOrElse { error ->
-                if (error is CancellationException) throw error
-                Log.w(TAG, "downloadStorageObject failed for $what: ${error.message}")
-                if (tmp.exists()) tmp.delete()
-                false
-            }
-        } finally {
-            if (tmp.exists()) tmp.delete()
-        }
+            },
+            journal = installed,
+            onCommitted = onCommitted
+        )
+        true
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Exception) {
+        AppLog.w(TAG, "Content download from Storage failed", error)
+        false
     }
 
-    private fun sha256(file: File): String {
-        val md = MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buf = ByteArray(DEFAULT_BUFFER_SIZE)
-            while (true) {
-                val n = input.read(buf)
-                if (n <= 0) break
-                md.update(buf, 0, n)
-            }
-        }
-        return md.digest().joinToString("") { "%02x".format(it) }
-    }
-
-    // Helpers de trazabilidad
-    private fun shaShort(s: String?): String = s?.take(8)?.plus("…") ?: "null"
-    private fun fileInfo(f: File): String =
-        "exists=${f.exists()} size=${if (f.exists()) f.length() else 0} path=${f.absolutePath}"
 }
 
 private suspend fun FileDownloadTask.awaitWithProgress(

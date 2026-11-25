@@ -17,8 +17,9 @@
         android:paddingStart="4dp"
         android:paddingEnd="8dp"
         app:navigationIconTint="@color/enruta_header_on"
-        app:title="En Ruta detalle"
-        app:titleTextColor="@color/enruta_header_on" />
+        app:title="@string/layout_en_ruta_detalle"
+        app:titleTextColor="@color/enruta_header_on"
+        app:navigationContentDescription="@string/layout_enruta_navigate_back" />
 
     <androidx.coordinatorlayout.widget.CoordinatorLayout
         android:layout_width="match_parent"
@@ -64,7 +65,7 @@
                             android:paddingTop="5dp"
                             android:paddingEnd="10dp"
                             android:paddingBottom="5dp"
-                            android:text="Seguimiento operativo"
+                            android:text="@string/layout_seguimiento_operativo"
                             android:textAllCaps="true"
                             android:textColor="@color/enruta_text_secondary"
                             android:textSize="11sp"
@@ -77,7 +78,6 @@
                             android:layout_marginTop="14dp"
                             android:ellipsize="end"
                             android:maxLines="2"
-                            android:text="UH-60L Mat. 1091"
                             android:textColor="@color/enruta_text_primary"
                             android:textSize="24sp"
                             android:textStyle="bold"
@@ -88,7 +88,6 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
-                            android:text="07/04/2026 12:41"
                             android:textColor="@color/enruta_text_secondary"
                             android:textSize="14sp"
                             tools:text="07/04/2026 12:41" />
@@ -103,7 +102,6 @@
                             android:paddingTop="5dp"
                             android:paddingEnd="10dp"
                             android:paddingBottom="5dp"
-                            android:text="Categoría: A"
                             android:textColor="@color/enruta_text_secondary"
                             android:textSize="12sp"
                             android:textStyle="bold"
@@ -114,7 +112,6 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="12dp"
-                            android:text="Ubicación: B.A.M. No. 2 Ixtepec"
                             android:textColor="@color/enruta_text_primary"
                             android:textSize="15sp"
                             android:textStyle="bold"
@@ -125,7 +122,6 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
-                            android:text="Horas disponibles: 0.0 hs"
                             android:textColor="@color/enruta_text_secondary"
                             android:textSize="13sp"
                             tools:text="Horas disponibles: 11.2 hs" />
@@ -197,7 +193,7 @@
                         android:paddingTop="6dp"
                         android:paddingEnd="12dp"
                         android:paddingBottom="6dp"
-                        android:text="Visualización"
+                        android:text="@string/layout_visualizacion"
                         android:textColor="@color/enruta_text_secondary"
                         android:textSize="12sp"
                         android:textStyle="bold" />
@@ -221,7 +217,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Horas y margen"
+                                android:text="@string/layout_horas_y_margen"
                                 android:textColor="@color/enruta_text_primary"
                                 android:textSize="17sp"
                                 android:textStyle="bold" />
@@ -231,7 +227,6 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="12dp"
-                                android:text="Horas de vuelo: 0.0 hs&#10;Horas totales: 0.0 hs&#10;Horas disponibles: 0.0 hs"
                                 android:textColor="@color/enruta_text_primary"
                                 android:textSize="14sp"
                                 tools:text="Horas de vuelo: 2.8 hs&#10;Horas totales: 3848.8 hs&#10;Horas disponibles: 11.2 hs" />
@@ -246,7 +241,6 @@
                                 android:paddingTop="6dp"
                                 android:paddingEnd="12dp"
                                 android:paddingBottom="6dp"
-                                android:text="Para inspección: 120 hrs"
                                 android:textColor="@color/enruta_text_secondary"
                                 android:textSize="13sp"
                                 android:textStyle="bold"
@@ -257,7 +251,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="12dp"
-                                android:text="Técnico: —"
+                                android:text="@string/tecnico"
                                 android:textColor="@color/enruta_text_secondary"
                                 android:textSize="13sp"
                                 android:visibility="gone"
@@ -284,7 +278,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Motor 1"
+                                android:text="@string/layout_motor_1"
                                 android:textColor="@color/enruta_text_primary"
                                 android:textSize="17sp"
                                 android:textStyle="bold" />
@@ -319,7 +313,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Motor 2"
+                                android:text="@string/layout_motor_2"
                                 android:textColor="@color/enruta_text_primary"
                                 android:textSize="17sp"
                                 android:textStyle="bold" />
@@ -354,7 +348,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="APU"
+                                android:text="@string/layout_apu"
                                 android:textColor="@color/enruta_text_primary"
                                 android:textSize="17sp"
                                 android:textStyle="bold" />
@@ -389,7 +383,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Recargas"
+                                android:text="@string/layout_recargas"
                                 android:textColor="@color/enruta_text_primary"
                                 android:textSize="17sp"
                                 android:textStyle="bold" />
@@ -399,7 +393,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="12dp"
-                                android:text="Sin recargas"
+                                android:text="@string/layout_sin_recargas"
                                 android:textColor="@color/enruta_text_secondary"
                                 android:textSize="14sp" />
                         </LinearLayout>
@@ -424,7 +418,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Reportes y observaciones"
+                                android:text="@string/layout_reportes_y_observaciones"
                                 android:textColor="@color/enruta_text_primary"
                                 android:textSize="17sp"
                                 android:textStyle="bold" />
@@ -434,7 +428,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="12dp"
-                                android:text="Sin reportes"
+                                android:text="@string/layout_sin_reportes"
                                 android:textColor="@color/enruta_text_secondary"
                                 android:textSize="14sp" />
                         </LinearLayout>
@@ -473,7 +467,7 @@
                             android:paddingTop="6dp"
                             android:paddingEnd="12dp"
                             android:paddingBottom="6dp"
-                            android:text="Actualización"
+                            android:text="@string/layout_actualizacion"
                             android:textColor="@color/enruta_text_secondary"
                             android:textSize="12sp"
                             android:textStyle="bold" />
@@ -497,7 +491,7 @@
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Datos generales"
+                                    android:text="@string/layout_datos_generales"
                                     android:textColor="@color/enruta_text_primary"
                                     android:textSize="17sp"
                                     android:textStyle="bold" />
@@ -506,7 +500,7 @@
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="14dp"
-                                    android:hint="Categoría"
+                                    android:hint="@string/layout_categoria"
                                     app:boxBackgroundColor="@color/enruta_surface"
                                     app:boxBackgroundMode="filled"
                                     app:boxCornerRadiusBottomEnd="18dp"
@@ -529,7 +523,7 @@
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="8dp"
-                                    android:hint="Ubicación"
+                                    android:hint="@string/ubicaci_n"
                                     app:boxBackgroundColor="@color/enruta_surface"
                                     app:boxBackgroundMode="filled"
                                     app:boxCornerRadiusBottomEnd="18dp"
@@ -551,7 +545,7 @@
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="8dp"
-                                    android:hint="Tipo de operación"
+                                    android:hint="@string/layout_tipo_de_operacion"
                                     app:boxBackgroundColor="@color/enruta_surface"
                                     app:boxBackgroundMode="filled"
                                     app:boxCornerRadiusBottomEnd="18dp"
@@ -590,7 +584,7 @@
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Horas"
+                                    android:text="@string/layout_horas"
                                     android:textColor="@color/enruta_text_primary"
                                     android:textSize="17sp"
                                     android:textStyle="bold" />
@@ -599,7 +593,7 @@
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="14dp"
-                                    android:hint="Horas de vuelo"
+                                    android:hint="@string/layout_horas_de_vuelo"
                                     app:boxBackgroundColor="@color/enruta_surface"
                                     app:boxBackgroundMode="filled"
                                     app:boxCornerRadiusBottomEnd="18dp"
@@ -621,7 +615,7 @@
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="8dp"
-                                    android:hint="Horas totales"
+                                    android:hint="@string/layout_horas_totales"
                                     app:boxBackgroundColor="@color/enruta_surface"
                                     app:boxBackgroundMode="filled"
                                     app:boxCornerRadiusBottomEnd="18dp"
@@ -643,7 +637,7 @@
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="8dp"
-                                    android:hint="Horas disponibles"
+                                    android:hint="@string/layout_horas_disponibles"
                                     app:boxBackgroundColor="@color/enruta_surface"
                                     app:boxBackgroundMode="filled"
                                     app:boxCornerRadiusBottomEnd="18dp"
@@ -665,7 +659,7 @@
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="8dp"
-                                    android:hint="Próxima inspección"
+                                    android:hint="@string/layout_proxima_inspeccion"
                                     app:boxBackgroundColor="@color/enruta_surface"
                                     app:boxBackgroundMode="filled"
                                     app:boxCornerRadiusBottomEnd="18dp"
@@ -705,7 +699,7 @@
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Motor 1"
+                                    android:text="@string/layout_motor_1"
                                     android:textColor="@color/enruta_text_primary"
                                     android:textSize="17sp"
                                     android:textStyle="bold" />
@@ -714,7 +708,7 @@
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="14dp"
-                                    android:hint="LCF1"
+                                    android:hint="@string/layout_lcf1"
                                     app:boxBackgroundColor="@color/enruta_surface"
                                     app:boxBackgroundMode="filled"
                                     app:boxCornerRadiusBottomEnd="18dp"
@@ -736,7 +730,7 @@
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="8dp"
-                                    android:hint="LCF2"
+                                    android:hint="@string/layout_lcf2"
                                     app:boxBackgroundColor="@color/enruta_surface"
                                     app:boxBackgroundMode="filled"
                                     app:boxCornerRadiusBottomEnd="18dp"
@@ -758,7 +752,7 @@
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="8dp"
-                                    android:hint="Index"
+                                    android:hint="@string/layout_index"
                                     app:boxBackgroundColor="@color/enruta_surface"
                                     app:boxBackgroundMode="filled"
                                     app:boxCornerRadiusBottomEnd="18dp"
@@ -780,7 +774,7 @@
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="8dp"
-                                    android:hint="Horas"
+                                    android:hint="@string/layout_horas"
                                     app:boxBackgroundColor="@color/enruta_surface"
                                     app:boxBackgroundMode="filled"
                                     app:boxCornerRadiusBottomEnd="18dp"
@@ -819,7 +813,7 @@
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Motor 2"
+                                    android:text="@string/layout_motor_2"
                                     android:textColor="@color/enruta_text_primary"
                                     android:textSize="17sp"
                                     android:textStyle="bold" />
@@ -828,7 +822,7 @@
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="14dp"
-                                    android:hint="LCF1"
+                                    android:hint="@string/layout_lcf1"
                                     app:boxBackgroundColor="@color/enruta_surface"
                                     app:boxBackgroundMode="filled"
                                     app:boxCornerRadiusBottomEnd="18dp"
@@ -850,7 +844,7 @@
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="8dp"
-                                    android:hint="LCF2"
+                                    android:hint="@string/layout_lcf2"
                                     app:boxBackgroundColor="@color/enruta_surface"
                                     app:boxBackgroundMode="filled"
                                     app:boxCornerRadiusBottomEnd="18dp"
@@ -872,7 +866,7 @@
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="8dp"
-                                    android:hint="Index"
+                                    android:hint="@string/layout_index"
                                     app:boxBackgroundColor="@color/enruta_surface"
                                     app:boxBackgroundMode="filled"
                                     app:boxCornerRadiusBottomEnd="18dp"
@@ -894,7 +888,7 @@
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="8dp"
-                                    android:hint="Horas"
+                                    android:hint="@string/layout_horas"
                                     app:boxBackgroundColor="@color/enruta_surface"
                                     app:boxBackgroundMode="filled"
                                     app:boxCornerRadiusBottomEnd="18dp"
@@ -933,7 +927,7 @@
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="APU"
+                                    android:text="@string/layout_apu"
                                     android:textColor="@color/enruta_text_primary"
                                     android:textSize="17sp"
                                     android:textStyle="bold" />
@@ -942,7 +936,7 @@
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="14dp"
-                                    android:hint="Horas"
+                                    android:hint="@string/layout_horas"
                                     app:boxBackgroundColor="@color/enruta_surface"
                                     app:boxBackgroundMode="filled"
                                     app:boxCornerRadiusBottomEnd="18dp"
@@ -964,7 +958,7 @@
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="8dp"
-                                    android:hint="Eventos"
+                                    android:hint="@string/layout_eventos"
                                     app:boxBackgroundColor="@color/enruta_surface"
                                     app:boxBackgroundMode="filled"
                                     app:boxCornerRadiusBottomEnd="18dp"
@@ -1010,7 +1004,7 @@
                                         android:layout_width="0dp"
                                         android:layout_height="wrap_content"
                                         android:layout_weight="1"
-                                        android:text="Recargas"
+                                        android:text="@string/layout_recargas"
                                         android:textColor="@color/enruta_text_primary"
                                         android:textSize="17sp"
                                         android:textStyle="bold" />
@@ -1020,7 +1014,7 @@
                                         style="?attr/materialButtonOutlinedStyle"
                                         android:layout_width="wrap_content"
                                         android:layout_height="wrap_content"
-                                        android:text="Agregar"
+                                        android:text="@string/layout_agregar"
                                         android:textAllCaps="false"
                                         android:textColor="@color/enruta_text_primary"
                                         app:cornerRadius="16dp"
@@ -1057,7 +1051,7 @@
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Reportes y observaciones"
+                                    android:text="@string/layout_reportes_y_observaciones"
                                     android:textColor="@color/enruta_text_primary"
                                     android:textSize="17sp"
                                     android:textStyle="bold" />
@@ -1066,7 +1060,7 @@
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="14dp"
-                                    android:hint="Reportes"
+                                    android:hint="@string/layout_reportes"
                                     app:boxBackgroundColor="@color/enruta_surface"
                                     app:boxBackgroundMode="filled"
                                     app:boxCornerRadiusBottomEnd="18dp"
@@ -1097,7 +1091,7 @@
                     android:layout_marginTop="10dp"
                     android:layout_marginEnd="16dp"
                     android:layout_marginBottom="16dp"
-                    android:text="Guardar cambios"
+                    android:text="@string/layout_guardar_cambios"
                     android:textAllCaps="false"
                     android:textColor="@android:color/white"
                     android:textStyle="bold"

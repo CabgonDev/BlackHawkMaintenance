@@ -3,7 +3,6 @@ package com.cabgon.blackhawk.ui
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
-import android.util.Log
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.addCallback
@@ -11,17 +10,18 @@ import androidx.appcompat.app.ActionBarDrawerToggle
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.graphics.drawable.DrawableCompat
 import androidx.core.view.GravityCompat
+import androidx.core.view.ViewGroupCompat
+import androidx.core.view.WindowCompat
 import androidx.drawerlayout.widget.DrawerLayout
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
-import com.cabgon.blackhawk.BuildConfig
 import com.cabgon.blackhawk.R
 import com.cabgon.blackhawk.content.frequencies.FrequenciesFragment
 import com.cabgon.blackhawk.content.generalities.GeneralitiesFragment
-import com.cabgon.blackhawk.data.user.UserSessionStore
-import com.cabgon.blackhawk.data.user.AuthStateCleaner
 import com.cabgon.blackhawk.data.user.AppPresenceReporter
+import com.cabgon.blackhawk.data.user.AuthStateCleaner
 import com.cabgon.blackhawk.data.user.DeviceBindingStore
+import com.cabgon.blackhawk.data.user.UserSessionStore
 import com.cabgon.blackhawk.databinding.ActivityMainBinding
 import com.cabgon.blackhawk.ui.admin.AdminHomeFragment
 import com.cabgon.blackhawk.ui.enruta.EnRutaListFragment
@@ -32,6 +32,7 @@ import com.cabgon.blackhawk.ui.fragments.PartNumbersFragment
 import com.cabgon.blackhawk.ui.fragments.PreflightListFragment
 import com.cabgon.blackhawk.ui.gallery.GalleryFragment
 import com.cabgon.blackhawk.ui.pdf.PdfViewerActivity
+import com.cabgon.blackhawk.util.AppLog
 import com.cabgon.blackhawk.util.LogoutBus
 import com.cabgon.blackhawk.util.Prefs
 import com.cabgon.blackhawk.util.Roles
@@ -120,7 +121,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         b = ActivityMainBinding.inflate(layoutInflater)
+        WindowCompat.enableEdgeToEdge(window)
+        applyBrandSystemBars()
+        ViewGroupCompat.installCompatInsetsDispatch(b.root)
         setContentView(b.root)
+        b.mainContent.applySafeAreaPadding(includeIme = true)
+        b.drawerContent.applySystemBarMargins(includeBottom = false)
 
         setupToolbarAndDrawer()
         setupBackDispatcher()
@@ -135,13 +141,7 @@ class MainActivity : AppCompatActivity() {
         val isModeratorPlus = Roles.isAtLeast(role, Roles.MODERATOR)
         val lastMainSection = Prefs.getLastMainSection(this)
 
-        if (BuildConfig.DEBUG) {
-            Log.d(
-                "ROLE",
-                "MainActivity role='$role' level=${Roles.level(role)} " +
-                        "isModeratorPlus=$isModeratorPlus isAdminOrDev=$isAdminOrDev"
-            )
-        }
+        AppLog.d("MainActivity", "Resolved navigation access")
 
         b.navView.menu.findItem(R.id.nav_admin_panel)?.isVisible = isModeratorPlus
 
