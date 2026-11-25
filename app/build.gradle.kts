@@ -184,7 +184,7 @@ dependencies {
     implementation(libs.firebase.storage.ktx)
     implementation(libs.firebase.remoteconfig.ktx)
     implementation(libs.firebase.functions.ktx)
-    implementation(libs.firebase.appcheck.playintegrity)
+    implementation(libs.firebase.appcheck.recaptcha)
 
     implementation(libs.swiperefreshlayout)
     implementation(libs.localbroadcastmanager)

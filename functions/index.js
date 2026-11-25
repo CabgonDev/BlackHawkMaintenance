@@ -13,7 +13,7 @@ const {
 
 admin.initializeApp();
 
-exports.pingAuth = functions.https.onCall(async (data, context) => {
+exports.pingAuth = functions.https.onCall({enforceAppCheck: true}, async (data, context) => {
   // Diagnostic only. Never echo tokens, UID values, or arbitrary payload keys.
   return {
     hasAuth: !!context.auth,
@@ -33,7 +33,7 @@ function getBearerToken(context) {
   return match ? match[1].trim() : "";
 }
 
-exports.issueDeviceChallenge = functions.https.onCall(async (request) => {
+exports.issueDeviceChallenge = functions.https.onCall({enforceAppCheck: true}, async (request) => {
   const auth = request?.auth;
   if (!auth?.uid) {
     throw new functions.https.HttpsError("unauthenticated", "Auth requerida.");
@@ -176,7 +176,7 @@ async function verifyDeviceProof(request, {
  * Binds one non-exportable Android Keystore public key to an approved account.
  * The UID always comes from Firebase Auth; it is never accepted from JSON.
  */
-exports.claimDevice = functions.https.onCall(async (request) => {
+exports.claimDevice = functions.https.onCall({enforceAppCheck: true}, async (request) => {
   const data = request.data;
   const auth = request.auth;
   const logClaimDevice = (event, fields = {}) => {
@@ -321,7 +321,7 @@ exports.claimDevice = functions.https.onCall(async (request) => {
  * presence. The UID and timestamp are always server-controlled; the client
  * can only report its build metadata for its own approved profile.
  */
-exports.reportAppPresence = functions.https.onCall(async (request) => {
+exports.reportAppPresence = functions.https.onCall({enforceAppCheck: true}, async (request) => {
   const data = request?.data;
   const auth = request?.auth;
   if (!auth?.uid) {
@@ -372,7 +372,7 @@ exports.reportAppPresence = functions.https.onCall(async (request) => {
  * Releases the authenticated account's device binding after proving possession
  * of the currently bound Android Keystore key.
  */
-exports.releaseDevice = functions.https.onCall(async (request) => {
+exports.releaseDevice = functions.https.onCall({enforceAppCheck: true}, async (request) => {
   const auth = request.auth;
   if (!auth?.uid) {
     throw new functions.https.HttpsError("unauthenticated", "Auth requerida.");
@@ -470,7 +470,7 @@ exports.releaseDevice = functions.https.onCall(async (request) => {
  * deliberately separate from claimDevice: it requires a recent password
  * authentication and the continuity hash recorded by the previous key.
  */
-exports.rebindDevice = functions.https.onCall(async (request) => {
+exports.rebindDevice = functions.https.onCall({enforceAppCheck: true}, async (request) => {
   const auth = request.auth;
   const logRebind = (event, fields = {}) => console.log(`[rebindDevice] ${event}`, fields);
   logRebind("request received", { authValid: Boolean(auth?.uid) });
@@ -588,7 +588,7 @@ exports.rebindDevice = functions.https.onCall(async (request) => {
  * Callable: adminSuspendUser
  * Input: { targetUid: string, reason: string, idToken?: string }
  */
-exports.adminSuspendUser = functions.https.onCall(async (data, context) => {
+exports.adminSuspendUser = functions.https.onCall({enforceAppCheck: true}, async (data, context) => {
   const payload = pickPayload(data);
 
   // Logs mínimos para ver si está llegando lo que esperamos
