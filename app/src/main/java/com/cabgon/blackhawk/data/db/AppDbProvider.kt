@@ -29,24 +29,14 @@ object AppDbProvider {
             AppDatabase::class.java,
             "blackhawk.db"          // nombre único para la BD central
         )
-            .addMigrations(MIGRATION_9_10, MIGRATION_10_11)
-            .fallbackToDestructiveMigration(dropAllTables = true)
+            .addMigrations(*AppDbMigrations.ALL)
             .build()
     }
 
-    private val MIGRATION_9_10 = object : Migration(9, 10) {
-        override fun migrate(db: SupportSQLiteDatabase) {
-            // Chat IA ya no forma parte de la app. Solo se eliminan sus tablas.
-            db.execSQL("DROP TABLE IF EXISTS `chat_sources`")
-            db.execSQL("DROP TABLE IF EXISTS `chat_messages`")
-            db.execSQL("DROP TABLE IF EXISTS `chat_sessions`")
-        }
-    }
-
-    private val MIGRATION_10_11 = object : Migration(10, 11) {
-        override fun migrate(db: SupportSQLiteDatabase) {
-            db.execSQL("ALTER TABLE `en_ruta_status` ADD COLUMN `lastEditorGrade` TEXT")
-            db.execSQL("ALTER TABLE `en_ruta_status` ADD COLUMN `lastEditorName` TEXT")
+    fun close() {
+        synchronized(this) {
+            instance?.close()
+            instance = null
         }
     }
 }

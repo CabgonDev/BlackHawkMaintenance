@@ -35,13 +35,14 @@ class PreflightRemoteSync(
     suspend fun syncDirtyInspections(userId: String) {
         if (userId.isBlank()) return
 
-        val dirtyList = dao.getDirtyInspections()
+        val dirtyList = dao.getDirtyInspections(userId)
         if (dirtyList.isEmpty()) return
 
         val syncTimestamp = System.currentTimeMillis()
 
         for (row in dirtyList) {
             val ins = row.inspection
+            if (ins.ownerUid != userId) continue
             val items = row.items
 
             // Extras desde el JSON sidecar (igual que en PreflightRepository)
@@ -49,6 +50,7 @@ class PreflightRemoteSync(
 
             val data = hashMapOf<String, Any?>(
                 "userId" to userId,
+                "ownerUid" to userId,
                 "fechaEpochMillis" to ins.fechaEpochMillis,
                 "matricula" to ins.matricula,
                 "nombre" to ins.nombre,
@@ -125,6 +127,8 @@ class PreflightRemoteSync(
             .await()
 
         for (doc in snapshot.documents) {
+            val remoteOwner = doc.getString("ownerUid") ?: doc.getString("userId")
+            if (remoteOwner != userId) continue
             val syncId = doc.id
             val remoteLastModified = doc.getLong("lastModified") ?: 0L
             val remoteFecha = doc.getLong("fechaEpochMillis") ?: 0L
@@ -136,7 +140,7 @@ class PreflightRemoteSync(
             val itemsRaw = doc.get("items") as? List<Map<String, Any?>> ?: emptyList()
 
             // ¿Existe ya localmente esta inspección (por syncId)?
-            val local = dao.getInspectionBySyncId(syncId)
+            val local = dao.getInspectionBySyncId(syncId, userId)
 
             if (local == null) {
                 // No existe localmente -> insertar nueva inspección + ítems + extras
@@ -148,7 +152,8 @@ class PreflightRemoteSync(
                     syncId = syncId,
                     lastModified = remoteLastModified,
                     dirty = false,
-                    originDeviceId = null
+                    originDeviceId = null,
+                    ownerUid = userId
                 )
 
                 val newId = dao.insertInspection(newEntity)
@@ -233,16 +238,20 @@ class PreflightRemoteSync(
      * - Se usa antes de borrar localmente.
      * - Si no existe syncId o falla el delete remoto, no revienta la app.
      */
-    suspend fun deleteRemoteByLocalId(localId: Long) {
+    suspend fun deleteRemoteByLocalId(localId: Long, userId: String) {
+        if (userId.isBlank()) return
         try {
-            val local = dao.getInspection(localId) ?: return
+            val local = dao.getInspection(localId, userId) ?: return
+            if (local.inspection.ownerUid != userId) return
             val syncId = local.inspection.syncId ?: return
             if (syncId.isBlank()) return
 
-            firestore.collection(COLLECTION_PREFLIGHT)
-                .document(syncId)
-                .delete()
-                .await()
+            val docRef = firestore.collection(COLLECTION_PREFLIGHT).document(syncId)
+            val remote = docRef.get().await()
+            if (!remote.exists()) return
+            val remoteOwner = remote.getString("ownerUid") ?: remote.getString("userId")
+            if (remoteOwner != userId) return
+            docRef.delete().await()
         } catch (_: Exception) {
             // Si falla el borrado remoto (offline, etc.), no tiramos la app.
             // En ese caso el doc remoto podría reaparecer en otra instalación,

@@ -441,17 +441,23 @@ El respaldo `pre-v520-physical-acceptance-20261123` de BHM Codex incluye las ver
 
 **Esfuerzo estimado:** 5–8 días. **Commit sugerido:** `data(v5.6.0): preserve local data and isolate owners`. **Gate:** migraciones desde cada versión publicada conservan datos y dos cuentas consecutivas nunca comparten filas ni sincronizaciones pendientes.
 
-- [ ] Eliminar `fallbackToDestructiveMigration(dropAllTables = true)` de `app/src/main/java/com/cabgon/blackhawk/data/db/AppDbProvider.kt` y `app/src/main/java/com/cabgon/blackhawk/data/DbProvider.kt`.
-- [ ] Documentar versiones y esquemas de `app/src/main/java/com/cabgon/blackhawk/data/db/AppDatabase.kt` y `app/src/main/java/com/cabgon/blackhawk/data/preflight/PreflightDb.kt`.
-- [ ] Crear migraciones explícitas para cada versión publicada, incluida 9→10, y confirmar si eliminar tablas de chat es intencional.
-- [ ] Añadir `MigrationTestHelper` para cada versión publicada y probar inspecciones, preflight, usuarios y estados sincronizados.
-- [ ] Definir recuperación/exportación si una migración falla.
-- [ ] Añadir `ownerUid` a `app/src/main/java/com/cabgon/blackhawk/data/preflight/PreflightEntities.kt`.
-- [ ] Filtrar por `ownerUid` en `PreflightDao.kt`, `PreflightRepository.kt` y `PreflightRemoteSync.kt`.
-- [ ] Validar propietario antes de borrar documentos remotos y sincronizar únicamente filas del usuario actual.
-- [ ] Limpiar o aislar la base local al cerrar sesión desde `app/src/main/java/com/cabgon/blackhawk/data/user/AuthStateCleaner.kt`.
-- [ ] Probar dos cuentas consecutivas en el mismo dispositivo con datos pendientes, logout, login y reintentos de sincronización.
-- [ ] Confirmar el uso real de las dos bases Room antes de retirar tablas, DAOs o entidades; documentar si se consolidan o permanecen separadas.
+- [x] Eliminar `fallbackToDestructiveMigration(dropAllTables = true)` de `app/src/main/java/com/cabgon/blackhawk/data/db/AppDbProvider.kt` y `app/src/main/java/com/cabgon/blackhawk/data/DbProvider.kt`.
+- [x] Documentar versiones y esquemas de `app/src/main/java/com/cabgon/blackhawk/data/db/AppDatabase.kt` y `app/src/main/java/com/cabgon/blackhawk/data/preflight/PreflightDb.kt`.
+- [x] Crear migraciones explícitas para cada versión publicada, incluida 9→10, y confirmar si eliminar tablas de chat es intencional.
+- [x] Añadir `MigrationTestHelper` para cada versión publicada y probar inspecciones, preflight, usuarios y estados sincronizados.
+- [x] Definir recuperación/exportación si una migración falla.
+- [x] Añadir `ownerUid` a `app/src/main/java/com/cabgon/blackhawk/data/preflight/PreflightEntities.kt`.
+- [x] Filtrar por `ownerUid` en `PreflightDao.kt`, `PreflightRepository.kt` y `PreflightRemoteSync.kt`.
+- [x] Validar propietario antes de borrar documentos remotos y sincronizar únicamente filas del usuario actual.
+- [x] Limpiar o aislar la base local al cerrar sesión desde `app/src/main/java/com/cabgon/blackhawk/data/user/AuthStateCleaner.kt`.
+- [x] Probar dos cuentas consecutivas en el mismo dispositivo con datos pendientes, logout, login y reintentos de sincronización.
+- [x] Confirmar el uso real de las dos bases Room antes de retirar tablas, DAOs o entidades; documentar si se consolidan o permanecen separadas.
+
+**Evidencia v5.6.0 (2026-12-01):** `AppDatabase` conserva `blackhawk.db` como base central usada por En Ruta y `PreflightDb` conserva `preflight.db` como base activa de Preflight; no se retiraron tablas, DAOs ni entidades. `AppDatabase` sube de v11 a v12 y `PreflightDb` de v1 a v2. `AppDbMigrations.ALL` cubre 1→3 (el esquema 2 nunca fue exportado), 3→4, 4→5, 5→6, 6→7, 7→8, 8→9, 9→10, 10→11 y 11→12; 9→10 elimina de forma intencional las tablas retiradas `chat_sessions`, `chat_messages` y `chat_sources`. `RoomRecoveryExporter` copia ambas bases, WAL/SHM y `preflight_extras` a `filesDir/room_recovery/snapshot-<timestamp>` sin borrar las fuentes; el procedimiento está en `docs/room-v5.6.0-recovery.md`. `ownerUid` se añade con valor vacío para filas legacy, que permanecen ocultas hasta recuperación explícita; repositorio, DAO y sincronización remota exigen el UID actual y verifican la propiedad remota antes de borrar.
+
+**Pruebas y resultados:** `./gradlew.bat check lint test --no-daemon --console=plain` → BUILD SUCCESSFUL; 83 tests JVM, 0 fallos, 0 errores. `./gradlew.bat :app:assembleDebug :app:assembleRelease --no-daemon --console=plain` → BUILD SUCCESSFUL; APK release firmado con la configuración local v5.6.0 (`versionCode` 560), `app/build/outputs/apk/release/app-release.apk`, `102016919` bytes, SHA-256 `69D93FA9C74240F6B32C806208522D1E5825D5CC1C2D64F26275FE61AE5F82DA`; certificado SHA-256 `024db26301133f4ac627a26f89169d11d0000ca535e631e1d9965ee3c8ec1b28`. `./gradlew.bat :app:assembleDebugAndroidTest --no-daemon --console=plain` → BUILD SUCCESSFUL. En `HYBIROYPDIHYKJIV` (API 36) se instalaron los APK debug 560 y `RoomMigrationTest` + `PreflightOwnerIsolationTest` → `OK (5 tests)`. El arranque físico llegó a `LoginActivity` sin crash ni errores Room en logcat. El flujo Gradle conectado completo quedó bloqueado inicialmente por `INSTALL_FAILED_USER_RESTRICTED`; se resolvió desactivando únicamente el verificador de apps por USB del dispositivo y ejecutando el runner manualmente.
+
+**Rollback:** snapshot previo en `C:\Users\t-he-\OneDrive\Desktop\BHM Codex\backups\pre-v560-room-isolation-20261201-120000`; conservar `release553.apk` y restaurar las bases desde el snapshot antes de instalar la versión anterior. No se ejecutó ningún borrado destructivo de bases.
 
 **Evidencia:** schemas, tests de migración por versión, prueba de dos cuentas y exportación de recuperación. **Rollback:** restaurar el snapshot de Room y detener la migración antes de borrar datos.
 

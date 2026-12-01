@@ -2,7 +2,9 @@ package com.cabgon.blackhawk.data.preflight
 
 import android.content.Context
 import com.cabgon.blackhawk.data.DbProvider
+import com.cabgon.blackhawk.data.user.UserSessionStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import org.json.JSONObject
 import java.io.File
@@ -11,7 +13,10 @@ import java.io.File
  * Repository para Preflight. Expone modelos simples para la UI/PDF (Header, Item, InspectionWithItems)
  * y mapea internamente a las entidades Room (PreflightInspection, PreflightItem).
  */
-class PreflightRepository(private val context: Context) {
+class PreflightRepository(
+    private val context: Context,
+    private val ownerUid: String = UserSessionStore(context).getProfile()?.uid.orEmpty()
+) {
 
     private val dao: PreflightDao = DbProvider.preflight(context).dao()
 
@@ -46,8 +51,9 @@ class PreflightRepository(private val context: Context) {
     /* ---------------------------------------------
      * Observación (mapea desde las entidades Room)
      * --------------------------------------------- */
-    fun observe(): Flow<List<InspectionWithItems>> =
-        dao.observeInspections().map { rows ->
+    fun observe(): Flow<List<InspectionWithItems>> {
+        if (ownerUid.isBlank()) return flowOf(emptyList())
+        return dao.observeInspections(ownerUid).map { rows ->
             rows.map { db ->
                 val ins = db.inspection
                 val ex = readExtrasJson(ins.id)
@@ -75,13 +81,16 @@ class PreflightRepository(private val context: Context) {
                 )
             }
         }
+    }
 
     /* ---------------------------------------------
      * CRUD y utilidades
      * --------------------------------------------- */
     suspend fun delete(inspectionId: Long) {
-        dao.deleteInspection(inspectionId)
-        extrasFile(inspectionId).delete()
+        if (ownerUid.isBlank()) return
+        if (dao.deleteInspection(inspectionId, ownerUid) > 0) {
+            extrasFile(inspectionId).delete()
+        }
     }
 
     /**
@@ -90,7 +99,8 @@ class PreflightRepository(private val context: Context) {
      * y marca la inspección como "dirty" con lastModified actualizado.
      */
     suspend fun toggleItem(inspectionId: Long, itemId: Long, checked: Boolean) {
-        val current = dao.getInspection(inspectionId) ?: return
+        if (ownerUid.isBlank()) return
+        val current = dao.getInspection(inspectionId, ownerUid) ?: return
         val now = System.currentTimeMillis()
 
         // 1) Actualizar ítems
@@ -117,7 +127,8 @@ class PreflightRepository(private val context: Context) {
      * y marca la inspección como sucia (dirty) si hubo cambio.
      */
     suspend fun saveInspectionCompletion(inspectionId: Long) {
-        val current = dao.getInspection(inspectionId) ?: return
+        if (ownerUid.isBlank()) return
+        val current = dao.getInspection(inspectionId, ownerUid) ?: return
         val allChecked = current.items.all { it.checked }
         val inspection = current.inspection
 
@@ -152,6 +163,7 @@ class PreflightRepository(private val context: Context) {
         tecnicoMatricula: String?,
         templateTitles: List<String>
     ): Long {
+        require(ownerUid.isNotBlank()) { "A signed-in owner UID is required to create preflight data" }
         val now = System.currentTimeMillis()
 
         // 1) principal
@@ -166,7 +178,8 @@ class PreflightRepository(private val context: Context) {
                 syncId = null,
                 lastModified = now,
                 dirty = true,
-                originDeviceId = null
+                originDeviceId = null,
+                ownerUid = ownerUid
             )
         )
 
@@ -197,7 +210,8 @@ class PreflightRepository(private val context: Context) {
 
     /** Encabezado listo para UI/PDF */
     suspend fun getHeader(inspectionId: Long): Header? {
-        val db = dao.getInspection(inspectionId) ?: return null
+        if (ownerUid.isBlank()) return null
+        val db = dao.getInspection(inspectionId, ownerUid) ?: return null
         val ins = db.inspection
         val ex = readExtrasJson(inspectionId)
         return Header(
@@ -216,7 +230,8 @@ class PreflightRepository(private val context: Context) {
 
     /** Ítems listos para UI */
     suspend fun getItems(inspectionId: Long): List<Item> {
-        val db = dao.getInspection(inspectionId) ?: return emptyList()
+        if (ownerUid.isBlank()) return emptyList()
+        val db = dao.getInspection(inspectionId, ownerUid) ?: return emptyList()
         return db.items.map {
             Item(
                 id = it.id,
@@ -228,13 +243,15 @@ class PreflightRepository(private val context: Context) {
     }
 
     /** Compatibilidad: acceso crudo a relación Room */
-    suspend fun get(inspectionId: Long) = dao.getInspection(inspectionId)
+    suspend fun get(inspectionId: Long) =
+        if (ownerUid.isBlank()) null else dao.getInspection(inspectionId, ownerUid)
 
     /* ---------------------------------------------
      * Utilidades específicas para sincronización
      * --------------------------------------------- */
     suspend fun getDirtyInspections(): List<InspectionWithItems> {
-        val rows = dao.getDirtyInspections()
+        if (ownerUid.isBlank()) return emptyList()
+        val rows = dao.getDirtyInspections(ownerUid)
         return rows.map { db ->
             val ins = db.inspection
             val ex = readExtrasJson(ins.id)
@@ -264,7 +281,8 @@ class PreflightRepository(private val context: Context) {
     }
 
     suspend fun markSynced(inspectionId: Long, syncId: String) {
-        val current = dao.getInspection(inspectionId) ?: return
+        if (ownerUid.isBlank()) return
+        val current = dao.getInspection(inspectionId, ownerUid) ?: return
         val now = System.currentTimeMillis()
 
         val updated = current.inspection.copy(

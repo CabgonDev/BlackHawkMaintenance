@@ -63,15 +63,20 @@ android {
             kotlin.directories.add("build/generated/ksp/release/kotlin")
             kotlin.directories.add("build/generated/ksp/release/java")
         }
+        named("androidTest") {
+            // MigrationTestHelper loads exported Room JSON from test assets.
+            assets.directories.add("$projectDir/schemas")
+        }
     }
 
     defaultConfig {
         applicationId = "com.cabgon.blackhawk"
         minSdk = 28
         targetSdk = 37
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        versionCode = 553
-        versionName = "5.5.3 (Hawk)"
+        versionCode = 560
+        versionName = "5.6.0 (Hawk)"
 
         vectorDrawables.useSupportLibrary = true
 
@@ -137,6 +142,18 @@ android {
     }
 }
 
+// Room 2.8.5 migration bundles require the 1.8 serialization runtime. Keep
+// every Android variant on the same binary-compatible version.
+configurations.configureEach {
+    resolutionStrategy.force(
+        "org.jetbrains.kotlinx:kotlinx-serialization-bom:1.8.1",
+        "org.jetbrains.kotlinx:kotlinx-serialization-core:1.8.1",
+        "org.jetbrains.kotlinx:kotlinx-serialization-core-jvm:1.8.1",
+        "org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1",
+        "org.jetbrains.kotlinx:kotlinx-serialization-json-jvm:1.8.1"
+    )
+}
+
 kotlin {
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_17)
@@ -150,6 +167,13 @@ ksp {
 
 dependencies {
     testImplementation(libs.junit)
+    androidTestImplementation(libs.junit)
+    androidTestImplementation(libs.room.testing)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.rules)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    // Room 2.8 migration bundles are serialized with kotlinx.serialization 1.8.x.
+    androidTestImplementation(libs.kotlinx.serialization.json)
     implementation(libs.material)
     implementation(libs.appcompat)
     implementation(libs.constraintlayout)

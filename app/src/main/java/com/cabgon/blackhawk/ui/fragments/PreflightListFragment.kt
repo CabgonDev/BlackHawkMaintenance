@@ -89,7 +89,8 @@ class PreflightListFragment : Fragment() {
                     .setNegativeButton("Cancelar", null)
                     .setPositiveButton("Eliminar") { _, _ ->
                         viewLifecycleOwner.lifecycleScope.launch {
-                            remoteSync.deleteRemoteByLocalId(id)
+                            val uid = UserSessionStore(requireContext()).getProfile()?.uid.orEmpty()
+                            remoteSync.deleteRemoteByLocalId(id, uid)
                             repo.delete(id)
                         }
                     }

@@ -47,7 +47,9 @@ import com.cabgon.blackhawk.data.preflight.PreflightItem
         EnRutaRecargaEntity::class,
 
     ],
-    version = 11,
+    // v12 adds ownerUid to preflight rows. Schema 2 was never exported;
+    // AppDbMigrations provides the explicit 1 -> 3 bridge.
+    version = 12,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {

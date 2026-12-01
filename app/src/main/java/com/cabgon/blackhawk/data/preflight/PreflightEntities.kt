@@ -19,7 +19,9 @@ data class PreflightInspection(
     val syncId: String? = null,         // ID global/servidor (Firestore docId)
     val lastModified: Long = 0L,        // último cambio (epoch millis)
     val dirty: Boolean = true,          // true = pendiente de sync
-    val originDeviceId: String? = null  // opcional: identificador del dispositivo
+    val originDeviceId: String? = null, // opcional: identificador del dispositivo
+    /** Empty means legacy data awaiting explicit recovery/export. */
+    val ownerUid: String = ""
 )
 
 @Entity(
