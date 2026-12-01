@@ -379,6 +379,25 @@ El respaldo `pre-v520-physical-acceptance-20261123` de BHM Codex incluye las ver
 - App Check: clave reCAPTCHA Enterprise Android `6LexcDIuAAAAAGGwaGbPJAuvG09X-Ry7mTg0Gpun`; token físico recibido y `pingAuth` aceptado; enforcement activo en las 7 callable Functions.
 - Cuenta A y cuenta B: claims ECDSA reales consecutivos en `HYBIROYPDIHYKJIV`, ambos con `deviceChallengeVersion=550`; cuentas temporales eliminadas después de la prueba.
 - OTA: canal estable restaurado a su documento original y el APK candidato temporal eliminado de Storage después de la prueba.
+## App v5.5.1 — Corrección del lector interno de PDF
+
+**Estado:** parche urgente posterior a v5.5.0. **Commit sugerido:** `fix(v5.5.1): open cached PDFs through FileProvider`. **Gate:** el visor interno recibe una URI `content://` válida para el archivo cacheado y conserva la ruta externa con Adobe Reader.
+
+- [x] Confirmar la causa del bloqueo del visor interno. `AndroidXPdfViewerFragment` construía `Uri.fromFile(...)`, pero el cargador de AndroidX PDF abre el documento mediante `ContentResolver.openFileDescriptor(...)`; la ruta de Adobe ya usaba `FileProvider` y por eso sí abría el mismo archivo.
+- [x] Corregir la apertura interna usando `FileProvider.getUriForFile(...)` con la autoridad `${applicationId}.fileprovider`. El proveedor ya expone `filesDir/manual_cache/` mediante `app/src/main/res/xml/file_paths.xml`, que coincide con `ManualCache`.
+- [x] Incrementar la versión a `versionCode=551`, `versionName=5.5.1 (Hawk)` sin modificar la firma de continuidad.
+- [x] Ejecutar el gate local completo: `.\gradlew.bat check lint test :app:assembleDebug :app:assembleRelease --no-daemon --console=plain --max-workers=4` → `BUILD SUCCESSFUL` en 5m52s; `113` tareas, `81` pruebas Android en verde, lint/check sin errores.
+- [x] Verificar el APK release `app/build/outputs/apk/release/app-release.apk`: `102016919` bytes, SHA-256 `2A475C4C70FE205A286D7960951DBB9BD3CD8D008F62BBA018238D30A50A400`, `apksigner verify --print-certs` correcto y certificado SHA-256 `024db26301133f4ac627a26f89169d11d0000ca535e631e1d9965ee3c8ec1b28`. `aapt dump badging` confirma `com.cabgon.blackhawk`, `versionCode=551` y `versionName=5.5.1 (Hawk)`.
+- [x] Registrar la limitación de la prueba física de esta sesión. `adb devices -l` solo mostró `192.168.1.68:5555` (`t950s_be311`, Android 13/Android TV) y `pm list packages` no contiene `com.cabgon.blackhawk`; por tanto no fue posible abrir un manual real ni ejecutar toques sobre el visor en el objetivo conectado. La prueba física del lector queda indicada para un teléfono/tableta que tenga BlackHawk instalado y un manual descargado.
+
+**Rollback:** reinstalar el APK 5.5.0 firmado con el mismo certificado; si se revierte el código, restaurar `AndroidXPdfViewerFragment.kt` y `app/build.gradle.kts` desde el commit/tag anterior. La distribución continúa fuera de Play Store: APK firmado por instalación local y actualizaciones por el OTA existente.
+
+### Evidencia de cierre v5.5.1, 2026-11-30
+
+- El cambio funcional está en `app/src/main/java/com/cabgon/blackhawk/ui/pdf/AndroidXPdfViewerFragment.kt:1-58`; la configuración `FileProvider` está en `app/src/main/AndroidManifest.xml:39-46` y `app/src/main/res/xml/file_paths.xml:13-15`.
+- La compilación y firma se verificaron en el proyecto real `C:\Users\t-he-\AndroidStudioProjects\BlackHawkMaintenance`. El APK listo para distribución manual es `app\build\outputs\apk\release\app-release.apk`.
+- El snapshot previo a la edición está en `C:\Users\t-he-\OneDrive\Desktop\BHM Codex\backups\pre-v551-pdf-fix-20261130`.
+
 ## App v5.6.0 — Room, migraciones y aislamiento multiusuario
 
 **Esfuerzo estimado:** 5–8 días. **Commit sugerido:** `data(v5.6.0): preserve local data and isolate owners`. **Gate:** migraciones desde cada versión publicada conservan datos y dos cuentas consecutivas nunca comparten filas ni sincronizaciones pendientes.
@@ -506,7 +525,7 @@ El respaldo `pre-v520-physical-acceptance-20261123` de BHM Codex incluye las ver
 | Autorización Firebase y Backend/Functions | v5.7.0 |
 | OTA, galería y almacenamiento | v5.4.0 |
 | Ciclo de vida, DialogFragments, foreground service | v5.2.0 |
-| Sesión, privacidad e intents | v5.5.0 |
+| Sesión, privacidad e intents | v5.5.0, v5.5.1 |
 | Edge-to-edge, red, permisos, logs y accesibilidad | v5.3.0 |
 | Pruebas obligatorias | v5.2.0–v5.10.0, según el flujo probado |
 | Build, dependencias, suministro y artefactos | v5.0.3, v5.10.0 |

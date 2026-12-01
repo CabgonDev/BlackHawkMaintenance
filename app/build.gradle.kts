@@ -70,8 +70,8 @@ android {
         minSdk = 28
         targetSdk = 37
 
-        versionCode = 550
-        versionName = "5.5.0 (Hawk)"
+        versionCode = 551
+        versionName = "5.5.1 (Hawk)"
 
         vectorDrawables.useSupportLibrary = true
 

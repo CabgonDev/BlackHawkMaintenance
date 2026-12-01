@@ -1,6 +1,5 @@
 package com.cabgon.blackhawk.ui.pdf
 
-import android.net.Uri
 import android.os.Bundle
 import android.util.SparseArray
 import android.graphics.Color
@@ -11,6 +10,7 @@ import androidx.pdf.PdfDocument
 import androidx.pdf.PdfRect
 import androidx.pdf.view.PdfView
 import androidx.pdf.viewer.fragment.PdfViewerFragment
+import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -47,7 +47,12 @@ class AndroidXPdfViewerFragment : PdfViewerFragment() {
         partNsnForDescription = args.getString(ARG_PART_DESCRIPTION_NSN)
         needsInitialPage = savedInstanceState?.getBoolean(STATE_NEEDS_INITIAL_PAGE, true) ?: true
         if (savedInstanceState == null) {
-            documentUri = Uri.fromFile(File(pdfFilePath))
+            val pdfFile = File(pdfFilePath)
+            documentUri = FileProvider.getUriForFile(
+                requireContext(),
+                "${requireContext().packageName}.fileprovider",
+                pdfFile
+            )
         }
     }
 
