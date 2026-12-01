@@ -25,6 +25,8 @@ import com.cabgon.blackhawk.databinding.FragmentAiQueryBinding
 import com.cabgon.blackhawk.databinding.ItemAiQueryHeaderBinding
 import com.cabgon.blackhawk.ui.fragments.AiQueryViewModel.UiState
 import com.cabgon.blackhawk.ui.pdf.PdfViewerActivity
+import com.cabgon.blackhawk.ui.pdf.PdfOpenLoadingPolicy
+import com.cabgon.blackhawk.ui.pdf.PdfOpenOrigin
 import com.cabgon.blackhawk.util.NetworkGuard
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.launch
@@ -182,6 +184,10 @@ class AiQueryFragment : Fragment() {
         val intent = Intent(requireContext(), PdfViewerActivity::class.java).apply {
             putExtra(PdfViewerActivity.EXTRA_ASSET_PATH, hit.manual)
             putExtra(PdfViewerActivity.EXTRA_PAGE, page)
+            putExtra(
+                PdfViewerActivity.EXTRA_SHOW_PART_SEARCH_LOADING,
+                PdfOpenLoadingPolicy.shouldShowLoading(PdfOpenOrigin.AI_QUERY)
+            )
             putStringArrayListExtra(PdfViewerActivity.EXTRA_HIGHLIGHT_QUERIES, ArrayList(matchedTerms))
         }
         startActivity(intent)
