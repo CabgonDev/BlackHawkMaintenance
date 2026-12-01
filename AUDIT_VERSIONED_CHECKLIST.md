@@ -418,6 +418,25 @@ El respaldo `pre-v520-physical-acceptance-20261123` de BHM Codex incluye las ver
 
 **Rollback:** conservar `release552.apk`, `release551.apk` y `release520.apk`. Para detener nuevas ofertas 552, restaurar los seis campos OTA desde el snapshot anterior. Un dispositivo instalado con 552 necesita otro codigo superior para una reversi?n conservando datos.
 
+## App v5.5.3 - Espera visual al abrir PDFs desde Consultas
+
+**Estado:** implementada, compilada y publicada por OTA el 2026-12-01. **Commit:** `0cd9637` (`feat(v5.5.3): show loading state from AI query PDFs`), tag `v5.5.3`.
+
+- [x] Conectar `AiQueryFragment.openManual()` al mismo indicador que usa Numeros de parte mediante `EXTRA_SHOW_PART_SEARCH_LOADING`.
+- [x] Crear `PdfOpenLoadingPolicy` para que Consultas y Numeros de parte activen la espera, mientras una apertura manual directa conserva el comportamiento normal.
+- [x] Mantener el cierre del overlay en `PdfViewerActivity` despues de que AndroidX confirma contenido visible y resaltados aplicados; los errores siguen ocultando el overlay.
+- [x] Escribir primero `PdfOpenLoadingPolicyTest`: la prueba fallo por referencias inexistentes antes de implementar; despues paso con los casos AI_QUERY, PART_SEARCH y MANUAL.
+- [x] Ejecutar el gate completo `./gradlew.bat check lint test :app:assembleDebug :app:assembleRelease --no-daemon --console=plain --max-workers=4`: `BUILD SUCCESSFUL`, 113 tareas, 83 pruebas unitarias sin fallos, lint/check correctos.
+- [x] Verificar APK release 553: `102016919` bytes, SHA-256 `b2342463f5e8e7fedc17656c2496c9afc987bdee05b13fcdfed1789d31f31e76`, paquete `com.cabgon.blackhawk`, `versionCode=553`, `versionName=5.5.3 (Hawk)`, certificado de continuidad `024db26301133f4ac627a26f89169d11d0000ca535e631e1d9965ee3c8ec1b28`.
+
+### Publicacion OTA v5.5.3, 2026-12-01
+
+- [x] Storage: `gs://blackhawk-maintenance.firebasestorage.app/ai/stable/apk/release553.apk`, `102016919` bytes; descarga independiente coincide con SHA-256 `b2342463f5e8e7fedc17656c2496c9afc987bdee05b13fcdfed1789d31f31e76`.
+- [x] Firestore `ai_ota/channels.stable`: `minAppVersionCode=553`, `appApkVersionCode=553`, `appApkPath=ai/stable/apk/release553.apk`, bytes y hash exactos. `updateTime=2026-12-01T16:41:06.253091Z` (10:41:06, Ciudad de Mexico).
+- [x] Conservar `release552.apk` y anteriores para rollback; beta, modelo, indices, contenido y notas previas permanecen en el documento.
+
+**Respaldo:** codigo en `app/src/main/java/com/cabgon/blackhawk/ui/fragments/AiQueryFragment.kt` y `app/src/main/java/com/cabgon/blackhawk/ui/pdf/PdfOpenLoadingPolicy.kt`; snapshot previo en `C:\Users\t-he-\OneDrive\Desktop\BHM Codex\backups\pre-v553-query-pdf-loading-20261201-102501`; evidencia OTA en `C:\Users\t-he-\OneDrive\Desktop\BHM Codex\backups\pre-v553-ota-20261201-103801`.
+
 ## App v5.6.0 — Room, migraciones y aislamiento multiusuario
 
 **Esfuerzo estimado:** 5–8 días. **Commit sugerido:** `data(v5.6.0): preserve local data and isolate owners`. **Gate:** migraciones desde cada versión publicada conservan datos y dos cuentas consecutivas nunca comparten filas ni sincronizaciones pendientes.
