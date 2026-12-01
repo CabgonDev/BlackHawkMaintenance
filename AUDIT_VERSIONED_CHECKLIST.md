@@ -380,46 +380,43 @@ El respaldo `pre-v520-physical-acceptance-20261123` de BHM Codex incluye las ver
 - Cuenta A y cuenta B: claims ECDSA reales consecutivos en `HYBIROYPDIHYKJIV`, ambos con `deviceChallengeVersion=550`; cuentas temporales eliminadas después de la prueba.
 - OTA: canal estable restaurado a su documento original y el APK candidato temporal eliminado de Storage después de la prueba.
 
-## App v5.5.1 — Compatibilidad del lector interno de PDF
+## App v5.5.1 - Compatibilidad del lector interno de PDF
 
-**Estado:** 5.5.1 no resolvi? el s?ntoma y queda reemplazada por 5.5.2. **Commit de producto:** `692cb54` (`fix(v5.5.1): open cached PDFs through FileProvider`), tag `v5.5.1`. La prueba f?sica posterior demostr? que el bloqueo ocurr?a antes de abrir la URI, en el proceso aislado de AndroidX PDF.
+**Estado:** 5.5.1 no resolvio el sintoma y fue reemplazada por 5.5.2. **Commit de producto:** `692cb54` (`fix(v5.5.1): open cached PDFs through FileProvider`), tag `v5.5.1`. La prueba fisica demostro que el bloqueo ocurria antes de abrir la URI, en el proceso aislado de AndroidX PDF.
 
-- [x] Comparar el historial desde el código usado para 5.2.0 hasta 5.5.0. AndroidX PDF mantiene `1.0.0-beta01`; `Uri.fromFile(...)` ya existía en 5.2.0. Entre ambas entregas se modificaron la restauración de página/estado (`needsInitialPage`), los insets y `FLAG_SECURE`. La fuente de AndroidX admite tanto `file://` como `content://`; por tanto, la anterior atribución del bloqueo a `ContentResolver` no estaba demostrada y queda corregida aquí.
-- [x] Usar `FileProvider.getUriForFile(...)` en la apertura interna, con la autoridad `${applicationId}.fileprovider`, como ajuste de compatibilidad que unifica el mecanismo con la ruta externa de Adobe. El proveedor ya expone `filesDir/manual_cache/` en `app/src/main/res/xml/file_paths.xml`.
-- [x] Reproducir el bloqueo original en el tel?fono f?sico con 5.5.0/5.5.1. `logcat` mostr? `FATAL EXCEPTION` en `com.cabgon.blackhawk:androidx.pdf.service.PdfDocumentServiceImpl`: `Default FirebaseApp is not initialized in this process`, originado por `com.cabgon.blackhawk.App.onCreate`. El proceso se declara `android:isolatedProcess="true"` en el manifest fusionado de AndroidX PDF; por eso el visor queda cargando mientras Adobe funciona en otro proceso.
-- [x] Confirmar que el cambio `FileProvider` de 5.5.1 no pod?a corregir ese fallo: el servicio aislado muere durante la inicializaci?n de `Application`, antes de abrir `documentUri`.
+- [x] Comparar el historial desde el codigo usado para 5.2.0 hasta 5.5.0. AndroidX PDF mantiene `1.0.0-beta01`; `Uri.fromFile(...)` ya existia en 5.2.0. Entre ambas entregas se modificaron la restauracion de pagina/estado (`needsInitialPage`), los insets y `FLAG_SECURE`. La fuente de AndroidX admite tanto `file://` como `content://`; la atribucion anterior al `ContentResolver` no era causa demostrada.
+- [x] Usar `FileProvider.getUriForFile(...)` en la apertura interna, con la autoridad `${applicationId}.fileprovider`, como ajuste de compatibilidad que unifica el mecanismo con la ruta externa de Adobe. El proveedor expone `filesDir/manual_cache/` en `app/src/main/res/xml/file_paths.xml`.
+- [x] Reproducir el bloqueo original en el telefono fisico con 5.5.0/5.5.1. `logcat` mostro `FATAL EXCEPTION` en `com.cabgon.blackhawk:androidx.pdf.service.PdfDocumentServiceImpl`: `Default FirebaseApp is not initialized in this process`, originado por `com.cabgon.blackhawk.App.onCreate`. El proceso se declara `android:isolatedProcess="true"` en el manifest fusionado de AndroidX PDF; por eso el visor queda cargando mientras Adobe funciona en otro proceso.
+- [x] Confirmar que el cambio `FileProvider` de 5.5.1 no podia corregir ese fallo: el servicio aislado muere durante la inicializacion de `Application`, antes de abrir `documentUri`.
 - [x] Incrementar a `versionCode=551`, `versionName=5.5.1 (Hawk)` conservando la firma.
-- [x] Ejecutar `./gradlew.bat check lint test :app:assembleDebug :app:assembleRelease --no-daemon --console=plain --max-workers=4` → `BUILD SUCCESSFUL` en 11s, 113 tareas (3 ejecutadas y 110 actualizadas), 81 casos unitarios existentes aprobados. Un segundo `:app:assembleRelease` terminó en 16s y conservó el SHA-256. Estas pruebas no ejercitan la representación de PDF.
-- [x] Verificar el APK publicado: `app/build/outputs/apk/release/app-release.apk`, `102016919` bytes, SHA-256 `ab447718e5a1c707c5ef61eaed9e40f47555dec63abeab3f3c2bf9802ca050da`; `apksigner verify --print-certs` correcto con certificado SHA-256 `024db26301133f4ac627a26f89169d11d0000ca535e631e1d9965ee3c8ec1b28`. `output-metadata.json` confirma paquete `com.cabgon.blackhawk`, código `551` y nombre `5.5.1 (Hawk)`. La metadata VCS del APK identifica `692cb54bc2b6bfb4c3c67e37fe725a328382fdbb`. Sustituye al APK preliminar registrado antes del commit; el hash anterior ya no identifica el archivo de distribución.
-- [x] Registrar la limitación física: el ADB físico observado inicialmente era Android TV `192.168.1.68:5555` sin BlackHawk; después no quedó dispositivo físico conectado. No se declara una prueba física del lector.
+- [x] Ejecutar el gate local completo con `./gradlew.bat check lint test :app:assembleDebug :app:assembleRelease --no-daemon --console=plain --max-workers=4`. `BUILD SUCCESSFUL`; 81 pruebas unitarias existentes aprobadas. Estas pruebas no ejercitan el servicio PDF aislado.
+- [x] Verificar el APK 551: `102016919` bytes, certificado SHA-256 `024db26301133f4ac627a26f89169d11d0000ca535e631e1d9965ee3c8ec1b28`. El APK 551 fue sustituido por 552 despues de confirmar el defecto.
 
-### Publicación OTA v5.5.1, 2026-11-30
+### Publicacion OTA v5.5.1, 2026-11-30
 
-- [x] Subir con `gcloud storage cp --content-type=application/vnd.android.package-archive --cache-control=no-cache` a `gs://blackhawk-maintenance.firebasestorage.app/ai/stable/apk/release551.apk`. Generación `1796095949573094`, tamaño `102016919` y MD5 `lyF9AQUZ1NNwMXWAyga8EQ==`.
-- [x] Descargar el objeto publicado a un archivo independiente y comparar su tamaño y SHA-256 con el APK firmado local: coincidencia exacta con `ab447718e5a1c707c5ef61eaed9e40f47555dec63abeab3f3c2bf9802ca050da`.
-- [x] Activar por PATCH REST con máscara de seis campos y precondición de `updateTime` el documento Firestore `ai_ota/channels`: `stable.minAppVersionCode=551`, `stable.config.appApkVersionCode=551`, `appApkPath=ai/stable/apk/release551.apk`, `appApkBytes=102016919`, `appApkSha256=ab447718e5a1c707c5ef61eaed9e40f47555dec63abeab3f3c2bf9802ca050da`, y notas 5.5.1 al inicio conservando íntegro el texto previo. Un GET posterior confirmó los seis campos. Firestore `updateTime=2026-12-01T03:50:45.329812Z` equivale al **2026-11-30 21:50:45, Ciudad de México**. La actualización es obligatoria para los clientes con código inferior a 551 que alcancen la comprobación OTA.
-- [x] Verificar que `beta`, `stable.model`, `stable.indexes` y la configuración de contenido permanecen idénticos al snapshot previo. Se conserva `release520.apk`; no se desplegaron Functions ni reglas Firebase para esta publicación.
+- [x] Publicar `ai/stable/apk/release551.apk` y activar Firestore con `minAppVersionCode=551`, bytes `102016919` y el hash de ese artefacto.
+- [x] La prueba fisica posterior invalido la correccion como solucion completa; `release551.apk` queda conservado para auditoria y rollback.
 
-**Archivos y respaldo:** ajuste funcional en `app/src/main/java/com/cabgon/blackhawk/ui/pdf/AndroidXPdfViewerFragment.kt:49-56`; versión en `app/build.gradle.kts:73-74`. Proyecto real `C:\Users\t-he-\AndroidStudioProjects\BlackHawkMaintenance`. Snapshot previo al cambio funcional `C:\Users\t-he-\OneDrive\Desktop\BHM Codex\backups\pre-v551-pdf-fix-20261130`; snapshot previo al despliegue, documento remoto antes/después y checksums en `C:\Users\t-he-\OneDrive\Desktop\BHM Codex\backups\pre-v551-ota-20261130-214717`.
+## App v5.5.2 - Inicializacion segura del servicio PDF aislado
 
-**Rollback:** para detener nuevas ofertas 551, restaurar únicamente los seis campos OTA desde el snapshot remoto anterior conservando las actualizaciones ajenas del documento; `release520.apk` permanece disponible. Un dispositivo que ya instaló 551 necesita un APK de recuperación firmado con código superior (por ejemplo 552) para revertir comportamiento conservando datos; Android no permite una reinstalación normal con código inferior. La distribución sigue siendo APK firmado y OTA existente, fuera de Play Store.
-
-## App v5.5.2 ? Inicializaci?n segura del servicio PDF aislado
-
-**Estado:** correcci?n del defecto introducido en v5.5.0 y publicaci?n posterior a v5.5.1. **Commit sugerido:** `fix(v5.5.2): guard App Check initialization in the main process`. **Gate:** el proceso principal instala App Check; el proceso aislado `androidx.pdf.service.PdfDocumentServiceImpl` puede iniciar sin FirebaseApp y el visor recibe la oportunidad de cargar el documento.
+**Estado:** correccion del defecto introducido en v5.5.0 y publicacion posterior a v5.5.1. **Commit:** `9c9d822` (`fix(v5.5.2): guard App Check in PDF service process`), tag `v5.5.2`.
 
 - [x] Aislar `FirebaseAppCheck.getInstance().installAppCheckProviderFactory(...)` al proceso principal mediante `Application.getProcessName() == packageName` en `app/src/main/java/com/cabgon/blackhawk/App.kt:8-15`.
-- [x] Mantener la correcci?n de URI de 5.5.1; el servicio ya no muere antes de consumirla.
-- [x] Incrementar a `versionCode=552`, `versionName=5.5.2 (Hawk)` para permitir la actualizaci?n OTA sobre 551.
-- [x] Ejecutar `./gradlew.bat check lint test :app:assembleDebug :app:assembleRelease --no-daemon --console=plain --max-workers=4` ? `BUILD SUCCESSFUL` en 3m47s; 113 tareas y 81 pruebas unitarias existentes aprobadas.
-- [x] Verificar APK release: `102016919` bytes, SHA-256 `5ede16d4854f7abbe5650c631aecf3a4754fc331576642d1b66bd0fe06d37711`, certificado SHA-256 de continuidad `024db26301133f4ac627a26f89169d11d0000ca535e631e1d9965ee3c8ec1b28`, paquete `com.cabgon.blackhawk`, c?digo `552`.
-- [x] Instalar 552 por `adb install -r` sobre el tel?fono `HYBIROYPDIHYKJIV`, conservando `/data/user/0/com.cabgon.blackhawk`; la versi?n instalada report? `versionCode=552` y `versionName=5.5.2 (Hawk)`.
+- [x] Mantener la correccion de URI de 5.5.1; el servicio ya no muere antes de consumirla.
+- [x] Incrementar a `versionCode=552`, `versionName=5.5.2 (Hawk)` para permitir la actualizacion OTA sobre 551.
+- [x] Ejecutar `./gradlew.bat check lint test :app:assembleDebug :app:assembleRelease --no-daemon --console=plain --max-workers=4` -> `BUILD SUCCESSFUL` en 3m47s; 113 tareas y 81 pruebas unitarias existentes aprobadas.
+- [x] Verificar el APK release final: `102016919` bytes, SHA-256 `5ede16d4854f7abbe5650c631aecf3a4754fc331576642d1b66bd0fe06d37711`, certificado SHA-256 de continuidad `024db26301133f4ac627a26f89169d11d0000ca535e631e1d9965ee3c8ec1b28`, paquete `com.cabgon.blackhawk`, codigo `552`. La metadata VCS del APK identifica el commit de producto `9c9d8220164fcb657493856e22eb5489cf925445`.
+- [x] Instalar 552 por `adb install -r` sobre `HYBIROYPDIHYKJIV`, conservando `/data/user/0/com.cabgon.blackhawk`; el dispositivo reporto `versionCode=552` y `versionName=5.5.2 (Hawk)`. La apertura completa del manual queda pendiente en esta sesion porque el dispositivo esta en Login y no se proporcionaron credenciales.
 
-### Publicaci?n OTA v5.5.2
+### Publicacion OTA v5.5.2, 2026-12-01
 
-- [x] Subir `release552.apk` y activar los seis metadatos de `ai_ota/channels.stable`: Storage `gs://blackhawk-maintenance.firebasestorage.app/ai/stable/apk/release552.apk` mide `102016919` bytes; descarga independiente coincide con SHA-256 `5ede16d4854f7abbe5650c631aecf3a4754fc331576642d1b66bd0fe06d37711`; Firestore confirma `stable.minAppVersionCode=552`, `stable.config.appApkVersionCode=552`, la ruta y los mismos bytes/hash. `updateTime=2026-12-01T15:59:01.862697Z` (09:59:01, Ciudad de M?xico). Se conservaron `release551.apk`, `release520.apk`, modelo, ?ndices y configuraci?n de contenido. La apertura completa del PDF en el dispositivo queda pendiente porque la sesi?n f?sica actual est? en Login y no permite entrar al manual sin credenciales.
+- [x] Subir `gs://blackhawk-maintenance.firebasestorage.app/ai/stable/apk/release552.apk` con tipo MIME APK y cache sin retencion. Storage confirma `102016919` bytes; la descarga independiente coincide con SHA-256 `5ede16d4854f7abbe5650c631aecf3a4754fc331576642d1b66bd0fe06d37711`.
+- [x] Activar `ai_ota/channels.stable`: `minAppVersionCode=552`, `appApkVersionCode=552`, `appApkPath=ai/stable/apk/release552.apk`, `appApkBytes=102016919`, `appApkSha256=5ede16d4854f7abbe5650c631aecf3a4754fc331576642d1b66bd0fe06d37711`. `updateTime=2026-12-01T15:59:01.862697Z` (09:59:01, Ciudad de Mexico).
+- [x] Verificar que `release551.apk` y `release520.apk` permanecen en Storage, y que beta, modelo, indices, configuracion de contenido y notas anteriores de Firestore se conservan.
 
-**Rollback:** conservar `release551.apk` y `release520.apk`; restaurar la metadata OTA anterior si 552 falla. Un APK instalado 552 requiere otro c?digo superior para una reversi?n de comportamiento conservando datos.
+**Respaldo:** cambio funcional en `app/src/main/java/com/cabgon/blackhawk/App.kt:8-15`; version en `app/build.gradle.kts:73-74`. Snapshot previo al codigo en `C:\Users\t-he-\OneDrive\Desktop\BHM Codex\backups\pre-v552-pdf-service-fix-20261201-093403`; evidencia OTA en `C:\Users\t-he-\OneDrive\Desktop\BHM Codex\backups\pre-v552-ota-20261201-095459`; evidencia fisica del crash en `physical-v550-pdf-service-crash.txt`.
+
+**Rollback:** conservar `release552.apk`, `release551.apk` y `release520.apk`. Para detener nuevas ofertas 552, restaurar los seis campos OTA desde el snapshot anterior. Un dispositivo instalado con 552 necesita otro codigo superior para una reversi?n conservando datos.
 
 ## App v5.6.0 — Room, migraciones y aislamiento multiusuario
 
