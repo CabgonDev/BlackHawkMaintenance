@@ -461,6 +461,32 @@ El respaldo `pre-v520-physical-acceptance-20261123` de BHM Codex incluye las ver
 
 **Evidencia:** schemas, tests de migración por versión, prueba de dos cuentas y exportación de recuperación. **Rollback:** restaurar el snapshot de Room y detener la migración antes de borrar datos.
 
+### Seguimiento físico de v5.6.0 y corrección v5.6.1 (561)
+
+El 2026-12-01 el usuario confirmó sobre el APK release firmado: login correcto/incorrecto, logout/login, separación entre cuentas, reintento de sincronización de la cuenta original, rechazo de borrado ajeno, reapertura durante sincronización, rotación, segundo plano y recuperación de red. Reportó un fallo reproducible: guardar un borrador Preflight sin conexión termina mostrando una nueva inspección. Ese fallo reabre el gate de la entrega 5.6 hasta verificar la corrección; el tag inicial de 5.6.0 no acredita este caso de sincronización offline.
+
+- [x] Corregir y probar guardado/reintento offline sin duplicar inspecciones ni cambiar su ID de sincronización.
+- [x] Verificar exportación íntegra y restauración controlada de ambas bases y sidecars en datos aislados.
+- [x] Compilar y verificar el APK release 561 / 5.6.1 con el certificado de producción.
+- [x] Publicar el APK verificado en Firebase Storage y actualizar únicamente los cinco campos del canal OTA necesarios, preservando el resto del documento y el APK anterior.
+- [ ] Completar en el dispositivo la actualización desde 553, la cancelación del instalador y el reintento, comprobando conservación de Preflight y En Ruta.
+
+La corrección usa un `versionCode` mayor que 560 para que tanto la instalación 553 como la 560 puedan recibirla por OTA. La prueba automatizada de recuperación no sobrescribe las bases de la sesión real. Los duplicados ya existentes se conservan para revisión; no se eliminan automáticamente.
+
+**Regresión reproducida y validada:** `PreflightOfflineSyncTest` falló antes de corregir con `expected:<1> but was:<2>`. El flujo reservaba un documento Firestore nuevo, pero esperaba su confirmación antes de guardar `syncId` en Room; sin red, una lectura de caché lo importaba de nuevo. `PreflightDao.reserveSyncId` reserva la identidad de forma transaccional antes del envío; `acknowledgeUpload` limpia `dirty` solo para la identidad y revisión enviadas. Toggle/guardado preservan esa identidad con actualizaciones parciales transaccionales y revisión monotónica. `PreflightRemoteSync` propaga la cancelación.
+
+**Comando de prueba (emulador aislado API 37):** `adb -s emulator-5554 shell am instrument -w -e class 'com.cabgon.blackhawk.data.preflight.PreflightOfflineSyncTest,com.cabgon.blackhawk.data.preflight.PreflightOwnerIsolationTest,com.cabgon.blackhawk.data.db.RoomMigrationTest,com.cabgon.blackhawk.data.db.RoomRecoveryExporterTest' com.cabgon.blackhawk.test/androidx.test.runner.AndroidJUnitRunner` → `OK (13 tests)`. Incluye tres casos offline/concurrencia, cinco de migración/aislamiento y cinco de exportación/restauración. Logs locales: `app/build/preflight-offline-red.log` y `app/build/preflight-offline-green.log`. La suite usa un proyecto Firebase ficticio sin red, Room de prueba y directorios privados aislados; no escribe documentos operativos ni reemplaza datos del teléfono.
+
+**Recuperación:** logout cierra Room antes de copiar; el exportador añade `manifest.json` con tamaño y SHA-256 de cada base, WAL/SHM, journal y sidecar. La verificación rechaza corrupción, archivos ausentes/inesperados, colisión de destino y fallo de exportación. La restauración validada conserva propietario, sync ID, pendientes, checks y extras al reabrir ambas bases. Para volver a 553 hace falta un respaldo **de datos previo** con esquemas v11/v1; el ZIP de código no sustituye ese respaldo. Detalles en `docs/room-v5.6.0-recovery.md`.
+
+**Respaldo de esta corrección:** `C:\Users\t-he-\OneDrive\Desktop\BHM Codex\backups\pre-v560-physical-feedback-20261201-154919` conserva `source-3713309.zip`, checksum y el APK release560. `.vscode/` permanece ajeno a la entrega.
+
+**Gate técnico de 561:** `.\gradlew.bat check lint test :app:assembleRelease --no-daemon --console=plain --max-workers=1` → `BUILD SUCCESSFUL in 4m 34s` (exit 0), verificación de dependencias estricta; 83 tests JVM sin fallos/errores y lint con 0 errores. Reporte `app/build/v561-final-gates.log`. APK `app/build/outputs/apk/release/app-release.apk`: paquete `com.cabgon.blackhawk`, 561 / `5.6.1 (Hawk)`, sin debug, `102049687` bytes, SHA-256 `a783bcc82b467efb32357dff435ce2e7566da831f3a7b8a1c02392fb0286be8e`, certificado SHA-256 `024db26301133f4ac627a26f89169d11d0000ca535e631e1d9965ee3c8ec1b28`.
+
+**OTA activado:** `.\scripts\publish-apk-ota.ps1 -VersionCode 561 -Apply` → exit 0; objeto `gs://blackhawk-maintenance.firebasestorage.app/ai/stable/apk/release561.apk`, generación `1796162817309576`. Descarga independiente fijada a esa generación coincide en bytes, SHA-256, paquete, versión y firma. Firestore `ai_ota/channels`: `stable.minAppVersionCode=561`, `stable.config.appApkVersionCode=561`, `appApkPath=ai/stable/apk/release561.apk`, hash y bytes exactos, `updateTime=2026-12-01T22:07:08.913898Z` (16:07:08, Ciudad de México). PATCH condicionado al updateTime previo; solo se cambiaron esos cinco campos y se verificó que beta, notas y resto del documento permanecen idénticos.
+
+**Rollback OTA:** snapshot `C:\Users\t-he-\OneDrive\Desktop\BHM Codex\backups\pre-v561-ota-20261201-220615-619Z` incluye el documento antes/después/verificado, metadatos, APK descargado, checksums y recibo. `.\scripts\publish-apk-ota.ps1 -RollbackFrom '<snapshot>'` → preflight correcto, sin escrituras; añadir `-Apply` restaura los cinco campos anteriores solo si no hubo otra edición, y conserva todos los objetos. `release553.apk` sigue disponible. El teléfono `HYBIROYPDIHYKJIV` conserva release560 sin desinstalación ni borrado en esta corrección, listo para probar OTA 560→561; 553→561 y cancelación/reintento del instalador siguen pendientes de aceptación física. No se abre 5.7.
+
 ## App v5.7.0 — Firebase Rules, Functions y autorización server-side
 
 **Esfuerzo estimado:** 5–10 días más acceso a Firebase Console. **Commit sugerido:** `security(v5.7.0): enforce server-side authorization contracts`. **Gate:** Emulator Suite, callable Android y Functions bloquean toda operación no autorizada.

@@ -4,6 +4,7 @@ import android.content.Context
 import com.cabgon.blackhawk.data.DbProvider
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
 import org.json.JSONObject
 import java.io.File
@@ -19,15 +20,14 @@ import java.io.File
  */
 class PreflightRemoteSync(
     private val context: Context,
-    private val firestore: FirebaseFirestore
+    private val firestore: FirebaseFirestore,
+    private val dao: PreflightDao = DbProvider.preflight(context).dao()
 ) {
 
     companion object {
         // Colección en Firestore donde se guardan las inspecciones de pre vuelo
         const val COLLECTION_PREFLIGHT = "preflight_inspections"
     }
-
-    private val dao: PreflightDao = DbProvider.preflight(context).dao()
 
     /**
      * Sube a Firestore todas las inspecciones marcadas como dirty para el usuario indicado.
@@ -39,11 +39,21 @@ class PreflightRemoteSync(
         if (dirtyList.isEmpty()) return
 
         val syncTimestamp = System.currentTimeMillis()
+        val collection = firestore.collection(COLLECTION_PREFLIGHT)
 
         for (row in dirtyList) {
-            val ins = row.inspection
+            // Keep the same remote identity across offline writes, cancellations,
+            // and overlapping retries. The reservation does not mark the row clean.
+            val reserved = dao.reserveSyncId(
+                row.inspection.id,
+                userId,
+                row.inspection.syncId?.takeIf(String::isNotBlank) ?: collection.document().id
+            ) ?: continue
+            val ins = reserved.inspection
             if (ins.ownerUid != userId) continue
-            val items = row.items
+            if (!ins.dirty) continue
+            val syncId = ins.syncId?.takeIf(String::isNotBlank) ?: continue
+            val items = reserved.items
 
             // Extras desde el JSON sidecar (igual que en PreflightRepository)
             val extras = readExtrasJson(ins.id)
@@ -76,32 +86,18 @@ class PreflightRemoteSync(
             data["items"] = itemsPayload
 
             try {
-                val collection = firestore.collection(COLLECTION_PREFLIGHT)
+                val docRef = collection.document(syncId)
+                docRef.set(data, SetOptions.merge()).await()
 
-                val docRef = if (ins.syncId.isNullOrBlank()) {
-                    // Nueva inspección en Firestore
-                    collection.document()
-                } else {
-                    // Actualización de inspección ya sincronizada
-                    collection.document(ins.syncId)
-                }
-
-                if (ins.syncId.isNullOrBlank()) {
-                    // set "normal" crea el documento
-                    docRef.set(data).await()
-                } else {
-                    // merge para no perder campos si en el futuro se agregan más
-                    docRef.set(data, SetOptions.merge()).await()
-                }
-
-                // Escritura remota OK → actualizar estado local
-                val updated = ins.copy(
-                    syncId = ins.syncId ?: docRef.id,
-                    dirty = false,
-                    lastModified = syncTimestamp
+                // A delayed ACK must not discard edits made after this snapshot.
+                dao.acknowledgeUpload(
+                    ins.id,
+                    userId,
+                    syncId,
+                    ins.lastModified
                 )
-                dao.updateInspection(updated)
-
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (_: Exception) {
                 // Si falla, dejamos dirty=true para reintentar luego
             }
@@ -252,6 +248,8 @@ class PreflightRemoteSync(
             val remoteOwner = remote.getString("ownerUid") ?: remote.getString("userId")
             if (remoteOwner != userId) return
             docRef.delete().await()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: Exception) {
             // Si falla el borrado remoto (offline, etc.), no tiramos la app.
             // En ese caso el doc remoto podría reaparecer en otra instalación,

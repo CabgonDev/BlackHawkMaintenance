@@ -15,13 +15,14 @@ object AuthStateCleaner {
         clearSavedEmail: Boolean = false,
         clearBiometrics: Boolean = true
     ) {
-        // Preserve pending local work before closing Room. Rows remain on disk,
+        // Stop the session, then close Room before copying SQLite/WAL files.
+        // Pending rows remain on disk,
         // filtered by ownerUid when the next account opens the databases.
-        runCatching { RoomRecoveryExporter.export(context) }
-        AppDbProvider.close()
-        DbProvider.close()
         FirebaseAuth.getInstance().signOut()
         UserSessionStore(context).clear()
+        AppDbProvider.close()
+        DbProvider.close()
+        runCatching { RoomRecoveryExporter.export(context) }
         if (clearBiometrics) BiometricCredentialStore(context).clear()
         SessionFlags.biometricUnlockCompleted = false
         SessionFlags.loginCompleted = false

@@ -100,26 +100,7 @@ class PreflightRepository(
      */
     suspend fun toggleItem(inspectionId: Long, itemId: Long, checked: Boolean) {
         if (ownerUid.isBlank()) return
-        val current = dao.getInspection(inspectionId, ownerUid) ?: return
-        val now = System.currentTimeMillis()
-
-        // 1) Actualizar ítems
-        val updatedItems = current.items.map { item ->
-            if (item.id == itemId) item.copy(checked = checked) else item
-        }
-        dao.updateItems(updatedItems)
-
-        // 2) Recalcular si todos están completos
-        val allChecked = updatedItems.all { it.checked }
-
-        // 3) Actualizar encabezado (completed + sync)
-        val inspection = current.inspection
-        val updatedInspection = inspection.copy(
-            completed = allChecked,
-            lastModified = now,
-            dirty = true
-        )
-        dao.updateInspection(updatedInspection)
+        dao.toggleOwnedItem(inspectionId, ownerUid, itemId, checked, System.currentTimeMillis())
     }
 
     /**
@@ -128,19 +109,7 @@ class PreflightRepository(
      */
     suspend fun saveInspectionCompletion(inspectionId: Long) {
         if (ownerUid.isBlank()) return
-        val current = dao.getInspection(inspectionId, ownerUid) ?: return
-        val allChecked = current.items.all { it.checked }
-        val inspection = current.inspection
-
-        if (inspection.completed != allChecked) {
-            val now = System.currentTimeMillis()
-            val updated = inspection.copy(
-                completed = allChecked,
-                lastModified = now,
-                dirty = true
-            )
-            dao.updateInspection(updated)
-        }
+        dao.saveOwnedCompletion(inspectionId, ownerUid, System.currentTimeMillis())
     }
 
     /**
@@ -283,14 +252,7 @@ class PreflightRepository(
     suspend fun markSynced(inspectionId: Long, syncId: String) {
         if (ownerUid.isBlank()) return
         val current = dao.getInspection(inspectionId, ownerUid) ?: return
-        val now = System.currentTimeMillis()
-
-        val updated = current.inspection.copy(
-            syncId = syncId,
-            dirty = false,
-            lastModified = now
-        )
-        dao.updateInspection(updated)
+        dao.acknowledgeUpload(inspectionId, ownerUid, syncId, current.inspection.lastModified)
     }
 
     /* ---------------------------------------------
