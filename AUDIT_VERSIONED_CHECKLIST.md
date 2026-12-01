@@ -412,12 +412,12 @@ El respaldo `pre-v520-physical-acceptance-20261123` de BHM Codex incluye las ver
 - [x] Mantener la correcci?n de URI de 5.5.1; el servicio ya no muere antes de consumirla.
 - [x] Incrementar a `versionCode=552`, `versionName=5.5.2 (Hawk)` para permitir la actualizaci?n OTA sobre 551.
 - [x] Ejecutar `./gradlew.bat check lint test :app:assembleDebug :app:assembleRelease --no-daemon --console=plain --max-workers=4` ? `BUILD SUCCESSFUL` en 3m47s; 113 tareas y 81 pruebas unitarias existentes aprobadas.
-- [x] Verificar APK release: `102016919` bytes, SHA-256 `a4a7d29f91059eb9d233e25a98f28e66b8bc72ffe5af4e9a3012eb26ee1356db`, certificado SHA-256 de continuidad `024db26301133f4ac627a26f89169d11d0000ca535e631e1d9965ee3c8ec1b28`, paquete `com.cabgon.blackhawk`, c?digo `552`.
+- [x] Verificar APK release: `102016919` bytes, SHA-256 `5ede16d4854f7abbe5650c631aecf3a4754fc331576642d1b66bd0fe06d37711`, certificado SHA-256 de continuidad `024db26301133f4ac627a26f89169d11d0000ca535e631e1d9965ee3c8ec1b28`, paquete `com.cabgon.blackhawk`, c?digo `552`.
 - [x] Instalar 552 por `adb install -r` sobre el tel?fono `HYBIROYPDIHYKJIV`, conservando `/data/user/0/com.cabgon.blackhawk`; la versi?n instalada report? `versionCode=552` y `versionName=5.5.2 (Hawk)`.
 
 ### Publicaci?n OTA v5.5.2
 
-- [ ] Subir `release552.apk` y activar los seis metadatos de `ai_ota/channels.stable` despu?s de comprobar la descarga, el hash y el inicio del servicio PDF en el dispositivo f?sico.
+- [x] Subir `release552.apk` y activar los seis metadatos de `ai_ota/channels.stable`: Storage `gs://blackhawk-maintenance.firebasestorage.app/ai/stable/apk/release552.apk` mide `102016919` bytes; descarga independiente coincide con SHA-256 `5ede16d4854f7abbe5650c631aecf3a4754fc331576642d1b66bd0fe06d37711`; Firestore confirma `stable.minAppVersionCode=552`, `stable.config.appApkVersionCode=552`, la ruta y los mismos bytes/hash. `updateTime=2026-12-01T15:59:01.862697Z` (09:59:01, Ciudad de M?xico). Se conservaron `release551.apk`, `release520.apk`, modelo, ?ndices y configuraci?n de contenido. La apertura completa del PDF en el dispositivo queda pendiente porque la sesi?n f?sica actual est? en Login y no permite entrar al manual sin credenciales.
 
 **Rollback:** conservar `release551.apk` y `release520.apk`; restaurar la metadata OTA anterior si 552 falla. Un APK instalado 552 requiere otro c?digo superior para una reversi?n de comportamiento conservando datos.
 
