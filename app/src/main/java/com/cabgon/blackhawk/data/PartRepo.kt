@@ -15,6 +15,7 @@ import retrofit2.converter.scalars.ScalarsConverterFactory
 import retrofit2.http.GET
 import retrofit2.http.Query
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
@@ -123,12 +124,24 @@ object PartRepo {
      * Regresa info parseada del HTML de WBParts.
      * - Nunca lanza excepción: en fallo retorna null.
      */
-    suspend fun searchPartInfo(q: String): PartInfo? {
+    suspend fun searchPartInfo(q: String): PartInfo? = searchPartInfo(
+        q,
+        search = { api.search(it) },
+        detail = { url -> fetchDocument(url)?.let { it.url to it.doc.outerHtml() } }
+    )
+
+    internal suspend fun searchPartInfo(
+        q: String,
+        search: suspend (String) -> Response<String>,
+        detail: (String) -> Pair<String, String>? = { null }
+    ): PartInfo? {
         val query = q.trim()
         if (query.isBlank()) return null
 
         val resp = try {
-            api.search(query)
+            search(query)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: Exception) {
             return null
         }
@@ -137,7 +150,17 @@ object PartRepo {
         val html = resp.body().orEmpty()
         if (html.isBlank()) return null
 
-        val finalUrl = resp.raw().request.url.toString()
+        return parseSearchHtml(query, html, resp.raw().request.url.toString(), detail)
+    }
+
+    /** Version 1 HTML contract. Pure parsing; fixtures do not contact WBParts. */
+    internal fun parseSearchHtml(
+        query: String,
+        html: String,
+        finalUrl: String,
+        detail: (String) -> Pair<String, String>? = { null }
+    ): PartInfo? {
+        if (query.isBlank() || html.isBlank() || allowedPageUrl(finalUrl) == null) return null
         val fallbackSearchUrl = searchPageUrl(query)
 
         val doc = try {
@@ -168,13 +191,11 @@ object PartRepo {
         val detailPartInfo = best.pageUrl
             ?.takeIf { it.isNotBlank() }
             ?.let { detailUrl ->
-                fetchDocument(detailUrl)?.let { loaded ->
-                    parseDetailPage(
-                        doc = loaded.doc,
-                        query = query,
-                        detailUrl = loaded.url,
-                        seed = best
-                    )
+                val loaded = try { detail(detailUrl) } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) { null }
+                loaded?.takeIf { allowedPageUrl(it.first) != null }?.let { (url, body) ->
+                    parseDetailPage(Jsoup.parse(body, url), query, url, best)
                 }
             }
 
@@ -315,6 +336,8 @@ object PartRepo {
                 val finalUrl = response.request.url.toString()
                 LoadedDoc(finalUrl, Jsoup.parse(body, finalUrl))
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: Exception) {
             null
         }

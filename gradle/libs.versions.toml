@@ -32,7 +32,6 @@ moshi = "1.15.2"
 
 jsoup = "1.24.1"
 swiperefreshlayout = "1.2.0"
-volley = "1.2.1"
 activity = "1.13.0"
 biometric = "1.1.0"
 firebaseFirestoreKtx = "26.1.2"
@@ -74,7 +73,6 @@ sqliteAndroid = { module = "com.github.requery:sqlite-android", version.ref = "s
 mlkitTranslate = { module = "com.google.mlkit:translate", version.ref = "mlkitTranslate" }
 
 retrofit = { module = "com.squareup.retrofit2:retrofit", version.ref = "retrofit" }
-retrofitMoshi = { module = "com.squareup.retrofit2:converter-moshi", version.ref = "retrofit" }
 okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
 moshiKotlin = { module = "com.squareup.moshi:moshi-kotlin", version.ref = "moshi" }
 moshi-codegen = { module = "com.squareup.moshi:moshi-kotlin-codegen", version.ref = "moshi" }
@@ -82,7 +80,6 @@ retrofitScalars = { module = "com.squareup.retrofit2:converter-scalars", version
 
 jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }
 swiperefreshlayout = { module = "androidx.swiperefreshlayout:swiperefreshlayout", version.ref = "swiperefreshlayout" }
-volley = { group = "com.android.volley", name = "volley", version.ref = "volley" }
 activity = { group = "androidx.activity", name = "activity", version.ref = "activity" }
 biometric = { module = "androidx.biometric:biometric", version.ref = "biometric" }
 google-firebase-firestore-ktx = { group = "com.google.firebase", name = "firebase-firestore-ktx", version.ref = "firebaseFirestoreKtx" }

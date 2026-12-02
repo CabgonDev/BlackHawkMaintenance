@@ -4,6 +4,7 @@ import android.content.Context
 import com.cabgon.blackhawk.data.DbProvider
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
+import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
 import org.json.JSONObject
@@ -21,7 +22,8 @@ import java.io.File
 class PreflightRemoteSync(
     private val context: Context,
     private val firestore: FirebaseFirestore,
-    private val dao: PreflightDao = DbProvider.preflight(context).dao()
+    private val dao: PreflightDao = DbProvider.preflight(context).dao(),
+    private val authenticatedUid: () -> String? = { FirebaseAuth.getInstance().currentUser?.uid }
 ) {
 
     companion object {
@@ -33,7 +35,7 @@ class PreflightRemoteSync(
      * Sube a Firestore todas las inspecciones marcadas como dirty para el usuario indicado.
      */
     suspend fun syncDirtyInspections(userId: String) {
-        if (userId.isBlank()) return
+        if (userId.isBlank() || authenticatedUid() != userId) return
 
         val dirtyList = dao.getDirtyInspections(userId)
         if (dirtyList.isEmpty()) return
@@ -42,6 +44,7 @@ class PreflightRemoteSync(
         val collection = firestore.collection(COLLECTION_PREFLIGHT)
 
         for (row in dirtyList) {
+            if (authenticatedUid() != userId) return
             // Keep the same remote identity across offline writes, cancellations,
             // and overlapping retries. The reservation does not mark the row clean.
             val reserved = dao.reserveSyncId(
@@ -88,6 +91,7 @@ class PreflightRemoteSync(
             try {
                 val docRef = collection.document(syncId)
                 docRef.set(data, SetOptions.merge()).await()
+                if (authenticatedUid() != userId) return
 
                 // A delayed ACK must not discard edits made after this snapshot.
                 dao.acknowledgeUpload(
@@ -115,7 +119,7 @@ class PreflightRemoteSync(
      *      - En otro caso, se deja tal como está.
      */
     suspend fun pullFromRemote(userId: String) {
-        if (userId.isBlank()) return
+        if (userId.isBlank() || authenticatedUid() != userId) return
 
         val snapshot = firestore.collection(COLLECTION_PREFLIGHT)
             .whereEqualTo("userId", userId)
@@ -123,6 +127,7 @@ class PreflightRemoteSync(
             .await()
 
         for (doc in snapshot.documents) {
+            if (authenticatedUid() != userId) return
             val remoteOwner = doc.getString("ownerUid") ?: doc.getString("userId")
             if (remoteOwner != userId) continue
             val syncId = doc.id
@@ -235,7 +240,7 @@ class PreflightRemoteSync(
      * - Si no existe syncId o falla el delete remoto, no revienta la app.
      */
     suspend fun deleteRemoteByLocalId(localId: Long, userId: String) {
-        if (userId.isBlank()) return
+        if (userId.isBlank() || authenticatedUid() != userId) return
         try {
             val local = dao.getInspection(localId, userId) ?: return
             if (local.inspection.ownerUid != userId) return
@@ -247,6 +252,7 @@ class PreflightRemoteSync(
             if (!remote.exists()) return
             val remoteOwner = remote.getString("ownerUid") ?: remote.getString("userId")
             if (remoteOwner != userId) return
+            if (authenticatedUid() != userId) return
             docRef.delete().await()
         } catch (cancelled: CancellationException) {
             throw cancelled

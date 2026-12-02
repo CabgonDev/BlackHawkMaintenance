@@ -178,12 +178,12 @@
         </com.google.android.material.card.MaterialCardView>
     </com.google.android.material.appbar.AppBarLayout>
 
-    <androidx.core.widget.NestedScrollView
+    <com.cabgon.blackhawk.ui.widgets.RecyclerContentLayout
         android:id="@+id/resultsScroll"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:clipToPadding="false"
-        android:fillViewport="true"
+
         android:paddingStart="16dp"
         android:paddingTop="8dp"
         android:paddingEnd="16dp"
@@ -440,6 +440,6 @@
                 android:visibility="gone"
                 tools:listitem="@layout/item_part_hit" />
         </LinearLayout>
-    </androidx.core.widget.NestedScrollView>
+    </com.cabgon.blackhawk.ui.widgets.RecyclerContentLayout>
 
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

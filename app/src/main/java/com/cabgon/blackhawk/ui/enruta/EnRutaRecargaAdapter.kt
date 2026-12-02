@@ -4,6 +4,7 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.view.LayoutInflater
 import android.view.ViewGroup
+import android.widget.EditText
 import androidx.recyclerview.widget.RecyclerView
 import com.cabgon.blackhawk.databinding.ItemEnRutaRecargaBinding
 import com.cabgon.blackhawk.ui.enruta.EnRutaViewModel.RecargaUi
@@ -35,8 +36,28 @@ class EnRutaRecargaAdapter(
     override fun getItemCount(): Int = items.size
 
     inner class RecargaViewHolder(
-        private val b: ItemEnRutaRecargaBinding
-    ) : RecyclerView.ViewHolder(b.root) {
+        binding: ItemEnRutaRecargaBinding
+    ) : RecyclerView.ViewHolder(binding.root) {
+
+        private val b = binding
+
+        private val watchers = mutableListOf<Pair<EditText, TextWatcher>>()
+
+        private fun watch(edit: EditText, update: (Int, String) -> Unit) {
+            val watcher = makeWatcher { value ->
+                val position = bindingAdapterPosition
+                if (position != RecyclerView.NO_POSITION && position in items.indices) update(position, value)
+            }
+            edit.addTextChangedListener(watcher)
+            watchers += edit to watcher
+        }
+
+        private fun EditText.showValue(value: String) {
+            if (text?.toString() != value) {
+                setText(value)
+                setSelection(text?.length ?: 0)
+            }
+        }
 
         private fun makeWatcher(onAfter: (String) -> Unit) = object : TextWatcher {
             override fun afterTextChanged(s: Editable?) {
@@ -47,36 +68,28 @@ class EnRutaRecargaAdapter(
         }
 
         fun bind(item: RecargaUi, index: Int) {
+            // A recycled holder must never send programmatic values to its previous row.
+            watchers.forEach { (edit, watcher) -> edit.removeTextChangedListener(watcher) }
+            watchers.clear()
             // Título "Recarga #n"
             b.txtTituloRecarga.text = "Recarga ${index + 1}"
 
-            // Quitamos listeners antiguos (si quisieras afinarlos más, podrías guardarlos como tags).
-
             // FOLIO
-            b.edtFolioItem.setText(item.folio)
-            b.edtFolioItem.setSelection(b.edtFolioItem.text?.length ?: 0)
-            b.edtFolioItem.addTextChangedListener(makeWatcher { value ->
-                onFolioChange(index, value)
-            })
+            b.edtFolioItem.showValue(item.folio)
+            watch(b.edtFolioItem, onFolioChange)
 
             // LITROS
-            b.edtLitrosItem.setText(item.litros)
-            b.edtLitrosItem.setSelection(b.edtLitrosItem.text?.length ?: 0)
-            b.edtLitrosItem.addTextChangedListener(makeWatcher { value ->
-                onLitrosChange(index, value)
-            })
+            b.edtLitrosItem.showValue(item.litros)
+            watch(b.edtLitrosItem, onLitrosChange)
 
             // UBICACIÓN
-            b.edtUbicacionItem.setText(item.ubicacion)
-            b.edtUbicacionItem.setSelection(b.edtUbicacionItem.text?.length ?: 0)
-            b.edtUbicacionItem.addTextChangedListener(makeWatcher { value ->
-                onUbicacionChange(index, value)
-            })
+            b.edtUbicacionItem.showValue(item.ubicacion)
+            watch(b.edtUbicacionItem, onUbicacionChange)
 
             // ELIMINAR
             b.btnEliminarRecarga.setOnClickListener {
-                // usamos el index que recibimos en bind para no depender de adapterPosition
-                onEliminar(index)
+                val position = bindingAdapterPosition
+                if (position != RecyclerView.NO_POSITION && position in items.indices) onEliminar(position)
             }
         }
     }

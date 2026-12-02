@@ -36,10 +36,12 @@ import com.cabgon.blackhawk.R
 import com.cabgon.blackhawk.data.user.AuthStateCleaner
 import com.cabgon.blackhawk.data.user.BiometricCredentialStore
 import com.cabgon.blackhawk.data.user.CorruptBiometricCredentialsException
+import com.cabgon.blackhawk.data.user.DeviceRecoveryPolicy
 import com.cabgon.blackhawk.data.user.DeviceBindingStore
 import com.cabgon.blackhawk.data.user.DeviceBindingVerifier
 import com.cabgon.blackhawk.data.user.LoginBiometricState
 import com.cabgon.blackhawk.data.user.LoginFlowPolicy
+import com.cabgon.blackhawk.data.user.LoginDestinationPolicy
 import com.cabgon.blackhawk.data.user.UserSessionStore
 import com.cabgon.blackhawk.util.AppLog
 import com.cabgon.blackhawk.util.LogoutBus
@@ -446,8 +448,9 @@ class LoginActivity : AppCompatActivity() {
 
     private fun handleDeviceBindingFailure(uid: String, error: Exception) {
         val functionsError = error as? FirebaseFunctionsException
-        val isStoredBindingConflict = functionsError?.code?.name == "FAILED_PRECONDITION" &&
-            !signedInWithBiometrics && !pendingPassword.isNullOrBlank()
+        val isStoredBindingConflict = DeviceRecoveryPolicy.canOfferRecovery(
+            functionsError?.code?.name, signedInWithBiometrics, !pendingPassword.isNullOrBlank()
+        )
         if (!isStoredBindingConflict) {
             failClosedToLogin("Este dispositivo no está autorizado.")
             return
@@ -948,35 +951,38 @@ class LoginActivity : AppCompatActivity() {
     private fun goToStartup(
         forceUpdateVerification: Boolean = processBiometricLock
     ) {
-        if (forceUpdateVerification) {
-            // La huella se valida desde LoginActivity, pero la comprobación OTA
-            // y el estado del perfil pertenecen a StartupActivity. Reiniciamos solo este flag de sesión
-            // para que StartupActivity no salte directamente a MainActivity.
-            hideLoginStatus(animate = false)
-            SessionFlags.startupCompleted = false
-            startActivity(Intent(this, StartupActivity::class.java).apply {
-                putExtra(StartupActivity.EXTRA_FORCE_UPDATE_VERIFICATION, true)
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-            })
-            finish()
-            return
-        }
-        val hasSelectedPackage = !Prefs.getPackage(this).isNullOrBlank()
-
-        if (hasSelectedPackage) {
-            // LoginActivity ya terminó la autenticación y la validación del perfil.
-            // El paquete también está seleccionado, así que no repetimos StartupActivity
-            // (Firestore + OTA + espera del botón Entrar) después de la animación final.
-            hideLoginStatus(animate = false)
-            SessionFlags.startupCompleted = true
-            startActivity(Intent(this, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-            })
-        } else {
-            // Primer acceso o instalación sin paquete configurado: todavía se necesita
-            // StartupActivity para que el usuario seleccione IADS/SIKORSKY.
-            setLoginLoading(false)
-            startActivity(Intent(this, StartupActivity::class.java))
+        val destination = LoginDestinationPolicy.destination(
+            forceVerification = forceUpdateVerification,
+            hasSelectedPackage = !forceUpdateVerification && !Prefs.getPackage(this).isNullOrBlank()
+        )
+        when (destination) {
+            LoginDestinationPolicy.Destination.VERIFY_UPDATE -> {
+                // La huella se valida desde LoginActivity, pero la comprobación OTA
+                // y el estado del perfil pertenecen a StartupActivity. Reiniciamos solo este flag de sesión
+                // para que StartupActivity no salte directamente a MainActivity.
+                hideLoginStatus(animate = false)
+                SessionFlags.startupCompleted = false
+                startActivity(Intent(this, StartupActivity::class.java).apply {
+                    putExtra(StartupActivity.EXTRA_FORCE_UPDATE_VERIFICATION, true)
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                })
+            }
+            LoginDestinationPolicy.Destination.MAIN -> {
+                // LoginActivity ya terminó la autenticación y la validación del perfil.
+                // El paquete también está seleccionado, así que no repetimos StartupActivity
+                // (Firestore + OTA + espera del botón Entrar) después de la animación final.
+                hideLoginStatus(animate = false)
+                SessionFlags.startupCompleted = true
+                startActivity(Intent(this, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                })
+            }
+            LoginDestinationPolicy.Destination.PACKAGE_SELECTION -> {
+                // Primer acceso o instalación sin paquete configurado: todavía se necesita
+                // StartupActivity para que el usuario seleccione IADS/SIKORSKY.
+                setLoginLoading(false)
+                startActivity(Intent(this, StartupActivity::class.java))
+            }
         }
         finish()
     }

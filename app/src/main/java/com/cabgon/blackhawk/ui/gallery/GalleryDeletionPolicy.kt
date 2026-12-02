@@ -9,6 +9,11 @@ internal object GalleryDeletionPolicy {
         deleteObject: suspend (String) -> Unit,
         finish: suspend () -> Unit
     ) {
+        for (path in validatedPaths(postId, paths)) deleteObject(path)
+        finish()
+    }
+
+    fun validatedPaths(postId: String, paths: Paths): List<String> {
         require(postId.isNotBlank() && postId.none { it in "/\\" }) { "Identificador de publicación inválido." }
         fun owned(path: String, directory: String): String {
             val prefix = "gallery/$directory/$postId."
@@ -17,12 +22,10 @@ internal object GalleryDeletionPolicy {
             }
             return path
         }
-        val objects = listOfNotNull(
+        return listOfNotNull(
             owned(paths.original, "originals"),
             paths.thumbnail?.takeUnless { it.isEmpty() }?.let { owned(it, "thumbs") },
             paths.display?.takeUnless { it.isEmpty() }?.let { owned(it, "display") }
         )
-        for (path in objects) deleteObject(path)
-        finish()
     }
 }

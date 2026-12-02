@@ -23,6 +23,7 @@ import com.cabgon.blackhawk.data.user.AuthStateCleaner
 import com.cabgon.blackhawk.data.user.DeviceBindingStore
 import com.cabgon.blackhawk.data.user.UserSessionStore
 import com.cabgon.blackhawk.data.user.UserSessionPolicy
+import com.cabgon.blackhawk.data.user.PrivilegedScreenPolicy
 import com.cabgon.blackhawk.databinding.ActivityMainBinding
 import com.cabgon.blackhawk.ui.admin.AdminHomeFragment
 import com.cabgon.blackhawk.ui.enruta.EnRutaListFragment
@@ -55,6 +56,7 @@ class MainActivity : AppCompatActivity() {
     private val MAX_HISTORY = 25
     private var restorePdfPosted = false
     private var currentModeratorAccess = false
+    private var pendingPrivilegedExit = false
 
     private val tagToMenuId: Map<String, Int> = mapOf(
         TAG_AI_QUERY to R.id.nav_ai,
@@ -240,7 +242,9 @@ class MainActivity : AppCompatActivity() {
                     forceKickToSuspended()
                     return@addSnapshotListener
                 }
-                if (!UserSessionStore(this).saveProfileFromDocument(doc, uid)) {
+                val profileStore = UserSessionStore(this)
+                val previousRole = Roles.normalize(profileStore.getProfile()?.role)
+                if (!profileStore.saveProfileFromDocument(doc, uid)) {
                     forceKickToSuspended()
                     return@addSnapshotListener
                 }
@@ -248,13 +252,31 @@ class MainActivity : AppCompatActivity() {
                     profileUid, uid, status, doc.getString("role")
                 )
                 b.navView.menu.findItem(R.id.nav_admin_panel)?.isVisible = currentModeratorAccess
-                val currentTag = supportFragmentManager.findFragmentById(R.id.fragmentContainer)?.tag
-                if (!currentModeratorAccess && currentTag?.startsWith("Admin") == true) {
-                    navHistory.clear()
-                    navHistory.add(TAG_AI_QUERY)
-                    swapRoot(TAG_AI_QUERY, R.id.nav_ai, recordHistory = false) { AiQueryFragment() }
+                val currentScreen = supportFragmentManager.findFragmentById(R.id.fragmentContainer)
+                val roleChanged = previousRole != Roles.normalize(doc.getString("role"))
+                if (PrivilegedScreenPolicy.shouldExit(
+                    roleChanged, currentModeratorAccess, currentScreen?.javaClass?.name, currentScreen?.tag
+                )) {
+                    pendingPrivilegedExit = true
+                    exitPrivilegedScreen()
                 }
             }
+    }
+
+    override fun onResumeFragments() {
+        super.onResumeFragments()
+        if (pendingPrivilegedExit) exitPrivilegedScreen()
+    }
+
+    private fun exitPrivilegedScreen() {
+        navHistory.clear()
+        navHistory.add(TAG_AI_QUERY)
+        Prefs.setLastMainSection(this, TAG_AI_QUERY)
+        if (supportFragmentManager.isStateSaved) return
+        clearFragmentBackStackImmediate(supportFragmentManager)
+        if (swapRoot(TAG_AI_QUERY, R.id.nav_ai, recordHistory = false) { AiQueryFragment() }) {
+            pendingPrivilegedExit = false
+        }
     }
 
     private fun forceKickToSuspended() {

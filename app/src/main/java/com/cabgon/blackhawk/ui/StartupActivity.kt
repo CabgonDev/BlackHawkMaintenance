@@ -23,11 +23,14 @@ import com.cabgon.blackhawk.ai.await
 import com.cabgon.blackhawk.ai.update.AiUpdateManager
 import com.cabgon.blackhawk.ai.update.AppUpdateManager
 import com.cabgon.blackhawk.data.PackageManager
+import com.cabgon.blackhawk.data.network.StartupNetworkReader
+import com.cabgon.blackhawk.data.network.StartupNetworkState
+import com.cabgon.blackhawk.data.network.StartupNetworkStatus
 import com.cabgon.blackhawk.data.user.UserSessionStore
 import com.cabgon.blackhawk.data.user.DeviceBindingVerifier
 import com.cabgon.blackhawk.data.user.DeviceBindingStore
 import com.cabgon.blackhawk.data.user.AuthStateCleaner
-import com.cabgon.blackhawk.data.user.AuthMigrationPolicy
+import com.cabgon.blackhawk.data.user.AuthMigrationCoordinator
 import com.cabgon.blackhawk.data.user.LoginFlowPolicy
 import com.cabgon.blackhawk.databinding.ActivityStartupBinding
 import com.cabgon.blackhawk.manuals.update.ManualUpdateManager
@@ -899,18 +902,6 @@ class StartupActivity : AppCompatActivity() {
         showEnterUi()
     }
 
-    private enum class StartupNetworkState {
-        ONLINE,
-        OFFLINE,
-        UNKNOWN
-    }
-
-    private data class StartupNetworkStatus(
-        val state: StartupNetworkState,
-        val estimatedDownKbps: Int,
-        val isLikelySlow: Boolean
-    )
-
     private fun startStartupNetworkCheck(
         forceUpdateVerification: Boolean,
         uid: String
@@ -977,44 +968,8 @@ class StartupActivity : AppCompatActivity() {
         )
     }
 
-    private fun readStartupNetworkStatus(ctx: Context): StartupNetworkStatus {
-        return try {
-            val cm = ctx.getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
-            val net = cm.activeNetwork ?: return StartupNetworkStatus(
-                state = StartupNetworkState.OFFLINE,
-                estimatedDownKbps = 0,
-                isLikelySlow = false
-            )
-            val caps = cm.getNetworkCapabilities(net) ?: return StartupNetworkStatus(
-                state = StartupNetworkState.UNKNOWN,
-                estimatedDownKbps = 0,
-                isLikelySlow = false
-            )
-
-            val hasInternetCapability = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-            val validated = hasInternetCapability &&
-                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-            val state = when {
-                validated -> StartupNetworkState.ONLINE
-                hasInternetCapability -> StartupNetworkState.UNKNOWN
-                else -> StartupNetworkState.OFFLINE
-            }
-            val downKbps = caps.linkDownstreamBandwidthKbps
-            val likelySlow = validated && downKbps in 1 until MIN_USABLE_STARTUP_DOWNLINK_KBPS
-
-            StartupNetworkStatus(
-                state = state,
-                estimatedDownKbps = downKbps,
-                isLikelySlow = likelySlow
-            )
-        } catch (_: Exception) {
-            StartupNetworkStatus(
-                state = StartupNetworkState.UNKNOWN,
-                estimatedDownKbps = 0,
-                isLikelySlow = false
-            )
-        }
-    }
+    private fun readStartupNetworkStatus(ctx: Context): StartupNetworkStatus =
+        StartupNetworkReader.read(ctx, MIN_USABLE_STARTUP_DOWNLINK_KBPS)
 
     private fun isConnectionLikelySlow(ctx: Context): Boolean {
         return readStartupNetworkStatus(ctx).isLikelySlow
@@ -1034,23 +989,11 @@ class StartupActivity : AppCompatActivity() {
         val currentUid = FirebaseAuth.getInstance().currentUser?.uid
             ?: UserSessionStore(this).getProfile()?.uid
         val isBound = currentUid?.let(bindingStore::isBoundTo) ?: bindingStore.hasAnyBinding()
-        return when (AuthMigrationPolicy.decide(
-            targetVersion = targetVersion,
-            pendingVersion = pendingVersion,
-            completedVersion = completedVersion,
-            hasAuthenticatedSession = hasAuthenticatedSession,
-            isBoundToCurrentUser = isBound
-        )) {
-            AuthMigrationPolicy.Decision.NONE -> false
-            AuthMigrationPolicy.Decision.MARK_COMPLETE -> {
-                Prefs.markAuthMigrationComplete(this, targetVersion)
-                false
-            }
-            AuthMigrationPolicy.Decision.REQUIRE_CREDENTIALS -> {
-                if (pendingVersion != targetVersion) Prefs.setPendingAuthResetVersion(this, targetVersion)
-                true
-            }
-        }
+        return AuthMigrationCoordinator(
+            markPending = { Prefs.setPendingAuthResetVersion(this, it) },
+            markComplete = { Prefs.markAuthMigrationComplete(this, it) }
+        ).requiresCredentials(targetVersion, pendingVersion, completedVersion,
+            hasAuthenticatedSession, isBound)
     }
 
     private fun hasInternet(ctx: Context): Boolean {

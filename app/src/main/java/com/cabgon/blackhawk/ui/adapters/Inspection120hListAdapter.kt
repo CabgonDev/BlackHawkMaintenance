@@ -10,6 +10,7 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.cabgon.blackhawk.R
+import com.cabgon.blackhawk.ui.inspection.InspectionDeletionUi
 import com.cabgon.blackhawk.data.inspection120h.Inspection120hRepository
 
 class Inspection120hListAdapter(
@@ -75,7 +76,7 @@ class Inspection120hListAdapter(
             )
 
             itemView.setOnClickListener { onClick(h.id) }
-            btnDelete?.setOnClickListener { onDelete(h.id) }
+            InspectionDeletionUi.bind(btnDelete, h.createdByUid) { onDelete(h.id) }
         }
     }
 

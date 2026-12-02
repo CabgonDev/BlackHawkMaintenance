@@ -86,6 +86,9 @@ class AdminGeneralitiesRowsAdapter(
         fun bind(pos: Int) {
             val r = rows[pos]
 
+            clearWatcher(b.edt1)
+            clearWatcher(b.edt2)
+
             b.edt1.setText(r.getOrNull(0).orEmpty())
             b.edt2.setText(r.getOrNull(1).orEmpty())
 
@@ -94,7 +97,10 @@ class AdminGeneralitiesRowsAdapter(
             b.edt1.isEnabled = canEdit
             b.edt2.isEnabled = canEdit
 
-            b.btnDelete.setOnClickListener { onDeleteRow(pos) }
+            b.btnDelete.setOnClickListener {
+                val position = bindingAdapterPosition
+                if (position != RecyclerView.NO_POSITION) onDeleteRow(position)
+            }
 
             bindWatcher(b.edt1) { r[0] = it }
             bindWatcher(b.edt2) { r[1] = it }
@@ -104,6 +110,10 @@ class AdminGeneralitiesRowsAdapter(
     inner class Row3VH(private val b: ItemAdminGeneralityRow3Binding) : RecyclerView.ViewHolder(b.root) {
         fun bind(pos: Int) {
             val r = rows[pos]
+
+            clearWatcher(b.edt1)
+            clearWatcher(b.edt2)
+            clearWatcher(b.edt3)
 
             b.edt1.setText(r.getOrNull(0).orEmpty())
             b.edt2.setText(r.getOrNull(1).orEmpty())
@@ -115,7 +125,10 @@ class AdminGeneralitiesRowsAdapter(
             b.edt2.isEnabled = canEdit
             b.edt3.isEnabled = canEdit
 
-            b.btnDelete.setOnClickListener { onDeleteRow(pos) }
+            b.btnDelete.setOnClickListener {
+                val position = bindingAdapterPosition
+                if (position != RecyclerView.NO_POSITION) onDeleteRow(position)
+            }
 
             bindWatcher(b.edt1) { r[0] = it }
             bindWatcher(b.edt2) { r[1] = it }
@@ -123,10 +136,14 @@ class AdminGeneralitiesRowsAdapter(
         }
     }
 
-    private fun bindWatcher(editText: android.widget.EditText, onText: (String) -> Unit) {
-        val tagKey = "tw"
+    private fun clearWatcher(editText: android.widget.EditText) {
         val old = editText.getTag(editText.id)
         if (old is TextWatcher) editText.removeTextChangedListener(old)
+        editText.setTag(editText.id, null)
+    }
+
+    private fun bindWatcher(editText: android.widget.EditText, onText: (String) -> Unit) {
+        clearWatcher(editText)
 
         val tw = object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit

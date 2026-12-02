@@ -20,6 +20,8 @@ keystore.properties
 # Firebase (NO subir)
 app/google-services.json
 **/google-services.json
+!app/src/dev/google-services.json
+!app/src/staging/google-services.json
 
 # Android/Gradle generated
 .gradle/
@@ -39,6 +41,9 @@ gradle_projects.txt
 
 # Firebase tooling dependencies
 functions/node_modules/
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
 
 app/src/main/assets/**/*.pdf
 

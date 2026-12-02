@@ -1,9 +1,13 @@
 package com.cabgon.blackhawk.data.inspection480h
 
 import android.content.Context
+import com.cabgon.blackhawk.data.inspection.FirestoreInspectionWorkload
+import com.cabgon.blackhawk.data.inspection.InspectionProgressPolicy
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.map
@@ -25,6 +29,13 @@ class Inspection480hRepository(private val context: Context) {
 
     private val firestore: FirebaseFirestore = FirebaseFirestore.getInstance()
     private val collection = firestore.collection(COLLECTION)
+    private val workload = FirestoreInspectionWorkload(context, firestore, COLLECTION)
+
+    private fun requireActor(providedUid: String? = null): String {
+        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: error("Se requiere una sesion autenticada.")
+        require(providedUid == null || uid == providedUid) { "La identidad del usuario no coincide." }
+        return uid
+    }
 
     data class Header(
         val id: String,
@@ -45,7 +56,8 @@ class Inspection480hRepository(private val context: Context) {
         val lastSavedByName: String? = null,
         val closedAt: Long? = null,
         val closedByUid: String? = null,
-        val closedByFirstLastName: String? = null
+        val closedByFirstLastName: String? = null,
+        val createdByUid: String? = null
     )
 
     data class Item(
@@ -104,6 +116,7 @@ class Inspection480hRepository(private val context: Context) {
     }
 
     fun observeInspections(): Flow<List<Header>> = callbackFlow {
+        launch { workload.recoverPending() }
         val registration = collection
             .orderBy("fechaEpochMillis", com.google.firebase.firestore.Query.Direction.DESCENDING)
             .addSnapshotListener { snapshot, error ->
@@ -113,7 +126,7 @@ class Inspection480hRepository(private val context: Context) {
                 }
 
                 val headers = snapshot?.documents.orEmpty().mapNotNull { doc ->
-                    doc.takeIf { it.exists() }?.let(::mapHeaderDoc)
+                    doc.takeIf { it.exists() && !FirestoreInspectionWorkload.isTransient(it.getString("state")) }?.let(::mapHeaderDoc)
                 }
                 trySend(headers)
             }
@@ -151,7 +164,7 @@ class Inspection480hRepository(private val context: Context) {
                 }
 
                 headerResolved = true
-                latestHeader = if (snapshot == null || !snapshot.exists()) null else mapHeaderDoc(snapshot)
+                latestHeader = if (snapshot == null || !snapshot.exists() || FirestoreInspectionWorkload.isTransient(snapshot.getString("state"))) null else mapHeaderDoc(snapshot)
                 push()
             }
 
@@ -177,7 +190,7 @@ class Inspection480hRepository(private val context: Context) {
 
     suspend fun getInspection(id: String): InspectionWithItems? {
         val headerSnapshot = collection.document(id).get().await()
-        if (!headerSnapshot.exists()) return null
+        if (!headerSnapshot.exists() || FirestoreInspectionWorkload.isTransient(headerSnapshot.getString("state"))) return null
 
         val itemsSnapshot = collection.document(id)
             .collection("items")
@@ -203,12 +216,9 @@ class Inspection480hRepository(private val context: Context) {
         val now = System.currentTimeMillis()
         val template = loadChecklistDefinition()
         val totalProgressItems = template.count { it.progressIncluded }
-        val docRef = collection.document()
-        val batch = firestore.batch()
-
-        batch.set(
-            docRef,
-            hashMapOf(
+        requireActor()
+        require(totalProgressItems > 0) { "El checklist no contiene tareas validas." }
+        val header = hashMapOf(
                 "inspectionType" to "480h",
                 "fechaEpochMillis" to fechaEpochMillis,
                 "matAeronave" to matAeronave.trim(),
@@ -224,13 +234,8 @@ class Inspection480hRepository(private val context: Context) {
                 "lastSavedAt" to now,
                 "state" to "draft"
             )
-        )
-
-        template.forEach { def ->
-            val itemRef = docRef.collection("items").document()
-            batch.set(
-                itemRef,
-                hashMapOf(
+        val items = template.map { def ->
+            hashMapOf(
                     "code" to def.code,
                     "shortText" to def.shortText,
                     "longText" to def.longText,
@@ -242,11 +247,8 @@ class Inspection480hRepository(private val context: Context) {
                     "progressIncluded" to def.progressIncluded,
                     "lastModified" to now
                 )
-            )
         }
-
-        batch.commit().await()
-        return docRef.id
+        return workload.create(header, items)
     }
 
     suspend fun setItemChecked(
@@ -256,15 +258,18 @@ class Inspection480hRepository(private val context: Context) {
         uid: String?,
         firstLastName: String?
     ) {
+        val actorUid = requireActor(uid)
         val now = System.currentTimeMillis()
         val headerRef = collection.document(inspectionId)
         val itemRef = headerRef.collection("items").document(itemId)
 
         firestore.runTransaction { txn ->
+            requireActor(actorUid)
             val headerSnap = txn.get(headerRef)
             if (!headerSnap.exists()) {
                 throw IllegalStateException("La inspección ya no existe en Firestore.")
             }
+            check(!FirestoreInspectionWorkload.isTransient(headerSnap.getString("state"))) { "La inspeccion tiene una operacion pendiente." }
             if ((headerSnap.getString("state") ?: "draft") == "closed") {
                 throw IllegalStateException("La inspección ya fue finalizada y no se puede editar.")
             }
@@ -292,7 +297,7 @@ class Inspection480hRepository(private val context: Context) {
                 itemRef,
                 mapOf(
                     "checked" to checked,
-                    "checkedByUid" to if (checked) uid else null,
+                    "checkedByUid" to if (checked) actorUid else null,
                     "checkedByFirstLastName" to if (checked) firstLastName else null,
                     "checkedAt" to if (checked) now else null,
                     "lastModified" to now
@@ -302,11 +307,12 @@ class Inspection480hRepository(private val context: Context) {
             txn.update(
                 headerRef,
                 mapOf(
+                    "lastChangedItemId" to itemId,
                     "doneItems" to nextDone,
                     "completed" to (totalItems > 0 && nextDone >= totalItems),
                     "lastModified" to now,
                     "lastSavedAt" to now,
-                    "lastSavedByUid" to uid,
+                    "lastSavedByUid" to actorUid,
                     "lastSavedByName" to firstLastName,
                     "state" to nextState
                 )
@@ -319,14 +325,17 @@ class Inspection480hRepository(private val context: Context) {
         uid: String?,
         firstLastName: String?
     ) {
+        val actorUid = requireActor(uid)
         val now = System.currentTimeMillis()
         val headerRef = collection.document(inspectionId)
 
         firestore.runTransaction { txn ->
+            requireActor(actorUid)
             val headerSnap = txn.get(headerRef)
             if (!headerSnap.exists()) {
                 throw IllegalStateException("La inspección ya no existe en Firestore.")
             }
+            check(!FirestoreInspectionWorkload.isTransient(headerSnap.getString("state"))) { "La inspeccion tiene una operacion pendiente." }
             if ((headerSnap.getString("state") ?: "draft") == "closed") {
                 throw IllegalStateException("La inspección ya fue finalizada y no se puede editar.")
             }
@@ -341,7 +350,7 @@ class Inspection480hRepository(private val context: Context) {
                     "completed" to (totalItems > 0 && doneItems >= totalItems),
                     "lastModified" to now,
                     "lastSavedAt" to now,
-                    "lastSavedByUid" to uid,
+                    "lastSavedByUid" to actorUid,
                     "lastSavedByName" to firstLastName,
                     "state" to nextState
                 )
@@ -360,15 +369,18 @@ class Inspection480hRepository(private val context: Context) {
         uid: String?,
         firstLastName: String?
     ) {
+        val actorUid = requireActor(uid)
         val now = System.currentTimeMillis()
         val headerRef = collection.document(inspectionId)
 
         firestore.runTransaction { txn ->
+            requireActor(actorUid)
             val headerSnap = txn.get(headerRef)
             if (!headerSnap.exists()) {
                 throw IllegalStateException("La inspección ya no existe en Firestore.")
             }
 
+            check(!FirestoreInspectionWorkload.isTransient(headerSnap.getString("state"))) { "La inspeccion tiene una operacion pendiente." }
             val state = headerSnap.getString("state") ?: "draft"
             if (state == "closed") {
                 return@runTransaction
@@ -386,11 +398,11 @@ class Inspection480hRepository(private val context: Context) {
                     "completed" to true,
                     "lastModified" to now,
                     "lastSavedAt" to now,
-                    "lastSavedByUid" to uid,
+                    "lastSavedByUid" to actorUid,
                     "lastSavedByName" to firstLastName,
                     "state" to "closed",
                     "closedAt" to now,
-                    "closedByUid" to uid,
+                    "closedByUid" to actorUid,
                     "closedByFirstLastName" to firstLastName
                 )
             )
@@ -398,22 +410,12 @@ class Inspection480hRepository(private val context: Context) {
     }
 
     suspend fun deleteInspection(id: String) {
-        val headerRef = collection.document(id)
-        val itemsSnapshot = headerRef.collection("items").get().await()
-        val batch = firestore.batch()
-
-        itemsSnapshot.documents.forEach { batch.delete(it.reference) }
-        batch.delete(headerRef)
-        batch.commit().await()
+        requireActor()
+        workload.delete(id)
     }
 
-    private fun deriveState(doneItems: Int, totalItems: Int): String {
-        return when {
-            totalItems > 0 && doneItems >= totalItems -> "ready_to_close"
-            doneItems > 0 -> "in_progress"
-            else -> "draft"
-        }
-    }
+    private fun deriveState(doneItems: Int, totalItems: Int): String =
+        InspectionProgressPolicy.deriveState(doneItems, totalItems)
 
     private fun mapHeaderDoc(doc: DocumentSnapshot): Header {
         return Header(
@@ -437,7 +439,8 @@ class Inspection480hRepository(private val context: Context) {
             lastSavedByName = doc.getString("lastSavedByName"),
             closedAt = doc.getLong("closedAt"),
             closedByUid = doc.getString("closedByUid"),
-            closedByFirstLastName = doc.getString("closedByFirstLastName")
+            closedByFirstLastName = doc.getString("closedByFirstLastName"),
+            createdByUid = doc.getString("createdByUid")
         )
     }
 

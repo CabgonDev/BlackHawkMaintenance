@@ -1,7 +1,6 @@
-/* eslint-disable max-len */
-
-const functions = require("firebase-functions");
+const functions = { https: require("firebase-functions/v2/https") };
 const admin = require("firebase-admin");
+const { FieldValue, Timestamp } = require("firebase-admin/firestore");
 const crypto = require("crypto");
 const {
   DEVICE_CHALLENGE_VERSION_CODE,
@@ -10,28 +9,16 @@ const {
   isLegacyDeviceProofAllowed,
   isDeviceChallengeValid,
 } = require("./deviceChallengePolicy");
+const { createAdminUserHandlers } = require("./adminUserHandlers");
 
 admin.initializeApp();
 
-exports.pingAuth = functions.https.onCall({enforceAppCheck: true}, async (data, context) => {
+exports.pingAuth = functions.https.onCall({enforceAppCheck: true}, async (request) => {
   // Diagnostic only. Never echo tokens, UID values, or arbitrary payload keys.
   return {
-    hasAuth: !!context.auth,
+    hasAuth: !!request?.auth,
   };
 });
-
-function pickPayload(data) {
-  if (data && typeof data === "object" && data.data && typeof data.data === "object") {
-    return data.data;
-  }
-  return data || {};
-}
-
-function getBearerToken(context) {
-  const header = context?.rawRequest?.headers?.authorization || "";
-  const match = String(header).match(/^Bearer\s+(.+)$/i);
-  return match ? match[1].trim() : "";
-}
 
 exports.issueDeviceChallenge = functions.https.onCall({enforceAppCheck: true}, async (request) => {
   const auth = request?.auth;
@@ -65,8 +52,8 @@ exports.issueDeviceChallenge = functions.https.onCall({enforceAppCheck: true}, a
     keyId: challenge.keyId,
     installIdHash: challenge.installIdHash,
     nonceHash: challenge.nonceHash,
-    expiresAt: admin.firestore.Timestamp.fromMillis(challenge.expiresAtMillis),
-    createdAt: admin.firestore.FieldValue.serverTimestamp(),
+    expiresAt: Timestamp.fromMillis(challenge.expiresAtMillis),
+    createdAt: FieldValue.serverTimestamp(),
     consumedAt: null,
   });
   return {
@@ -291,24 +278,23 @@ exports.claimDevice = functions.https.onCall({enforceAppCheck: true}, async (req
       const update = {
         deviceKeyId: keyId,
         devicePublicKey: publicKey,
-        deviceLastSeenAt: admin.firestore.FieldValue.serverTimestamp(),
+        deviceLastSeenAt: FieldValue.serverTimestamp(),
       };
       if (installIdHash) update.deviceInstallIdHash = installIdHash;
-      if (!storedKeyId) update.deviceClaimedAt = admin.firestore.FieldValue.serverTimestamp();
+      if (!storedKeyId) update.deviceClaimedAt = FieldValue.serverTimestamp();
       if (deviceChallenge) update.deviceChallengeVersion = DEVICE_CHALLENGE_VERSION_CODE;
       tx.set(userRef, update, { merge: true });
       if (deviceChallenge) {
-        tx.update(deviceChallenge.ref, { consumedAt: admin.firestore.FieldValue.serverTimestamp() });
+        tx.update(deviceChallenge.ref, { consumedAt: FieldValue.serverTimestamp() });
       }
       logClaimDevice("transaction update prepared", { hadStoredKey: Boolean(storedKeyId) });
     });
   } catch (error) {
     logClaimDevice("request failed", {
       code: error?.code || "internal",
-      message: error?.message || String(error),
     });
     if (error instanceof functions.https.HttpsError) throw error;
-    console.error("[claimDevice] transaction failed:", error?.message || error);
+    console.error("[claimDevice] transaction failed");
     throw new functions.https.HttpsError("internal", "No se pudo validar el dispositivo.");
   }
 
@@ -357,11 +343,11 @@ exports.reportAppPresence = functions.https.onCall({enforceAppCheck: true}, asyn
     await userRef.set({
       appVersionCode,
       appVersionName,
-      appLastSeenAt: admin.firestore.FieldValue.serverTimestamp(),
+      appLastSeenAt: FieldValue.serverTimestamp(),
     }, { merge: true });
   } catch (error) {
     if (error instanceof functions.https.HttpsError) throw error;
-    console.error("[reportAppPresence] request failed:", error?.message || error);
+    console.error("[reportAppPresence] request failed");
     throw new functions.https.HttpsError("internal", "No se pudo registrar la versión de la aplicación.");
   }
 
@@ -435,7 +421,7 @@ exports.releaseDevice = functions.https.onCall({enforceAppCheck: true}, async (r
       if (!storedKeyId) {
         if (deviceChallenge) {
           tx.update(userRef, { deviceChallengeVersion: DEVICE_CHALLENGE_VERSION_CODE });
-          tx.update(deviceChallenge.ref, { consumedAt: admin.firestore.FieldValue.serverTimestamp() });
+          tx.update(deviceChallenge.ref, { consumedAt: FieldValue.serverTimestamp() });
         }
         return;
       }
@@ -444,21 +430,21 @@ exports.releaseDevice = functions.https.onCall({enforceAppCheck: true}, async (r
       }
 
       tx.update(userRef, {
-        deviceKeyId: admin.firestore.FieldValue.delete(),
-        devicePublicKey: admin.firestore.FieldValue.delete(),
-        deviceClaimedAt: admin.firestore.FieldValue.delete(),
-        deviceLastSeenAt: admin.firestore.FieldValue.delete(),
-        deviceInstallIdHash: admin.firestore.FieldValue.delete(),
-        deviceReboundAt: admin.firestore.FieldValue.delete(),
+        deviceKeyId: FieldValue.delete(),
+        devicePublicKey: FieldValue.delete(),
+        deviceClaimedAt: FieldValue.delete(),
+        deviceLastSeenAt: FieldValue.delete(),
+        deviceInstallIdHash: FieldValue.delete(),
+        deviceReboundAt: FieldValue.delete(),
         ...(deviceChallenge ? { deviceChallengeVersion: DEVICE_CHALLENGE_VERSION_CODE } : {}),
       });
       if (deviceChallenge) {
-        tx.update(deviceChallenge.ref, { consumedAt: admin.firestore.FieldValue.serverTimestamp() });
+        tx.update(deviceChallenge.ref, { consumedAt: FieldValue.serverTimestamp() });
       }
     });
   } catch (error) {
     if (error instanceof functions.https.HttpsError) throw error;
-    console.error("[releaseDevice] transaction failed:", error?.message || error);
+    console.error("[releaseDevice] transaction failed");
     throw new functions.https.HttpsError("internal", "No se pudo desvincular el dispositivo.");
   }
 
@@ -484,7 +470,7 @@ exports.rebindDevice = functions.https.onCall({enforceAppCheck: true}, async (re
     throw new functions.https.HttpsError("failed-precondition", "Vuelve a iniciar sesión con tu contraseña.");
   }
   const provider = String(auth.token?.firebase?.sign_in_provider || "");
-  logRebind("auth checked", { recentAuth: nowSeconds - authTime <= 10 * 60, provider });
+  logRebind("auth checked", { recentAuth: nowSeconds - authTime <= 10 * 60, passwordProvider: provider === "password" });
   if (provider !== "password") {
     throw new functions.https.HttpsError("failed-precondition", "La recuperación requiere contraseña.");
   }
@@ -566,17 +552,17 @@ exports.rebindDevice = functions.https.onCall({enforceAppCheck: true}, async (re
         deviceKeyId: keyId,
         devicePublicKey: publicKey,
         deviceInstallIdHash: installIdHash,
-        deviceLastSeenAt: admin.firestore.FieldValue.serverTimestamp(),
-        deviceReboundAt: admin.firestore.FieldValue.serverTimestamp(),
+        deviceLastSeenAt: FieldValue.serverTimestamp(),
+        deviceReboundAt: FieldValue.serverTimestamp(),
         ...(deviceChallenge ? { deviceChallengeVersion: DEVICE_CHALLENGE_VERSION_CODE } : {}),
       }, { merge: true });
       if (deviceChallenge) {
-        tx.update(deviceChallenge.ref, { consumedAt: admin.firestore.FieldValue.serverTimestamp() });
+        tx.update(deviceChallenge.ref, { consumedAt: FieldValue.serverTimestamp() });
       }
     });
   } catch (error) {
     if (error instanceof functions.https.HttpsError) throw error;
-    console.error("[rebindDevice] transaction failed:", error?.message || error);
+    console.error("[rebindDevice] transaction failed");
     throw new functions.https.HttpsError("internal", "No se pudo recuperar el dispositivo.");
   }
 
@@ -584,87 +570,8 @@ exports.rebindDevice = functions.https.onCall({enforceAppCheck: true}, async (re
   return { ok: true, keyId };
 });
 
-/**
- * Callable: adminSuspendUser
- * Input: { targetUid: string, reason: string, idToken?: string }
- */
-exports.adminSuspendUser = functions.https.onCall({enforceAppCheck: true}, async (data, context) => {
-  const payload = pickPayload(data);
-
-  // Logs mínimos para ver si está llegando lo que esperamos
-  console.log("[adminSuspendUser] context.auth?", !!context.auth, "uid=", context.auth?.uid || null);
-  console.log("[adminSuspendUser] data.keys=", data ? Object.keys(data) : null);
-  console.log("[adminSuspendUser] payload.keys=", payload ? Object.keys(payload) : null);
-
-  // ✅ 1) Si context.auth llega, úsalo
-  let callerUid = context.auth?.uid || null;
-
-  // ✅ 2) Si no, intenta token por payload (idToken) o por Authorization header
-  const idTokenFromPayload = (payload.idToken ? String(payload.idToken) : "").trim();
-  const idTokenFromHeader = getBearerToken(context);
-  const idToken = idTokenFromPayload || idTokenFromHeader;
-
-  if (!callerUid) {
-    if (!idToken) {
-      throw new functions.https.HttpsError("unauthenticated", "Auth requerida.");
-    }
-    try {
-      const decoded = await admin.auth().verifyIdToken(idToken);
-      callerUid = decoded.uid;
-    } catch (e) {
-      console.log("[adminSuspendUser] verifyIdToken failed:", e?.message || e);
-      throw new functions.https.HttpsError("unauthenticated", "Auth inválida.");
-    }
-  }
-
-  const targetUid = (payload.targetUid ? String(payload.targetUid) : "").trim();
-  const reason = (payload.reason ? String(payload.reason) : "").trim();
-
-  if (!targetUid) {
-    throw new functions.https.HttpsError("invalid-argument", "targetUid es requerido.");
-  }
-
-  // Validar rol del caller (admin/developer)
-  const callerDoc = await admin.firestore().collection("users").doc(callerUid).get();
-  const callerRole = (callerDoc.get("role") || "user").toString().toLowerCase();
-  const callerStatus = (callerDoc.get("status") || "approved").toString().toLowerCase();
-
-  if (callerStatus !== "approved") {
-    throw new functions.https.HttpsError("permission-denied", "Cuenta no aprobada.");
-  }
-
-  if (callerRole !== "admin" && callerRole !== "developer") {
-    throw new functions.https.HttpsError("permission-denied", "Sin permisos.");
-  }
-
-  const userRef = admin.firestore().collection("users").doc(targetUid);
-  const auditRef = userRef.collection("audit").doc();
-
-  await admin.firestore().runTransaction(async (tx) => {
-    tx.set(
-      userRef,
-      {
-        status: "suspended",
-        suspendedAt: admin.firestore.FieldValue.serverTimestamp(),
-        suspendedBy: callerUid,
-        suspendReason: reason,
-
-        reviewedAt: admin.firestore.FieldValue.serverTimestamp(),
-        reviewedBy: callerUid,
-      },
-      { merge: true }
-    );
-
-    tx.set(auditRef, {
-      type: "SUSPEND",
-      at: admin.firestore.FieldValue.serverTimestamp(),
-      actorUid: callerUid,
-      reason: reason,
-    });
-  });
-
-  await admin.auth().updateUser(targetUid, { disabled: true });
-  await admin.auth().revokeRefreshTokens(targetUid);
-
-  return { ok: true };
-});
+const adminUserHandlers = createAdminUserHandlers(admin, functions.https.HttpsError);
+exports.adminSuspendUser = functions.https.onCall({enforceAppCheck: true}, adminUserHandlers.suspendUser);
+exports.adminSetUserStatus = functions.https.onCall({enforceAppCheck: true}, adminUserHandlers.setUserStatus);
+exports.adminSetUserRole = functions.https.onCall({enforceAppCheck: true}, adminUserHandlers.setUserRole);
+exports.adminDeleteUser = functions.https.onCall({enforceAppCheck: true}, adminUserHandlers.deleteUser);

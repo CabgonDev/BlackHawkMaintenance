@@ -1,0 +1,20 @@
+{
+  "project": "blackhawk-maintenance",
+  "capturedLocalDate": "2026-12-01",
+  "source": "Authenticated Firebase Rules API GET; independent read-only snapshot",
+  "purpose": "Evidence only; not a deployment source",
+  "files": [
+    {
+      "file": "firestore.rules.snapshot",
+      "ruleset": "dfaf672f-6af7-40e4-acaa-486ffc780ffa",
+      "releaseUpdatedAt": "2026-11-20T03:51:40.086535Z",
+      "sha256": "b4270ae723076eca2865554bc95d4a95c9a145465889c9aa70b851a4b3187f4e"
+    },
+    {
+      "file": "storage.rules.snapshot",
+      "ruleset": "6cd97f6e-544c-452d-a8de-0c00b5ca2760",
+      "releaseUpdatedAt": "2026-10-05T00:49:13.556012Z",
+      "sha256": "98b23ba6ab7acfc74cfb0c77ba61a292a2a0efa61d286d9926b5f64d6d464cd5"
+    }
+  ]
+}

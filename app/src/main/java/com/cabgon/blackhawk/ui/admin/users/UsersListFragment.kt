@@ -15,6 +15,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.cabgon.blackhawk.R
 import com.cabgon.blackhawk.data.user.UserSessionStore
@@ -23,17 +24,13 @@ import com.cabgon.blackhawk.util.LogoutBus
 import com.cabgon.blackhawk.util.Roles
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
-import okhttp3.HttpUrl
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import org.json.JSONObject
-import java.util.concurrent.TimeUnit
+import com.google.firebase.functions.FirebaseFunctions
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 
 class UsersListFragment : Fragment() {
 
@@ -47,15 +44,6 @@ class UsersListFragment : Fragment() {
 
     private lateinit var adapter: UsersAdapter
     private lateinit var mode: Mode
-
-    // ✅ HTTP directo (evita el bug del SDK callable sin auth)
-    private val http by lazy {
-        OkHttpClient.Builder()
-            .followRedirects(false)
-            .callTimeout(20, TimeUnit.SECONDS)
-            .build()
-    }
-    private val jsonMedia by lazy { "application/json; charset=utf-8".toMediaType() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -108,6 +96,7 @@ class UsersListFragment : Fragment() {
         }
 
         reg = q.addSnapshotListener { snap, e ->
+            val binding = _b ?: return@addSnapshotListener
             if (e != null) {
                 if (!LogoutBus.isLoggingOut()) {
                     Toast.makeText(requireContext(), "Error: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
@@ -131,7 +120,7 @@ class UsersListFragment : Fragment() {
                 .sortedBy { it.nombre.lowercase() }
 
             adapter.submitList(list)
-            b.txtEmpty.visibility = if (list.isEmpty()) View.VISIBLE else View.GONE
+            binding.txtEmpty.visibility = if (list.isEmpty()) View.VISIBLE else View.GONE
         }
     }
 
@@ -237,7 +226,7 @@ class UsersListFragment : Fragment() {
             .setNegativeButton("Cancelar", null)
             .setPositiveButton("Suspender") { _, _ ->
                 val reason = et.text?.toString()?.trim().orEmpty()
-                suspendUserViaHttpCallable(targetUid = u.uid, reason = reason)
+                performAdminOperation("adminSuspendUser", mapOf("targetUid" to u.uid, "reason" to reason), "Usuario suspendido.")
             }
             .create()
 
@@ -248,90 +237,27 @@ class UsersListFragment : Fragment() {
         dlg.show()
     }
 
-    /**
-     * ✅ Llamada HTTP a endpoint callable:
-     * POST https://us-central1-<projectId>.cloudfunctions.net/adminSuspendUser
-     * Body: { "data": { targetUid, reason, idToken } }
-     */
-    private fun suspendUserViaHttpCallable(targetUid: String, reason: String) {
-        val user = FirebaseAuth.getInstance().currentUser
-        if (user == null) {
-            Toast.makeText(requireContext(), "Sesión inválida (no autenticado).", Toast.LENGTH_SHORT).show()
-            return
+    private fun performAdminOperation(name: String, payload: Map<String, String>, successMessage: String) {
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                val firebaseApp = FirebaseApp.getInstance()
+                val auth = FirebaseAuth.getInstance(firebaseApp)
+                val user = auth.currentUser ?: error("Sesion invalida.")
+                user.getIdToken(true).await()
+                check(auth.currentUser?.uid == user.uid) { "La sesion cambio. Vuelve a intentarlo." }
+                FirebaseFunctions.getInstance(firebaseApp, "us-central1")
+                    .getHttpsCallable(name).call(payload).await()
+                if (!LogoutBus.isLoggingOut() && _b != null) {
+                    Toast.makeText(requireContext(), successMessage, Toast.LENGTH_SHORT).show()
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (!LogoutBus.isLoggingOut() && _b != null) {
+                    Toast.makeText(requireContext(), error.localizedMessage ?: "No se pudo completar la operacion.", Toast.LENGTH_LONG).show()
+                }
+            }
         }
-
-        user.getIdToken(true)
-            .addOnSuccessListener { tokenResult ->
-                val idToken = tokenResult.token.orEmpty()
-                if (idToken.isBlank()) {
-                    Toast.makeText(requireContext(), "Token vacío.", Toast.LENGTH_SHORT).show()
-                    return@addOnSuccessListener
-                }
-
-                val projectId = FirebaseApp.getInstance().options.projectId.orEmpty()
-                if (!projectId.matches(Regex("[a-z0-9-]+"))) {
-                    Toast.makeText(requireContext(), "Proyecto Firebase inválido.", Toast.LENGTH_SHORT).show()
-                    return@addOnSuccessListener
-                }
-
-                val url = HttpUrl.Builder()
-                    .scheme("https")
-                    .host("us-central1-$projectId.cloudfunctions.net")
-                    .addPathSegment("adminSuspendUser")
-                    .build()
-
-                val root = JSONObject().apply {
-                    put("data", JSONObject().apply {
-                        put("targetUid", targetUid)
-                        put("reason", reason)
-                        put("idToken", idToken) // ✅ lo que tu backend espera
-                    })
-                }
-
-                val body = root.toString().toRequestBody(jsonMedia)
-
-                val req = Request.Builder()
-                    .url(url)
-                    .post(body)
-                    // ✅ redundancia: aunque tu backend ya no depende de context.auth
-                    .addHeader("Authorization", "Bearer $idToken")
-                    .addHeader("Content-Type", "application/json")
-                    .build()
-
-                http.newCall(req).enqueue(object : okhttp3.Callback {
-                    override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {
-                        if (!isAdded) return
-                        requireActivity().runOnUiThread {
-                            Toast.makeText(requireContext(), "Error suspendiendo: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
-                        }
-                    }
-
-                    override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
-                        val text = response.body.string().orEmpty()
-                        if (!isAdded) return
-                        requireActivity().runOnUiThread {
-                            if (response.isSuccessful) {
-                                if (!LogoutBus.isLoggingOut()) {
-                                    Toast.makeText(requireContext(), "Usuario suspendido.", Toast.LENGTH_SHORT).show()
-                                }
-                            } else {
-                                val msg = runCatching {
-                                    val jo = JSONObject(text)
-                                    val err = jo.optJSONObject("error")
-                                    err?.optString("message") ?: text
-                                }.getOrElse { text }
-
-                                if (!LogoutBus.isLoggingOut()) {
-                                    Toast.makeText(requireContext(), "Error suspendiendo: $msg", Toast.LENGTH_LONG).show()
-                                }
-                            }
-                        }
-                    }
-                })
-            }
-            .addOnFailureListener { e ->
-                Toast.makeText(requireContext(), "No se pudo validar sesión: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
-            }
     }
 
     private fun showDeleteConfirmDialog(u: AdminUserItem) {
@@ -351,56 +277,17 @@ class UsersListFragment : Fragment() {
         dlg.show()
     }
 
-    private fun setStatus(uid: String, status: String) {
-        db.collection("users").document(uid)
-            .update(
-                mapOf(
-                    "status" to status,
-                    "reviewedAt" to FieldValue.serverTimestamp(),
-                    "reviewedBy" to (FirebaseAuth.getInstance().currentUser?.uid ?: "")
-                )
-            )
-            .addOnSuccessListener {
-                if (!LogoutBus.isLoggingOut()) {
-                    Toast.makeText(requireContext(), "Actualizado: $status", Toast.LENGTH_SHORT).show()
-                }
-            }
-            .addOnFailureListener { e ->
-                if (!LogoutBus.isLoggingOut()) {
-                    Toast.makeText(requireContext(), "Error: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
-                }
-            }
-    }
+    private fun setStatus(uid: String, status: String) = performAdminOperation(
+        "adminSetUserStatus", mapOf("targetUid" to uid, "status" to status), "Estado actualizado."
+    )
 
-    private fun setRole(uid: String, role: String) {
-        db.collection("users").document(uid)
-            .update("role", role)
-            .addOnSuccessListener {
-                if (!LogoutBus.isLoggingOut()) {
-                    Toast.makeText(requireContext(), "Rol actualizado: $role", Toast.LENGTH_SHORT).show()
-                }
-            }
-            .addOnFailureListener { e ->
-                if (!LogoutBus.isLoggingOut()) {
-                    Toast.makeText(requireContext(), "Error: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
-                }
-            }
-    }
+    private fun setRole(uid: String, role: String) = performAdminOperation(
+        "adminSetUserRole", mapOf("targetUid" to uid, "role" to role), "Rol actualizado."
+    )
 
-    private fun deleteUserDoc(uid: String) {
-        db.collection("users").document(uid)
-            .delete()
-            .addOnSuccessListener {
-                if (!LogoutBus.isLoggingOut()) {
-                    Toast.makeText(requireContext(), "Documento eliminado.", Toast.LENGTH_SHORT).show()
-                }
-            }
-            .addOnFailureListener { e ->
-                if (!LogoutBus.isLoggingOut()) {
-                    Toast.makeText(requireContext(), "Error: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
-                }
-            }
-    }
+    private fun deleteUserDoc(uid: String) = performAdminOperation(
+        "adminDeleteUser", mapOf("targetUid" to uid), "Cuenta eliminada."
+    )
 
     override fun onDestroyView() {
         super.onDestroyView()

@@ -55,14 +55,6 @@ android {
     }
 
     sourceSets {
-        named("debug") {
-            kotlin.directories.add("build/generated/ksp/debug/kotlin")
-            kotlin.directories.add("build/generated/ksp/debug/java")
-        }
-        named("release") {
-            kotlin.directories.add("build/generated/ksp/release/kotlin")
-            kotlin.directories.add("build/generated/ksp/release/java")
-        }
         named("androidTest") {
             // MigrationTestHelper loads exported Room JSON from test assets.
             assets.directories.add("$projectDir/schemas")
@@ -75,11 +67,37 @@ android {
         targetSdk = 37
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        versionCode = 562
-        versionName = "5.6.2 (Hawk)"
+        versionCode = 5100
+        versionName = "5.10.0 (Hawk)"
 
         vectorDrawables.useSupportLibrary = true
 
+    }
+
+    flavorDimensions += "environment"
+    productFlavors {
+        create("dev") {
+            dimension = "environment"
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "-dev"
+            buildConfigField("String", "FIREBASE_ENVIRONMENT", "\"dev\"")
+            buildConfigField("String", "FIREBASE_EMULATOR_HOST", "\"${providers.gradleProperty("firebaseEmulatorHost").orElse("10.0.2.2").get()}\"")
+            manifestPlaceholders["usesCleartextTraffic"] = "true"
+        }
+        create("staging") {
+            dimension = "environment"
+            applicationIdSuffix = ".staging"
+            versionNameSuffix = "-staging"
+            buildConfigField("String", "FIREBASE_ENVIRONMENT", "\"staging\"")
+            buildConfigField("String", "FIREBASE_EMULATOR_HOST", "\"${providers.gradleProperty("firebaseEmulatorHost").orElse("10.0.2.2").get()}\"")
+            manifestPlaceholders["usesCleartextTraffic"] = "true"
+        }
+        create("prod") {
+            dimension = "environment"
+            buildConfigField("String", "FIREBASE_ENVIRONMENT", "\"prod\"")
+            buildConfigField("String", "FIREBASE_EMULATOR_HOST", "\"\"")
+            manifestPlaceholders["usesCleartextTraffic"] = "false"
+        }
     }
 
     signingConfigs {
@@ -142,6 +160,15 @@ android {
     }
 }
 
+androidComponents {
+    beforeVariants { variant ->
+        val production = variant.productFlavors.any { it.second == "prod" }
+        // Production has no debug variant; local flavors cannot be signed releases.
+        if ((production && variant.buildType == "debug") ||
+            (!production && variant.buildType == "release")) variant.enable = false
+    }
+}
+
 // Room 2.8.5 migration bundles require the 1.8 serialization runtime. Keep
 // every Android variant on the same binary-compatible version.
 configurations.configureEach {
@@ -163,6 +190,12 @@ kotlin {
 ksp {
     arg("room.incremental", "true")
     arg("room.schemaLocation", "$projectDir/schemas")
+}
+
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    maxParallelForks = 1
+    minHeapSize = "32m"
+    maxHeapSize = "256m"
 }
 
 dependencies {
@@ -188,14 +221,12 @@ dependencies {
     implementation(libs.biometric)
     ksp(libs.room.compiler)
 
-    implementation(libs.volley)
 
     implementation(libs.androidxPdfViewerFragment)
     implementation(libs.sqliteAndroid)
     implementation(libs.mlkitTranslate)
 
     implementation(libs.retrofit)
-    implementation(libs.retrofitMoshi)
     implementation(libs.okhttp)
     implementation(libs.moshiKotlin)
     ksp(libs.moshi.codegen)

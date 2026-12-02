@@ -24,7 +24,7 @@ fun Fragment.navigateClean(
     val fm = parentFragmentManager
     val tx = fm.beginTransaction()
         .setReorderingAllowed(true)
-        .replace(containerId, fragment)
+        .replace(containerId, fragment, fragment::class.java.simpleName)
 
     if (addToBackStack) tx.addToBackStack(backStackName)
     tx.commit()
@@ -41,6 +41,6 @@ fun Fragment.navigateRoot(
 
     fm.beginTransaction()
         .setReorderingAllowed(true)
-        .replace(containerId, fragment)
+        .replace(containerId, fragment, fragment::class.java.simpleName)
         .commit()
 }

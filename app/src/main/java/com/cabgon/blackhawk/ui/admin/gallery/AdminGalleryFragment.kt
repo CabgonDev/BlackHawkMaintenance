@@ -156,7 +156,7 @@ class AdminGalleryFragment : Fragment() {
     private fun approve(item: GalleryItem) {
         viewLifecycleOwner.lifecycleScope.launch {
             runCatching {
-                repository.approve(item, profile)
+                repository.approve(item)
             }.onSuccess {
                 val msg = when {
                     item.status == GalleryItem.STATUS_PENDING_MODERATOR && Roles.isAtLeast(profile.role, Roles.ADMIN) -> "Elemento aprobado y publicado."
@@ -179,7 +179,7 @@ class AdminGalleryFragment : Fragment() {
             .setPositiveButton("Rechazar") { _, _ ->
                 viewLifecycleOwner.lifecycleScope.launch {
                     runCatching {
-                        repository.reject(item, profile.uid, listOf(profile.grado, profile.especialidad, profile.nombre).filter { it.isNotBlank() }.joinToString(" "), input.text?.toString().orEmpty())
+                        repository.reject(item, input.text?.toString().orEmpty())
                     }.onSuccess {
                         Toast.makeText(requireContext(), "Elemento rechazado.", Toast.LENGTH_SHORT).show()
                     }.onFailure {

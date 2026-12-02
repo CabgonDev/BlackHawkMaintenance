@@ -21,7 +21,7 @@ param(
     [int] $VersionCode,
 
     [Parameter(ParameterSetName = 'Publish')]
-    [string] $ApkPath = 'app/build/outputs/apk/release/app-release.apk',
+    [string] $ApkPath = 'app/build/outputs/apk/prod/release/app-prod-release.apk',
 
     [Parameter(Mandatory = $true, ParameterSetName = 'Rollback')]
     [string] $RollbackFrom,

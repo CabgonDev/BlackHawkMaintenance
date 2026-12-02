@@ -16,9 +16,11 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.annotation.DrawableRes
+import androidx.core.content.FileProvider
 import androidx.core.graphics.withSave
 import com.cabgon.blackhawk.data.preflight.ChecklistStore
 import com.cabgon.blackhawk.data.preflight.PreflightChecklist
+import com.cabgon.blackhawk.ui.pdf.BitmapSamplingPolicy
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -115,6 +117,8 @@ object PdfExporter {
 
         val headerLogo = headerLogoResId?.let { safeDecode(context, it) }
         val watermark = watermarkResId?.let { safeDecode(context, it) }
+        val doc = PdfDocument()
+        try {
         ping("Cargando recursos…")
 
         // ---------- Helper para hacer word-wrap ----------
@@ -434,7 +438,6 @@ object PdfExporter {
 
 
         // ---------- Preparar documento ----------
-        val doc = PdfDocument()
         var pageNum = 1
         var page = doc.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, pageNum).create())
         var canvas = page.canvas
@@ -543,10 +546,15 @@ object PdfExporter {
 
         val safeName = sanitize("${fileNameHint.ifBlank { timeStamp() }}.pdf")
         val uri = saveToDocuments(context, safeName, doc)
-        doc.close()
         ping("Guardando en Documentos…")
         progress?.onDone()
         return uri
+        } finally {
+            try { doc.close() } finally {
+                headerLogo?.recycle()
+                watermark?.recycle()
+            }
+        }
     }
 
     fun openPdf(context: Context, uri: Uri) {
@@ -557,8 +565,13 @@ object PdfExporter {
         context.startActivity(Intent.createChooser(intent, "Abrir con"))
     }
 
-    private fun safeDecode(ctx: Context, @DrawableRes resId: Int): Bitmap? =
-        try { BitmapFactory.decodeResource(ctx.resources, resId) } catch (_: Throwable) { null }
+    private fun safeDecode(ctx: Context, @DrawableRes resId: Int): Bitmap? = try {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true; inScaled = false }
+        BitmapFactory.decodeResource(ctx.resources, resId, bounds)
+        val plan = BitmapSamplingPolicy.plan(bounds.outWidth, bounds.outHeight)
+        if (plan == null) null else BitmapFactory.decodeResource(ctx.resources, resId,
+            BitmapFactory.Options().apply { inSampleSize = plan.inSampleSize; inScaled = plan.inScaled })
+    } catch (_: RuntimeException) { null } catch (_: OutOfMemoryError) { null }
 
     private fun sanitize(name: String): String =
         name.replace(Regex("[^a-zA-Z0-9._-]+"), "_")
@@ -581,15 +594,22 @@ object PdfExporter {
                     MediaStore.Files.getContentUri("external"),
                     values
                 ) ?: return null
-                resolver.openOutputStream(uri)?.use { os -> doc.writeTo(os) }
-                uri
+                try {
+                    resolver.openOutputStream(uri)?.use { os -> doc.writeTo(os) }
+                        ?: error("No se pudo abrir el destino PDF.")
+                    uri
+                } catch (error: Exception) {
+                    resolver.delete(uri, null, null)
+                    throw error
+                }
             } else {
-                val docsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
+                val docsDir = context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS)
+                    ?: File(context.filesDir, "Documents")
                 val targetDir = File(docsDir, "Inspecciones/Preflights")
-                if (!targetDir.exists()) targetDir.mkdirs()
+                check(targetDir.isDirectory || targetDir.mkdirs())
                 val file = File(targetDir, fileName)
                 FileOutputStream(file).use { fos -> doc.writeTo(fos) }
-                Uri.fromFile(file)
+                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
             }
-        } catch (_: Throwable) { null }
+        } catch (_: Exception) { null }
 }

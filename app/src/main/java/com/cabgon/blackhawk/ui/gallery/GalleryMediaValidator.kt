@@ -3,6 +3,8 @@ package com.cabgon.blackhawk.ui.gallery
 import android.content.ContentResolver
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.ColorSpace
+import android.graphics.ImageDecoder
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -34,50 +36,78 @@ object GalleryMediaValidator {
     fun prepareImageFromUri(context: Context, uri: Uri): PreparedUpload {
         val resolver = context.contentResolver
         val mime = (resolver.getType(uri) ?: "").lowercase(Locale.US)
-        require(mime.startsWith("image/")) { "Solo se permiten imágenes." }
+        val format = GalleryImageFormatPolicy.supportedSource(mime)
 
         val size = querySize(resolver, uri)
         if (size > 0L) {
             require(size <= MAX_IMAGE_BYTES) { "La imagen excede el límite permitido (12 MB)." }
         }
 
-        val ext = extensionFromMime(mime, defaultExt = "jpg")
+        val displayName = queryDisplayName(resolver, uri)
+        if (format == null) {
+            val bitmap = try {
+                ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
+                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
+                    val largest = maxOf(info.size.width, info.size.height)
+                    if (largest > 2048) {
+                        decoder.setTargetSize(
+                            (info.size.width.toLong() * 2048 / largest).toInt().coerceAtLeast(1),
+                            (info.size.height.toLong() * 2048 / largest).toInt().coerceAtLeast(1)
+                        )
+                    }
+                }
+            } catch (error: Exception) {
+                throw IllegalArgumentException("No se pudo convertir esta imagen. Selecciona una imagen JPEG, PNG o WebP compatible.", error)
+            }
+            return try {
+                prepareEncodedBitmap(bitmap, displayName)
+            } finally {
+                bitmap.recycle()
+            }
+        }
         val thumbBytes = GalleryThumbnailGenerator.createImageThumb(context, uri)
 
         return PreparedUpload(
             mediaType = GalleryItem.TYPE_IMAGE,
-            mimeType = mime.ifBlank { "image/jpeg" },
+            mimeType = format.mimeType,
             sizeBytes = size,
             durationSec = 0,
-            extension = ext,
+            extension = format.extension,
             uri = uri,
             imageBytes = null,
             thumbBytes = thumbBytes,
-            displayName = queryDisplayName(resolver, uri)
+            displayName = displayName
         )
     }
 
-    fun prepareImageFromBitmap(bitmap: Bitmap): PreparedUpload {
+    fun prepareImageFromBitmap(bitmap: Bitmap): PreparedUpload =
+        prepareEncodedBitmap(bitmap, "captura_${System.currentTimeMillis()}")
+
+    private fun prepareEncodedBitmap(bitmap: Bitmap, displayName: String): PreparedUpload {
+        val format = GalleryImageFormatPolicy.encodedBitmap(bitmap.hasAlpha())
         val out = ByteArrayOutputStream()
-        bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
+        check(bitmap.compress(if (format.extension == "png") Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 90, out)) {
+            "No se pudo convertir la imagen seleccionada."
+        }
         val bytes = out.toByteArray()
 
         require(bytes.size.toLong() <= MAX_IMAGE_BYTES) {
-            "La imagen capturada excede el límite permitido (12 MB)."
+            "La imagen preparada excede el límite permitido (12 MB)."
         }
 
         val thumbBytes = GalleryThumbnailGenerator.createImageThumbFromBytes(bytes)
 
         return PreparedUpload(
             mediaType = GalleryItem.TYPE_IMAGE,
-            mimeType = "image/jpeg",
+            mimeType = format.mimeType,
             sizeBytes = bytes.size.toLong(),
             durationSec = 0,
-            extension = "jpg",
+            extension = format.extension,
             uri = null,
             imageBytes = bytes,
             thumbBytes = thumbBytes,
-            displayName = "captura_${System.currentTimeMillis()}.jpg"
+            displayName = "${displayName.substringBeforeLast('.', displayName)}.${format.extension}"
         )
     }
 
@@ -179,14 +209,4 @@ object GalleryMediaValidator {
         }
     }
 
-    private fun extensionFromMime(mime: String, defaultExt: String): String {
-        return when {
-            mime.endsWith("jpeg") || mime.endsWith("jpg") -> "jpg"
-            mime.endsWith("png") -> "png"
-            mime.endsWith("webp") -> "webp"
-            mime.endsWith("mp4") -> "mp4"
-            mime.endsWith("quicktime") -> "mov"
-            else -> defaultExt
-        }
-    }
 }

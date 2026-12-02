@@ -11,11 +11,12 @@ import com.google.firebase.storage.StorageException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import com.cabgon.blackhawk.data.user.UserProfile
-import com.cabgon.blackhawk.util.Roles
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.storage.FirebaseStorage
+import com.google.firebase.storage.StorageMetadata
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -24,6 +25,32 @@ class GalleryRepository {
 
     private val db by lazy { FirebaseFirestore.getInstance() }
     private val storage by lazy { FirebaseStorage.getInstance() }
+
+    private fun signedInUid(): String = FirebaseAuth.getInstance().currentUser?.uid
+        ?.takeIf(String::isNotBlank) ?: throw SecurityException("Se requiere una sesión vigente.")
+
+    private fun verifiedActor(uid: String, profile: DocumentSnapshot): GalleryAuthorizationPolicy.Actor {
+        check(signedInUid() == uid) { "La cuenta cambió durante la operación." }
+        if (profile.getBoolean("authSyncPending") == true || profile.getBoolean("deletionPending") == true) {
+            throw SecurityException("La cuenta tiene una operación administrativa pendiente.")
+        }
+        val actor = GalleryAuthorizationPolicy.Actor(
+            uid = uid,
+            profileUid = profile.getString("uid").orEmpty(),
+            role = profile.getString("role").orEmpty(),
+            status = profile.getString("status").orEmpty(),
+            displayName = listOf("grado", "especialidad", "nombre")
+                .mapNotNull { profile.getString(it)?.trim()?.takeIf(String::isNotEmpty) }.joinToString(" "),
+            email = profile.getString("email").orEmpty()
+        )
+        GalleryAuthorizationPolicy.requireApproved(actor)
+        return actor
+    }
+
+    private suspend fun currentActor(): GalleryAuthorizationPolicy.Actor {
+        val uid = signedInUid()
+        return verifiedActor(uid, db.collection("users").document(uid).get(Source.SERVER).await())
+    }
 
     fun listenApproved(
         limit: Long = 30,
@@ -74,6 +101,8 @@ class GalleryRepository {
         aircraftMatricula: String,
         uploader: UserProfile
     ): UploadResult = withContext(Dispatchers.IO) {
+        val actor = currentActor()
+        check(actor.uid == uploader.uid) { "La cuenta cambió. Vuelve a seleccionar el archivo." }
         val postId = db.collection(COLLECTION).document().id
         val ext = prepared.extension.ifBlank {
             if (prepared.mediaType == GalleryItem.TYPE_VIDEO) "mp4" else "jpg"
@@ -87,19 +116,8 @@ class GalleryRepository {
             null
         }
 
-        val initialStatus = when {
-            Roles.isAtLeast(uploader.role, Roles.ADMIN) -> GalleryItem.STATUS_APPROVED
-            Roles.isAtLeast(uploader.role, Roles.MODERATOR) -> GalleryItem.STATUS_PENDING_ADMIN
-            else -> GalleryItem.STATUS_PENDING_MODERATOR
-        }
-
-        val uploaderDisplayName = listOf(
-            uploader.grado,
-            uploader.especialidad,
-            uploader.nombre
-        ).filter { it.isNotBlank() }
-            .joinToString(" ")
-            .trim()
+        val initialStatus = GalleryAuthorizationPolicy.initialStatus(actor)
+        val uploaderDisplayName = actor.displayName
 
         val thumbBytes = when (prepared.mediaType) {
             GalleryItem.TYPE_IMAGE -> {
@@ -136,9 +154,9 @@ class GalleryRepository {
             "storagePath" to storagePath,
             "thumbPath" to thumbPath,
             "displayPath" to displayPath,
-            "uploaderUid" to uploader.uid,
+            "uploaderUid" to actor.uid,
             "uploaderName" to uploaderDisplayName,
-            "uploaderEmail" to uploader.email,
+            "uploaderEmail" to actor.email,
             "title" to title.trim(),
             "description" to description.trim(),
             "packageScope" to "",
@@ -150,7 +168,7 @@ class GalleryRepository {
             "createdAt" to FieldValue.serverTimestamp(),
             "updatedAt" to FieldValue.serverTimestamp(),
             "approvedAt" to if (initialStatus == GalleryItem.STATUS_APPROVED) FieldValue.serverTimestamp() else null,
-            "approvedByUid" to if (initialStatus == GalleryItem.STATUS_APPROVED) uploader.uid else null,
+            "approvedByUid" to if (initialStatus == GalleryItem.STATUS_APPROVED) actor.uid else null,
             "approvedByName" to if (initialStatus == GalleryItem.STATUS_APPROVED) uploaderDisplayName else null,
             "rejectedAt" to null,
             "rejectedByUid" to null,
@@ -158,23 +176,29 @@ class GalleryRepository {
             "rejectReason" to null
         )
 
+        fun uploadMetadata(contentType: String) = StorageMetadata.Builder()
+            .setContentType(contentType)
+            .setCustomMetadata("ownerUid", actor.uid)
+            .setCustomMetadata("postId", postId)
+            .build()
+
         val originalRef = storage.reference.child(storagePath)
         if (prepared.imageBytes != null) {
-            originalRef.putBytes(prepared.imageBytes).await()
+            originalRef.putBytes(prepared.imageBytes, uploadMetadata(prepared.mimeType)).await()
         } else {
             val uri = requireNotNull(prepared.uri) { "uri requerida" }
             context.contentResolver.openInputStream(uri).use { input ->
                 requireNotNull(input) { "No se pudo abrir el archivo seleccionado." }
-                originalRef.putStream(input).await()
+                originalRef.putStream(input, uploadMetadata(prepared.mimeType)).await()
             }
         }
 
         val thumbRef = storage.reference.child(thumbPath)
-        thumbRef.putBytes(thumbBytes).await()
+        thumbRef.putBytes(thumbBytes, uploadMetadata("image/jpeg")).await()
 
         if (!displayPath.isNullOrBlank() && displayBytes != null) {
             val displayRef = storage.reference.child(displayPath)
-            displayRef.putBytes(displayBytes).await()
+            displayRef.putBytes(displayBytes, uploadMetadata("image/jpeg")).await()
         }
 
         // Publish only after the media objects exist so moderation cannot race their upload.
@@ -183,87 +207,78 @@ class GalleryRepository {
         UploadResult(postId = postId, status = initialStatus)
     }
 
-    suspend fun approve(item: GalleryItem, reviewer: UserProfile) = withContext(Dispatchers.IO) {
-        val reviewerName = listOf(
-            reviewer.grado,
-            reviewer.especialidad,
-            reviewer.nombre
-        ).filter { it.isNotBlank() }
-            .joinToString(" ")
-            .trim()
-
-        val nextStatus = when {
-            item.status == GalleryItem.STATUS_PENDING_MODERATOR && Roles.isAtLeast(reviewer.role, Roles.ADMIN) -> GalleryItem.STATUS_APPROVED
-            item.status == GalleryItem.STATUS_PENDING_MODERATOR && Roles.isAtLeast(reviewer.role, Roles.MODERATOR) -> GalleryItem.STATUS_PENDING_ADMIN
-            item.status == GalleryItem.STATUS_PENDING_ADMIN && Roles.isAtLeast(reviewer.role, Roles.ADMIN) -> GalleryItem.STATUS_APPROVED
-            else -> throw IllegalStateException("Tu rol no puede aprobar este contenido en este nivel.")
+    suspend fun approve(item: GalleryItem) = withContext(Dispatchers.IO) {
+        updateActivePost(item.id) { reviewer, status ->
+            val nextStatus = GalleryAuthorizationPolicy.approvedStatus(reviewer, status)
+            linkedMapOf<String, Any?>(
+                "status" to nextStatus,
+                "updatedAt" to FieldValue.serverTimestamp(),
+                "rejectedAt" to null,
+                "rejectedByUid" to null,
+                "rejectedByName" to null,
+                "rejectReason" to null,
+                "approvedAt" to if (nextStatus == GalleryItem.STATUS_APPROVED) FieldValue.serverTimestamp() else null,
+                "approvedByUid" to if (nextStatus == GalleryItem.STATUS_APPROVED) reviewer.uid else null,
+                "approvedByName" to if (nextStatus == GalleryItem.STATUS_APPROVED) reviewer.displayName else null
+            )
         }
-
-        val update = linkedMapOf<String, Any?>(
-            "status" to nextStatus,
-            "updatedAt" to FieldValue.serverTimestamp(),
-            "rejectedAt" to null,
-            "rejectedByUid" to null,
-            "rejectedByName" to null,
-            "rejectReason" to null
-        )
-
-        if (nextStatus == GalleryItem.STATUS_APPROVED) {
-            update["approvedAt"] = FieldValue.serverTimestamp()
-            update["approvedByUid"] = reviewer.uid
-            update["approvedByName"] = reviewerName
-        } else {
-            update["approvedAt"] = null
-            update["approvedByUid"] = null
-            update["approvedByName"] = null
-        }
-
-        updateActivePost(item.id, update)
     }
 
-    suspend fun reject(item: GalleryItem, moderatorUid: String, moderatorName: String, reason: String) =
+    suspend fun reject(item: GalleryItem, reason: String) =
         withContext(Dispatchers.IO) {
-            updateActivePost(item.id,
+            require(reason.trim().length <= 500) { "El motivo no puede superar 500 caracteres." }
+            updateActivePost(item.id) { reviewer, status ->
+                GalleryAuthorizationPolicy.requireCanReject(reviewer, status)
                 mapOf(
                     "status" to GalleryItem.STATUS_REJECTED,
                     "rejectedAt" to FieldValue.serverTimestamp(),
-                    "rejectedByUid" to moderatorUid,
-                    "rejectedByName" to moderatorName.trim(),
+                    "rejectedByUid" to reviewer.uid,
+                    "rejectedByName" to reviewer.displayName,
                     "rejectReason" to reason.trim(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-            )
+            }
         }
 
-    private suspend fun updateActivePost(postId: String, fields: Map<String, Any?>) {
+    private suspend fun updateActivePost(
+        postId: String,
+        fields: (GalleryAuthorizationPolicy.Actor, String) -> Map<String, Any?>
+    ) {
+        val uid = signedInUid()
         val post = db.collection(COLLECTION).document(postId)
         db.runTransaction { tx ->
+            val actor = verifiedActor(uid, tx.get(db.collection("users").document(uid)))
             val doc = tx.get(post)
             check(doc.exists() && doc.getBoolean("isDeleted") != true) { "El contenido ya fue retirado." }
-            tx.update(post, fields)
+            tx.update(post, fields(actor, doc.getString("status").orEmpty()))
             Unit
         }.await()
     }
 
     // A server read also makes the retry list available after restarting the app.
-    suspend fun pendingDeletions(): List<GalleryItem> =
-        db.collection(COLLECTION).whereEqualTo("isDeleted", true)
+    suspend fun pendingDeletions(): List<GalleryItem> {
+        GalleryAuthorizationPolicy.requireAdmin(currentActor())
+        return db.collection(COLLECTION).whereEqualTo("isDeleted", true)
             .get(Source.SERVER).await().documents
             .filter { it.getBoolean("isDeleted") == true && it.getString(OPERATION) == it.id }
             .map(GalleryItem::fromDocument)
+    }
 
     private fun DocumentSnapshot.deletionPaths() = GalleryDeletionPolicy.Paths(
         getString("storagePath").orEmpty(), getString("thumbPath"), getString("displayPath")
     )
 
     suspend fun delete(item: GalleryItem) = withContext(Dispatchers.IO) {
+        val uid = signedInUid()
         val post = db.collection(COLLECTION).document(item.id)
         val paths = db.runTransaction { tx ->
+            GalleryAuthorizationPolicy.requireAdmin(verifiedActor(uid, tx.get(db.collection("users").document(uid))))
             val doc = tx.get(post)
             if (!doc.exists()) return@runTransaction null
             val operation = doc.getString(OPERATION)
             check(operation == null || operation == post.id) { "La operación de borrado cambió." }
             val paths = doc.deletionPaths()
+            GalleryDeletionPolicy.validatedPaths(post.id, paths)
             if (doc.getBoolean("isDeleted") != true || operation != post.id || doc.getString("status") != DELETING) {
                 tx.update(post, mapOf(
                     "isDeleted" to true,
@@ -285,6 +300,7 @@ class GalleryRepository {
         }, finish = {
             currentCoroutineContext().ensureActive()
             db.runTransaction { tx ->
+                GalleryAuthorizationPolicy.requireAdmin(verifiedActor(uid, tx.get(db.collection("users").document(uid))))
                 val doc = tx.get(post)
                 if (doc.exists()) {
                     check(doc.getBoolean("isDeleted") == true && doc.getString(OPERATION) == post.id &&

@@ -59,7 +59,7 @@ class PreflightOfflineSyncTest {
             .setLocalCacheSettings(MemoryCacheSettings.newBuilder().build())
             .build()
         firestore.disableNetwork().await()
-        sync = PreflightRemoteSync(context, firestore, dao)
+        sync = PreflightRemoteSync(context, firestore, dao) { OWNER }
     }
 
     @After
