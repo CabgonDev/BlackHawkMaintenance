@@ -2,6 +2,17 @@
 <resources>
     <string name="ui_account_suspended_message">Tu cuenta ha sido suspendida, ponte en contacto con la seccion administrativa correspondiente</string>
     <string name="ui_approval_pending_message">Hola %1$s.\n\nTu solicitud de registro se encuentra en validación.\nPor favor sé paciente.</string>
+    <string name="pending_approval_brand">BLACKHAWK MAINTENANCE</string>
+    <string name="pending_approval_header_title">Acceso en validación</string>
+    <string name="pending_approval_header_subtitle">Control técnico UH-60L con autorización supervisada.</string>
+    <string name="pending_approval_status_label">Solicitud en revisión</string>
+    <string name="pending_approval_status_icon_description">Estado pendiente de validación</string>
+    <string name="pending_approval_process_title">Estado de tu solicitud</string>
+    <string name="pending_approval_step_received">Solicitud recibida</string>
+    <string name="pending_approval_step_review">Validación administrativa</string>
+    <string name="pending_approval_step_access">Acceso operativo habilitado</string>
+    <string name="pending_approval_retry">Consultar estado</string>
+    <string name="pending_approval_footer">Tu información está protegida y será revisada por personal autorizado.</string>
     <string name="ui_approval_rejected_message">Lo siento, tu acceso ha sido rechazado.\n\nPonte en contacto con la unidad administrativa correspondiente.</string>
     <string name="ui_enruta_aircraft">UH-60L Mat. %1$s</string>
     <string name="ui_enruta_category">Categoría: %1$s</string>

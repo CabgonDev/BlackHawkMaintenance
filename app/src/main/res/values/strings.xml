@@ -361,4 +361,5 @@
     <string name="inspection_480h_content_pending_body">El checklist 480H se cargara mas adelante mediante el paquete de contenido. No se pueden crear bitacoras hasta que existan tareas validas.</string>
     <string name="gallery_retry_deletions">Reintentar borrados pendientes</string>
     <string name="gallery_no_pending_deletions">No hay borrados pendientes.</string>
+    <string name="icono_espera">icono espera</string>
 </resources>

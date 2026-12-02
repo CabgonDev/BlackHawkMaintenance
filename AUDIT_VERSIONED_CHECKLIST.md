@@ -603,3 +603,12 @@ La corrección usa un `versionCode` mayor que 560 para que tanto la instalación
 | Assets, índices y contenido | v5.1.0 |
 | Memoria, Firestore y rendimiento UI | v5.8.0 |
 | Mantenibilidad, contratos y tamaño del APK | v5.9.0, v5.10.0 |
+
+### Implementación visual 5.6.2 (562)
+
+- [x] Renovar `activity_pending_approval.xml` con identidad visual BlackHawk Maintenance, encabezado UH-60L, estado de validación, pasos del proceso, acciones Material 3 y accesibilidad.
+- [x] Mantener los IDs y el flujo de `PendingApprovalActivity` para no alterar reintento, logout ni navegación.
+- [x] Compilar y verificar APK release 562 con certificado de producción.
+- [x] Publicar `release562.apk` y activar el canal OTA estable.
+
+**Evidencia:** release `562 / 5.6.2 (Hawk)`, APK `102061137` bytes, SHA-256 `55abb71211105cce89b40eedcab0577544719745cf05b86d7f01697d7206b350`, certificado SHA-256 `024db26301133f4ac627a26f89169d11d0000ca535e631e1d9965ee3c8ec1b28`, sin `DEBUGGABLE`. `check lint test :app:assembleRelease` → `BUILD SUCCESSFUL`; 83 tests JVM y lint sin errores. El dispositivo `HYBIROYPDIHYKJIV` instaló 562 conservando datos; la actividad lanzadora resolvió correctamente. La pantalla Pending Approval no pudo abrirse directamente desde ADB porque no está exportada y el dispositivo quedó en Login; la validación de recursos y compilación release sí pasó. OTA: `ai/stable/apk/release562.apk`, generación `1796168765252159`, Firestore `updateTime=2026-12-01T23:46:23.466264Z`, `stable.minAppVersionCode=562`, hash y bytes exactos. Snapshot: `C:\Users\t-he-\OneDrive\Desktop\BHM Codex\backups\pre-v562-ota-20261201-234523-193Z`.
