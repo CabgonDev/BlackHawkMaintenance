@@ -16,4 +16,7 @@ for path in reports:
     for case in root.iter('testcase'):
         assert case.find('skipped') is None, f"Skipped instrumentation case: {case.attrib}"
 PY
+# The connected-test runner may uninstall the target APK during cleanup.
+# Reinstall the exact dev artifact before the independent startup smoke.
+adb install -r app/build/outputs/apk/dev/debug/app-dev-debug.apk >/dev/null
 bash scripts/ci/android-startup-smoke.sh
