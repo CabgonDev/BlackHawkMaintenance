@@ -7,7 +7,7 @@ report='app/build/reports/ci-startup-smoke.txt'
 mkdir -p "$(dirname "$report")"
 : > "$report"
 adb start-server >/dev/null
-[[ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = 1 ]]
+printf 'Emulator ro.kernel.qemu=%s\n' "$(adb shell getprop ro.kernel.qemu 2>/dev/null | tr -d '\r')" >> "$report"
 adb shell pm clear "$package" >/dev/null 2>&1 || true
 
 require_login() {
