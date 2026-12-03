@@ -1,0 +1,379 @@
+// Candidate v5.7+ rules for Emulator Suite only. Cloud snapshot is retained separately.
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function hasUserProfile() {
+      return isSignedIn() && exists(
+        /databases/$(database)/documents/users/$(request.auth.uid)
+      );
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function role() {
+      return hasUserProfile() && userDoc().data.role != null
+        ? userDoc().data.role : "";
+    }
+
+    function status() {
+      return hasUserProfile() && userDoc().data.status != null
+        ? userDoc().data.status : "";
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isNotSuspended() {
+      return hasUserProfile() && status() != "suspended"
+        && userDoc().data.get('authSyncPending', false) != true
+        && userDoc().data.get('deletionPending', false) != true;
+    }
+
+    function isApproved() {
+      return hasUserProfile() && userDoc().data.uid == request.auth.uid && status() == "approved"
+        && userDoc().data.get('authSyncPending', false) != true
+        && userDoc().data.get('deletionPending', false) != true;
+    }
+
+    function isAtLeastModerator() {
+      return isApproved() && (
+        role() == "moderator" || role() == "admin" || role() == "developer"
+      );
+    }
+
+    function isAtLeastAdmin() {
+      return isApproved() && (role() == "admin" || role() == "developer");
+    }
+
+    function isDeveloper() {
+      return isApproved() && role() == "developer";
+    }
+
+    function hasValidEditorAttribution() {
+      return request.resource.data.get('lastEditorProfileUid', null) == request.auth.uid
+        && request.resource.data.lastEditorGrade is string
+        && request.resource.data.lastEditorName is string
+        && request.resource.data.lastEditorGrade != ''
+        && request.resource.data.lastEditorName != '';
+    }
+
+    function hasCurrentEditorAttribution() {
+      return hasValidEditorAttribution()
+        && request.resource.data.lastEditorGrade == userDoc().data.grado
+        && request.resource.data.lastEditorName == userDoc().data.nombre;
+    }
+
+    match /ai_ota/channels {
+      allow read: if isApproved();
+      allow write: if false;
+    }
+
+    match /content_ota/channels {
+      allow read: if isApproved();
+      allow write: if isDeveloper();
+    }
+
+    match /en_ruta/{docId} {
+      allow read: if isApproved();
+      allow update: if isApproved()
+        && request.resource.data.lastEditorUserId == request.auth.uid
+        && hasCurrentEditorAttribution();
+      allow create: if isAtLeastModerator()
+        && request.resource.data.lastEditorUserId == request.auth.uid
+        && hasCurrentEditorAttribution();
+      allow delete: if isAtLeastModerator();
+    }
+
+    function validRecarga(data) {
+      return data.keys().hasOnly(['folio', 'recargaLitros', 'ubicacion', 'createdAt'])
+        && data.folio is string && data.folio.size() <= 200
+        && data.recargaLitros is int && data.recargaLitros >= 0
+        && data.ubicacion is string && data.ubicacion.size() <= 500
+        && data.createdAt is int && data.createdAt >= 0;
+    }
+    match /en_ruta/{docId}/recargas/{recargaId} {
+      allow read: if isApproved();
+      allow create, update: if isApproved()
+        && exists(/databases/$(database)/documents/en_ruta/$(docId))
+        && validRecarga(request.resource.data);
+      allow delete: if isApproved()
+        && exists(/databases/$(database)/documents/en_ruta/$(docId));
+    }
+
+    function validPreflight(data) {
+      return data.userId == request.auth.uid && data.ownerUid == request.auth.uid
+        && data.keys().hasOnly(['userId', 'ownerUid', 'fechaEpochMillis', 'matricula', 'nombre',
+          'completed', 'lastModified', 'hora24', 'tecnicoGrado', 'tecnicoEspecialidad',
+          'hsTotales', 'hsDisponibles', 'tecnicoMatricula', 'items'])
+        && data.fechaEpochMillis is int && data.lastModified is int
+        && data.matricula is string && data.nombre is string && data.completed is bool
+        && data.items is list && data.items.size() <= 1000;
+    }
+
+    match /preflight_inspections/{inspectionId} {
+      allow create: if isApproved() && validPreflight(request.resource.data);
+      // userId is the immutable creator and query key, including legacy documents without ownerUid.
+      allow read, delete: if isApproved() && resource.data.userId == request.auth.uid;
+      allow update: if isApproved() && resource.data.userId == request.auth.uid
+        && resource.data.get('ownerUid', resource.data.userId) == request.auth.uid
+        && validPreflight(request.resource.data);
+    }
+
+    match /content_admin/frequencies_draft/items/{docId} {
+      allow read: if isAtLeastModerator();
+      allow create, update, delete: if isDeveloper();
+    }
+
+    match /content_admin/generalities_draft/sections/{docId} {
+      allow read: if isAtLeastModerator();
+      allow create, update, delete: if isDeveloper();
+    }
+
+    match /content_admin/audit_root/audit_logs/{docId} {
+      allow read: if isAtLeastModerator();
+      allow create: if isDeveloper();
+      allow update, delete: if false;
+    }
+
+    match /content_admin/locks_root/locks/{lockId} {
+      allow read: if isAtLeastModerator();
+      allow create, update, delete: if isDeveloper();
+    }
+
+    function validProfileFields(data) {
+      return data.email is string && data.email.size() <= 320
+        && data.grado is string && data.grado.size() <= 100
+        && data.nombre is string && data.nombre.size() <= 300
+        && data.matricula is string && data.matricula.size() <= 100
+        && data.especialidad is string && data.especialidad.size() <= 200;
+    }
+
+    match /users/{uid} {
+      allow get: if (isOwner(uid) && isNotSuspended()) || isAtLeastAdmin();
+      allow list: if isAtLeastAdmin();
+      allow create: if isOwner(uid)
+        && request.resource.data.uid == uid && validProfileFields(request.resource.data)
+        && request.resource.data.role == "user" && request.resource.data.status == "pending"
+        && request.resource.data.keys().hasOnly(['uid', 'email', 'grado', 'nombre', 'matricula',
+          'especialidad', 'role', 'status', 'createdAt', 'reviewedAt', 'reviewedBy', 'rejectionReason'])
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.reviewedAt == null && request.resource.data.reviewedBy == null
+        && request.resource.data.rejectionReason == null;
+      allow update: if isOwner(uid) && isNotSuspended() && validProfileFields(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'email', 'grado', 'nombre', 'matricula', 'especialidad'
+        ]);
+      // Role, status, device fields and deletion are managed exclusively by Admin SDK callables.
+      allow delete: if false;
+    }
+
+    match /admin_user_audit/{auditId} {
+      allow read: if isAtLeastAdmin();
+      allow write: if false;
+    }
+
+    function validGalleryPaths(data, postId) {
+      return data.storagePath is string
+        && data.storagePath.matches('gallery/originals/' + postId + '[.](jpg|jpeg|png|webp|mp4|mov)')
+        && data.thumbPath == 'gallery/thumbs/' + postId + '.jpg'
+        && ((data.mediaType == 'image' && data.displayPath == 'gallery/display/' + postId + '.jpg')
+          || (data.mediaType == 'video' && data.displayPath == null));
+    }
+
+    function validGalleryTransition() {
+      let before = resource.data;
+      let after = request.resource.data;
+      let changed = after.diff(before).affectedKeys();
+      let canReview = (before.status == 'pending_moderator' && isAtLeastModerator())
+        || (before.status == 'pending_admin' && isAtLeastAdmin());
+      let approval = canReview && changed.hasOnly(['status', 'updatedAt', 'rejectedAt', 'rejectedByUid',
+          'rejectedByName', 'rejectReason', 'approvedAt', 'approvedByUid', 'approvedByName'])
+        && after.rejectedAt == null && after.rejectedByUid == null && after.rejectReason == null
+        && ((after.status == 'pending_admin' && role() == 'moderator' && before.status == 'pending_moderator'
+            && after.approvedByUid == null && after.approvedAt == null)
+          || (after.status == 'approved' && isAtLeastAdmin()
+            && after.approvedByUid == request.auth.uid && after.approvedAt == request.time));
+      let rejection = canReview && after.status == 'rejected'
+        && changed.hasOnly(['status', 'rejectedAt', 'rejectedByUid', 'rejectedByName', 'rejectReason', 'updatedAt'])
+        && after.rejectedByUid == request.auth.uid && after.rejectedAt == request.time
+        && after.rejectReason is string && after.rejectReason.size() <= 500;
+      return before.isDeleted == false && after.isDeleted == false && after.updatedAt == request.time
+        && (approval || rejection);
+    }
+
+    match /gallery_posts/{postId} {
+      allow read: if isAtLeastModerator() || (isApproved() && (
+        (resource.data.status == 'approved' && resource.data.isDeleted == false)
+        || resource.data.uploaderUid == request.auth.uid));
+      allow create: if isApproved()
+        && request.resource.data.uploaderUid == request.auth.uid
+        && request.resource.data.isDeleted == false
+        && validGalleryPaths(request.resource.data, postId)
+        && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time
+        && ((request.resource.data.status == 'pending_moderator' && role() == 'user')
+          || (request.resource.data.status == 'pending_admin' && role() == 'moderator')
+          || (request.resource.data.status == 'approved' && isAtLeastAdmin()
+            && request.resource.data.approvedByUid == request.auth.uid
+            && request.resource.data.approvedAt == request.time));
+      allow update: if validGalleryTransition() || (isAtLeastAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isDeleted', 'status', 'deletionOperationId', 'updatedAt'])
+        && request.resource.data.isDeleted == true && request.resource.data.status == 'deleting'
+        && request.resource.data.deletionOperationId == postId && request.resource.data.updatedAt == request.time);
+      allow delete: if isAtLeastAdmin() && resource.data.isDeleted == true
+        && resource.data.status == 'deleting' && resource.data.deletionOperationId == postId;
+    }
+
+    // These three named collections are one shared maintenance dataset for approved profiles.
+    // Existing records remain readable; their writes need an audited Admin SDK metadata backfill.
+    function validInspectionProgress(data) {
+      return data.totalItems is int && data.doneItems is int && data.totalItems >= 0
+        && data.doneItems >= 0 && data.doneItems <= data.totalItems
+        && data.completed == (data.totalItems > 0 && data.doneItems == data.totalItems);
+    }
+    function canCreateCollaborativeInspection(inspectionId) {
+      let data = request.resource.data;
+      return isApproved() && data.datasetId == 'shared-maintenance' && data.createdByUid == request.auth.uid
+        && data.lastSavedByUid == request.auth.uid && data.state == 'creating'
+        && data.creationOperationId == inspectionId && data.expectedItemCount is int
+        && data.expectedItemCount >= 0 && data.doneItems == 0 && validInspectionProgress(data);
+    }
+    function canDeleteCollaborativeInspection() {
+      return isApproved() && (isAtLeastAdmin() || resource.data.get('createdByUid', null) == request.auth.uid);
+    }
+    function validInspectionProgressChange(collectionName, inspectionId) {
+      let after = request.resource.data;
+      let before = resource.data;
+      return (after.doneItems == before.doneItems && after.totalItems == before.totalItems)
+        || validInspectionItemDelta(collectionName, inspectionId, after.lastChangedItemId);
+    }
+    function validInspectionItemDelta(collectionName, inspectionId, itemId) {
+      let before = get(/databases/$(database)/documents/$(collectionName)/$(inspectionId)/items/$(itemId)).data;
+      let after = getAfter(/databases/$(database)/documents/$(collectionName)/$(inspectionId)/items/$(itemId)).data;
+      let oldDone = before.progressIncluded && before.checked ? 1 : 0;
+      let newDone = after.progressIncluded && after.checked ? 1 : 0;
+      let oldTotal = before.progressIncluded ? 1 : 0;
+      let newTotal = after.progressIncluded ? 1 : 0;
+      return request.resource.data.doneItems == resource.data.doneItems + newDone - oldDone
+        && request.resource.data.totalItems == resource.data.totalItems + newTotal - oldTotal;
+    }
+    function canUpdateCollaborativeInspection(collectionName, inspectionId) {
+      let before = resource.data;
+      let after = request.resource.data;
+      let mutable = ['completed', 'doneItems', 'totalItems', 'lastModified', 'lastSavedAt', 'lastSavedByUid',
+        'lastSavedByName', 'state', 'closedAt', 'closedByUid', 'closedByFirstLastName', 'lastChangedItemId', 'deletionOperationId', 'deletedAt', 'deletedByUid'];
+      let deleting = before.state != 'deleted' && after.state == 'deleting'
+        && after.deletionOperationId == inspectionId && canDeleteCollaborativeInspection();
+      let deleted = before.state == 'deleting' && after.state == 'deleted'
+        && after.deletionOperationId == inspectionId && canDeleteCollaborativeInspection()
+        && after.deletedByUid == request.auth.uid && after.deletedAt == request.time;
+      let actor = after.lastSavedByUid == request.auth.uid;
+      let active = before.state in ['draft', 'in_progress', 'ready_to_close'];
+      let expectedState = after.completed ? 'ready_to_close' : after.doneItems > 0 ? 'in_progress' : 'draft';
+      return isApproved() && before.get('datasetId', null) == 'shared-maintenance'
+        && after.diff(before).affectedKeys().hasOnly(mutable)
+        && validInspectionProgress(after) && validInspectionProgressChange(collectionName, inspectionId)
+        && (deleted || deleting || (actor && ((before.state == 'creating' && before.createdByUid == request.auth.uid && after.state == 'draft')
+          || (active && (after.state == expectedState || (after.state == 'closed' && before.completed
+            && after.closedByUid == request.auth.uid))))));
+    }
+    function inspectionParent(collectionName, inspectionId) {
+      return get(/databases/$(database)/documents/$(collectionName)/$(inspectionId)).data;
+    }
+    function canCreateCollaborativeInspectionItem(collectionName, inspectionId) {
+      let parent = getAfter(/databases/$(database)/documents/$(collectionName)/$(inspectionId)).data;
+      let data = request.resource.data;
+      return isApproved() && parent.datasetId == 'shared-maintenance' && parent.state == 'creating'
+        && parent.createdByUid == request.auth.uid && data.checkedByUid == null && data.checkedAt == null
+        && data.checked is bool && data.progressIncluded is bool && data.orderIndex is int;
+    }
+    function hasMatchingInspectionHeaderDelta(collectionName, inspectionId, itemId) {
+      let before = get(/databases/$(database)/documents/$(collectionName)/$(inspectionId)).data;
+      let after = getAfter(/databases/$(database)/documents/$(collectionName)/$(inspectionId)).data;
+      let oldDone = resource.data.progressIncluded && resource.data.checked ? 1 : 0;
+      let newDone = request.resource.data.progressIncluded && request.resource.data.checked ? 1 : 0;
+      let oldTotal = resource.data.progressIncluded ? 1 : 0;
+      let newTotal = request.resource.data.progressIncluded ? 1 : 0;
+      return after.lastChangedItemId == itemId && after.lastSavedByUid == request.auth.uid
+        && after.doneItems == before.doneItems + newDone - oldDone
+        && after.totalItems == before.totalItems + newTotal - oldTotal;
+    }
+    function canUpdateCollaborativeInspectionItem(collectionName, inspectionId, itemId) {
+      let parent = inspectionParent(collectionName, inspectionId);
+      let data = request.resource.data;
+      return isApproved() && parent.get('datasetId', null) == 'shared-maintenance'
+        && ((parent.state == 'creating' && parent.createdByUid == request.auth.uid && data == resource.data)
+        || (parent.state in ['draft', 'in_progress', 'ready_to_close']
+        && data.diff(resource.data).affectedKeys().hasOnly(['checked', 'checkedByUid', 'checkedByFirstLastName',
+          'checkedAt', 'lastModified', 'progressIncluded', 'applicable'])
+        && data.checked is bool && data.progressIncluded is bool
+        && (!data.progressIncluded || (data.checked
+          ? data.checkedByUid == request.auth.uid && data.checkedAt is int
+          : data.checkedByUid == null && data.checkedAt == null))
+        && (!data.progressIncluded || resource.data.progressIncluded)
+        && hasMatchingInspectionHeaderDelta(collectionName, inspectionId, itemId)));
+    }
+    function canDeleteCollaborativeInspectionItem(collectionName, inspectionId) {
+      let parent = inspectionParent(collectionName, inspectionId);
+      return isApproved() && parent.state == 'deleting'
+        && (isAtLeastAdmin() || parent.createdByUid == request.auth.uid);
+    }
+
+    match /inspection_40h/{inspectionId} {
+      allow create: if canCreateCollaborativeInspection(inspectionId);
+      allow read: if isApproved();
+      allow update: if canUpdateCollaborativeInspection('inspection_40h', inspectionId);
+      allow delete: if false;
+      match /items/{itemId} {
+        allow read: if isApproved();
+        allow create: if canCreateCollaborativeInspectionItem('inspection_40h', inspectionId);
+        allow update: if canUpdateCollaborativeInspectionItem('inspection_40h', inspectionId, itemId);
+        allow delete: if canDeleteCollaborativeInspectionItem('inspection_40h', inspectionId);
+      }
+    }
+
+    match /inspection_120h/{inspectionId} {
+      allow create: if canCreateCollaborativeInspection(inspectionId);
+      allow read: if isApproved();
+      allow update: if canUpdateCollaborativeInspection('inspection_120h', inspectionId);
+      allow delete: if false;
+      match /items/{itemId} {
+        allow read: if isApproved();
+        allow create: if canCreateCollaborativeInspectionItem('inspection_120h', inspectionId);
+        allow update: if canUpdateCollaborativeInspectionItem('inspection_120h', inspectionId, itemId);
+        allow delete: if canDeleteCollaborativeInspectionItem('inspection_120h', inspectionId);
+      }
+    }
+
+    match /inspection_480h/{inspectionId} {
+      allow create: if canCreateCollaborativeInspection(inspectionId);
+      allow read: if isApproved();
+      allow update: if canUpdateCollaborativeInspection('inspection_480h', inspectionId);
+      allow delete: if false;
+      match /items/{itemId} {
+        allow read: if isApproved();
+        allow create: if canCreateCollaborativeInspectionItem('inspection_480h', inspectionId);
+        allow update: if canUpdateCollaborativeInspectionItem('inspection_480h', inspectionId, itemId);
+        allow delete: if canDeleteCollaborativeInspectionItem('inspection_480h', inspectionId);
+      }
+    }
+
+    match /feedback/{docId} {
+      allow create: if isApproved();
+      allow read: if isAtLeastModerator();
+      allow update: if isAtLeastModerator();
+      allow delete: if isAtLeastAdmin();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
