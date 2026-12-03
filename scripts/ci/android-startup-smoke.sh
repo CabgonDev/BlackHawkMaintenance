@@ -6,13 +6,14 @@ launcher="$package/com.cabgon.blackhawk.ui.StartupActivity"
 report='app/build/reports/ci-startup-smoke.txt'
 mkdir -p "$(dirname "$report")"
 : > "$report"
+adb start-server >/dev/null
 [[ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = 1 ]]
-adb shell pm clear "$package" >/dev/null
+adb shell pm clear "$package" >/dev/null 2>&1 || true
 
 require_login() {
   local label="$1" focus='' attempt
   for attempt in $(seq 1 30); do
-    focus="$(adb shell dumpsys activity activities)"
+    focus="$(adb shell dumpsys activity activities 2>/dev/null || true)"
     if grep -Eq '(mResumedActivity|topResumedActivity).*com\.cabgon\.blackhawk\.dev/.*LoginActivity' <<< "$focus"; then
       printf '%s: PASS\n' "$label" >> "$report"
       return
@@ -20,16 +21,18 @@ require_login() {
     sleep 1
   done
   printf '%s: FAIL (login did not resume)\n' "$label" >> "$report"
+  printf '%s\n' "$focus" | tail -n 40 >> "$report"
+  adb logcat -d -t 160 -s AndroidRuntime:W FirebaseAuth:W FirebaseAppCheck:W >> "$report" 2>&1 || true
   return 1
 }
 
-adb shell am start -W -n "$launcher" >/dev/null
+adb shell am start -W -n "$launcher" >> "$report" 2>&1
 require_login 'Clean launch requires authentication'
 adb shell am force-stop "$package"
-adb shell am start -W -n "$launcher" >/dev/null
+adb shell am start -W -n "$launcher" >> "$report" 2>&1
 require_login 'Process restart preserves authentication requirement'
 adb shell am force-stop "$package"
-adb shell am start -W -n "$launcher" --ez access_already_validated true >/dev/null
+adb shell am start -W -n "$launcher" --ez access_already_validated true >> "$report" 2>&1
 require_login 'External access extra cannot bypass authentication'
 if adb shell appops get "$package" REQUEST_INSTALL_PACKAGES | grep -q 'allow'; then
   echo 'Fresh dev install unexpectedly has unknown-source installation permission' >&2
