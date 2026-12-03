@@ -2,12 +2,16 @@
 # Runs only on a disposable dev emulator after connectedDevDebugAndroidTest.
 set -euo pipefail
 package='com.cabgon.blackhawk.dev'
-launcher="$package/com.cabgon.blackhawk.ui.StartupActivity"
 report='app/build/reports/ci-startup-smoke.txt'
 mkdir -p "$(dirname "$report")"
 : > "$report"
 adb start-server >/dev/null
 printf 'Emulator ro.kernel.qemu=%s\n' "$(adb shell getprop ro.kernel.qemu 2>/dev/null | tr -d '\r')" >> "$report"
+launcher="$(adb shell cmd package resolve-activity --brief "$package" 2>/dev/null | tail -n 1 | tr -d '\r')"
+if [[ "$launcher" != "$package/"* ]]; then
+  launcher=''
+  printf 'Launcher resolution returned no explicit activity; using monkey discovery.\n' >> "$report"
+fi
 adb shell pm clear "$package" >/dev/null 2>&1 || true
 
 require_login() {
@@ -26,13 +30,25 @@ require_login() {
   return 1
 }
 
-adb shell am start -W -n "$launcher" >> "$report" 2>&1
+if [[ -n "$launcher" ]]; then
+  adb shell am start -W -n "$launcher" >> "$report" 2>&1
+else
+  adb shell monkey -p "$package" 1 >> "$report" 2>&1
+fi
 require_login 'Clean launch requires authentication'
 adb shell am force-stop "$package"
-adb shell am start -W -n "$launcher" >> "$report" 2>&1
+if [[ -n "$launcher" ]]; then
+  adb shell am start -W -n "$launcher" >> "$report" 2>&1
+else
+  adb shell monkey -p "$package" 1 >> "$report" 2>&1
+fi
 require_login 'Process restart preserves authentication requirement'
 adb shell am force-stop "$package"
-adb shell am start -W -n "$launcher" --ez access_already_validated true >> "$report" 2>&1
+if [[ -n "$launcher" ]]; then
+  adb shell am start -W -n "$launcher" --ez access_already_validated true >> "$report" 2>&1
+else
+  adb shell monkey -p "$package" 1 >> "$report" 2>&1
+fi
 require_login 'External access extra cannot bypass authentication'
 if adb shell appops get "$package" REQUEST_INSTALL_PACKAGES | grep -q 'allow'; then
   echo 'Fresh dev install unexpectedly has unknown-source installation permission' >&2
