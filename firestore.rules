@@ -1,4 +1,4 @@
-// Candidate v5.7+ rules for Emulator Suite only. Cloud snapshot is retained separately.
+// Firestore Rules for v5.7+ and the production compatibility bridge for the installed 5.6.2 client.
 rules_version = '2';
 
 service cloud.firestore {
@@ -55,6 +55,34 @@ service cloud.firestore {
 
     function isDeveloper() {
       return isApproved() && role() == "developer";
+    }
+
+    // Temporary compatibility contract for the installed 5.6.2 client. That
+    // client still writes review fields directly; the current client uses the
+    // callable Admin SDK handlers instead. Keep the legacy path limited to an
+    // approved Admin/Developer whose profile advertises appVersionCode 562.
+    function isLegacy562AdminClient() {
+      return isAtLeastAdmin() && userDoc().data.get('appVersionCode', 0) == 562;
+    }
+
+    function canLegacyReviewUser(uid) {
+      return isLegacy562AdminClient() && uid != request.auth.uid
+        && request.resource.data.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'reviewedAt', 'reviewedBy'
+        ])
+        && request.resource.data.reviewedBy == request.auth.uid
+        && request.resource.data.reviewedAt == request.time
+        && request.resource.data.status in ['approved', 'rejected'];
+    }
+
+    function canLegacyChangeRole(uid) {
+      return isLegacy562AdminClient() && uid != request.auth.uid
+        && request.resource.data.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role'])
+        && request.resource.data.role in ['user', 'moderator', 'admin', 'developer']
+        && (role() == 'developer' || resource.data.role != 'developer')
+        && (role() == 'developer' || request.resource.data.role != 'developer');
     }
 
     function hasValidEditorAttribution() {
@@ -167,10 +195,14 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time
         && request.resource.data.reviewedAt == null && request.resource.data.reviewedBy == null
         && request.resource.data.rejectionReason == null;
-      allow update: if isOwner(uid) && isNotSuspended() && validProfileFields(request.resource.data)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'email', 'grado', 'nombre', 'matricula', 'especialidad'
-        ]);
+      allow update: if (
+        (isOwner(uid) && isNotSuspended() && validProfileFields(request.resource.data)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'email', 'grado', 'nombre', 'matricula', 'especialidad'
+          ]))
+        || canLegacyReviewUser(uid)
+        || canLegacyChangeRole(uid)
+      );
       // Role, status, device fields and deletion are managed exclusively by Admin SDK callables.
       allow delete: if false;
     }

@@ -73,6 +73,24 @@ test("registration binds UID and denies injected administrative fields", { skip:
   await deny(await commit([{ delete: `${prefix}/users/${uid}` }], actors.admin));
 });
 
+test("only an approved 5.6.2 admin client gets the narrow legacy review bridge", { skip: !enabled }, async () => {
+  const legacyDeveloper = `legacy-developer-${suffix}`;
+  const legacyAdmin = `legacy-admin-${suffix}`;
+  const target = `legacy-target-${suffix}`;
+  await seed(`users/${legacyDeveloper}`, { uid: legacyDeveloper, role: "developer", status: "approved", appVersionCode: 562, grado: "TECH", nombre: "Legacy Developer" });
+  await seed(`users/${legacyAdmin}`, { uid: legacyAdmin, role: "admin", status: "approved", appVersionCode: 562, grado: "TECH", nombre: "Legacy Admin" });
+  await seed(`users/${target}`, { uid: target, role: "user", status: "pending", email: "target@example.test", grado: "TECH", nombre: "Target", matricula: "T", especialidad: "maintenance", reviewedAt: null, reviewedBy: null, rejectionReason: null });
+
+  await allow(await commit([write(`users/${target}`, { status: "approved", reviewedBy: legacyDeveloper }, ["reviewedAt"])], legacyDeveloper));
+  await allow(await commit([write(`users/${target}`, { role: "moderator" })], legacyDeveloper));
+  await deny(await commit([write(`users/${target}`, { role: "developer" })], legacyAdmin));
+
+  const nonLegacyTarget = `nonlegacy-target-${suffix}`;
+  await seed(`users/${nonLegacyTarget}`, { uid: nonLegacyTarget, role: "user", status: "pending", email: "target2@example.test", grado: "TECH", nombre: "Target 2", matricula: "T2", especialidad: "maintenance", reviewedAt: null, reviewedBy: null, rejectionReason: null });
+  await deny(await commit([write(`users/${nonLegacyTarget}`, { status: "approved", reviewedBy: legacyAdmin }, ["reviewedAt"])], actors.admin));
+  await deny(await commit([write(`users/${nonLegacyTarget}`, { role: "moderator" })], actors.admin));
+});
+
 test("profiles remain private while the approved admin tier can review them", { skip: !enabled }, async () => {
   await deny(await get(`users/${actors.author}`, actors.reader));
   await deny(await get(`users/${actors.author}`, actors.moderator));

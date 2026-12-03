@@ -1,16 +1,16 @@
 {
   "project": "blackhawk-maintenance",
   "capturedLocalDate": "2026-12-02",
-  "capturedAtUtc": "2026-12-03T00:30:52Z",
-  "source": "Firebase Rules API deployment response; exact candidate source released to cloud",
+  "capturedAtUtc": "2026-12-03T22:03:41Z",
+  "source": "Firebase Rules API deployment response; exact compatibility source released to cloud",
   "purpose": "Post-deployment evidence and rollback mapping; prior release IDs retained",
   "previous": {
     "firestoreRuleset": "dfaf672f-6af7-40e4-acaa-486ffc780ffa",
     "storageRuleset": "6cd97f6e-544c-452d-a8de-0c00b5ca2760"
   },
   "current": {
-    "firestoreRuleset": "486d56e7-b732-4532-b74b-d302c630216e",
-    "firestoreReleaseUpdateTime": "2026-12-03T00:30:51.176964Z",
+    "firestoreRuleset": "4ad1c8c6-c0d1-40e2-b53b-9cbc78060ae1",
+    "firestoreReleaseUpdateTime": "2026-12-03T22:03:40.159150Z",
     "storageRuleset": "649db12f-828b-487a-b520-85827d4deb1b",
     "storageReleaseUpdateTime": "2026-12-03T00:30:50.377346Z"
   },
@@ -19,7 +19,11 @@
     "deploymentLog": "app/build/audit-v5100/deploy-all-functions.log",
     "listAfterDeploy": "app/build/audit-v5100/functions-list-after-deploy.txt"
   },
-  "rulesDeploymentLog": "app/build/audit-v5100/deploy-rules-storage.log",
+  "rulesDeploymentLog": "app/build/audit-v5100/deploy-firestore-562-compat-final.log",
+  "releasedFirestoreRules": {
+    "sha256": "733c7f8aa74086dcf9a8e2e90df7dd1f3bfd5d8f36e63ae23ebaff008abeabc4",
+    "bytes": 21451
+  },
   "emulatorContractTest": "app/build/audit-v5100/functions-emulator-final.log",
   "otaPublished": false,
   "firestore.rules.snapshot": {
