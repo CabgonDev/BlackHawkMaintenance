@@ -15,6 +15,7 @@ import android.widget.AutoCompleteTextView
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.fragment.app.Fragment
 import androidx.appcompat.widget.Toolbar
@@ -26,6 +27,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.cabgon.blackhawk.BuildConfig
 import com.cabgon.blackhawk.R
+import com.cabgon.blackhawk.content.generalities.GeneralitiesFragment
+import com.cabgon.blackhawk.content.generalities.GeneralitiesSectionFragment
+import com.cabgon.blackhawk.content.generalities.GeneralitiesUpdateManager
 import com.cabgon.blackhawk.data.DbProvider
 import com.cabgon.blackhawk.data.db.AppDbProvider
 import com.cabgon.blackhawk.data.local.enruta.EnRutaRecargaEntity
@@ -43,6 +47,7 @@ import com.cabgon.blackhawk.ui.admin.users.UsersAdapter
 import com.cabgon.blackhawk.ui.fragments.AiQueryFragment
 import com.cabgon.blackhawk.ui.fragments.PreflightChecklistFragment
 import com.cabgon.blackhawk.ui.fragments.PreflightListFragment
+import com.cabgon.blackhawk.ui.fragments.PartNumbersFragment
 import com.cabgon.blackhawk.ui.enruta.EnRutaDetailFragment
 import com.cabgon.blackhawk.ui.preflight.PreflightNewDialog
 import com.cabgon.blackhawk.ui.pdf.PdfViewerActivity
@@ -59,6 +64,8 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
+import com.google.firebase.remoteconfig.FirebaseRemoteConfig
+import com.google.firebase.remoteconfig.FirebaseRemoteConfigSettings
 import com.google.android.material.tabs.TabLayout
 import java.net.HttpURLConnection
 import java.net.URL
@@ -616,6 +623,111 @@ class PrivilegedNavigationEmulatorTest {
         }
     }
 
+    @Test fun partsSearchAndGeneralitiesTableUseRealScrollingUiAcrossRecreation(): Unit = runBlocking {
+        val generalitiesFile = GeneralitiesUpdateManager.generalitiesFile(context)
+        val previousContent = generalitiesFile.takeIf { it.exists() }?.readBytes()
+        val contentPreferences = context.getSharedPreferences("content_ota_prefs", Context.MODE_PRIVATE)
+        val hadVersion = contentPreferences.contains("gen_version")
+        val previousVersion = contentPreferences.getLong("gen_version", 0L)
+        val remoteConfig = FirebaseRemoteConfig.getInstance()
+        val previousSettings = remoteConfig.info.configSettings
+        val fixtureTitle = "QA virtualized table"
+        val rows = JSONArray().apply { repeat(300) { put(JSONArray().put("QA-$it").put("Value $it")) } }
+        val section = JSONObject().put("id", "qa-virtualized-table").put("title", fixtureTitle).put("order", 0)
+            .put("blocks", JSONArray().put(JSONObject().put("type", "table").put("title", fixtureTitle)
+                .put("columns", JSONArray().put("Item").put("Value")).put("rows", rows)))
+        try {
+            // Only the local valid dataset and local fetch timeout are fixtures;
+            // no Remote Config, Firestore or Storage publication is performed.
+            generalitiesFile.writeText(JSONObject().put("schema", 1).put("generatedAt", "QA")
+                .put("sections", JSONArray().put(section)).toString())
+            // Keep a demo channel's older content from replacing the layout fixture.
+            check(contentPreferences.edit().putLong("gen_version", Long.MAX_VALUE).commit())
+            withTimeout(10_000) {
+                remoteConfig.setConfigSettingsAsync(FirebaseRemoteConfigSettings.Builder()
+                    .setFetchTimeoutInSeconds(2).setMinimumFetchIntervalInSeconds(previousSettings.minimumFetchIntervalInSeconds)
+                    .build()).await()
+            }
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                openDrawer(scenario, R.id.nav_parts)
+                fun searchLocalParts() {
+                    awaitMain(scenario, "The bundled parts index must enable the real search button") {
+                        it.supportFragmentManager.findFragmentById(R.id.fragmentContainer) is PartNumbersFragment &&
+                            it.findViewById<Button>(R.id.btnSearchPart)?.isEnabled == true
+                    }
+                    scenario.onActivity { activity ->
+                        val field = activity.findViewById<EditText>(R.id.edtPart)
+                        assertTrue(field.requestFocus())
+                        activity.getSystemService(InputMethodManager::class.java).showSoftInput(field, InputMethodManager.SHOW_IMPLICIT)
+                        assertTrue(field.hasFocus())
+                        field.setText("70000")
+                        assertTrue(activity.findViewById<Button>(R.id.btnSearchPart).performClick())
+                        assertFalse("Search must clear input focus", field.hasFocus())
+                    }
+                    // WBParts is the unmodified production request. Only the
+                    // retained local index results are asserted, after it ends.
+                    awaitCondition("The actual search must display all 121 known local occurrences", 60_000) {
+                        var ready = false
+                        scenario.onActivity { activity ->
+                            ready = activity.findViewById<Button>(R.id.btnSearchPart).isEnabled &&
+                                activity.findViewById<TextView>(R.id.txtLocalTitle).text.toString() == "Local (121 coincidencias)" &&
+                                combinedRecycler(activity)?.adapter?.itemCount == 2
+                        }
+                        ready
+                    }
+                    scenario.onActivity { combinedRecycler(it)!!.scrollToPosition(1) }
+                    awaitMain(scenario, "The real manual group must be reachable") {
+                        combinedRecycler(it)?.findViewHolderForAdapterPosition(1) != null
+                    }
+                    scenario.onActivity { assertTrue(combinedRecycler(it)!!.findViewHolderForAdapterPosition(1)!!.itemView.performClick()) }
+                    awaitMain(scenario, "Expanding the actual manual must expose 121 result rows") {
+                        combinedRecycler(it)?.adapter?.itemCount == 123
+                    }
+                    scenario.onActivity { combinedRecycler(it)!!.scrollToPosition(122) }
+                    awaitMain(scenario, "The final real local part occurrence must be reachable") {
+                        combinedRecycler(it)?.findViewHolderForAdapterPosition(122) != null
+                    }
+                }
+                searchLocalParts()
+                scenario.recreate()
+                searchLocalParts()
+                openDrawer(scenario, R.id.nav_generalities)
+                awaitMain(scenario, "Generalities must display the valid local synthetic section") {
+                    it.supportFragmentManager.findFragmentById(R.id.fragmentContainer) is GeneralitiesFragment &&
+                        it.findViewById<RecyclerView>(R.id.recycler)?.adapter?.itemCount == 1
+                }
+                awaitMain(scenario, "The actual Generalities section row must be visible") {
+                    it.findViewById<RecyclerView>(R.id.recycler).findViewHolderForAdapterPosition(0) != null
+                }
+                scenario.onActivity { assertTrue(it.findViewById<RecyclerView>(R.id.recycler).findViewHolderForAdapterPosition(0)!!.itemView.performClick()) }
+                fun verifyTable() {
+                    awaitMain(scenario, "Generalities must render 300 synthetic rows plus their table header") {
+                        it.supportFragmentManager.findFragmentById(R.id.fragmentContainer) is GeneralitiesSectionFragment &&
+                            it.findViewById<RecyclerView>(R.id.recycler)?.adapter?.itemCount == 301
+                    }
+                    scenario.onActivity { it.findViewById<RecyclerView>(R.id.recycler).scrollToPosition(300) }
+                    awaitMain(scenario, "The last Generalities row must remain reachable with exact cell values") {
+                        val row = it.findViewById<RecyclerView>(R.id.recycler).findViewHolderForAdapterPosition(300)?.itemView
+                        row != null && row.findViewById<TextView>(R.id.c1)?.text?.toString() == "QA-299" &&
+                            row.findViewById<TextView>(R.id.c2)?.text?.toString() == "Value 299"
+                    }
+                }
+                verifyTable()
+                scenario.recreate()
+                verifyTable()
+                assertEquals(callerUid, auth.currentUser?.uid)
+                Log.i("BhmUiAcceptance", "partsBundledHits=121; partsSearchRepeatedAfterRecreation=true; generalitiesSyntheticRows=300; lastRowChecked=true; generalitiesRecreated=true")
+            }
+        } finally {
+            if (previousContent == null) check(!generalitiesFile.exists() || generalitiesFile.delete())
+            else generalitiesFile.writeBytes(previousContent)
+            check(contentPreferences.edit().apply {
+                if (hadVersion) putLong("gen_version", previousVersion) else remove("gen_version")
+            }.commit())
+            withTimeout(10_000) { remoteConfig.setConfigSettingsAsync(previousSettings).await() }
+        }
+    }
+
     private fun combinedRecycler(activity: MainActivity): RecyclerView? {
         fun find(view: View): RecyclerView? {
             if (view is RecyclerContentLayout) {
@@ -781,8 +893,8 @@ class PrivilegedNavigationEmulatorTest {
         }
     }
 
-    private fun awaitCondition(message: String, predicate: () -> Boolean) {
-        val deadline = SystemClock.elapsedRealtime() + 20_000
+    private fun awaitCondition(message: String, timeoutMs: Long = 20_000, predicate: () -> Boolean) {
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs
         while (SystemClock.elapsedRealtime() < deadline) {
             if (predicate()) return
             SystemClock.sleep(50)
