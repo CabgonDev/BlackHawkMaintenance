@@ -19,6 +19,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.cabgon.blackhawk.R
 import com.cabgon.blackhawk.data.user.UserSessionStore
+import com.cabgon.blackhawk.data.user.UserSessionPolicy
 import com.cabgon.blackhawk.databinding.FragmentUsersListBinding
 import com.cabgon.blackhawk.util.LogoutBus
 import com.cabgon.blackhawk.util.Roles
@@ -41,6 +42,7 @@ class UsersListFragment : Fragment() {
 
     private val db by lazy { FirebaseFirestore.getInstance() }
     private var reg: ListenerRegistration? = null
+    private val viewDialogs = mutableSetOf<Dialog>()
 
     private lateinit var adapter: UsersAdapter
     private lateinit var mode: Mode
@@ -125,10 +127,10 @@ class UsersListFragment : Fragment() {
     }
 
     private fun onUserClicked(u: AdminUserItem) {
+        if (_b == null || !isAdded) return
         if (mode == Mode.SOLICITUDES) return
 
-        val myRole = Roles.normalize(UserSessionStore(requireContext()).getProfile()?.role)
-        if (!Roles.isAtLeast(myRole, Roles.ADMIN)) {
+        if (!canManageUser(u)) {
             Toast.makeText(requireContext(), "Sin permisos.", Toast.LENGTH_SHORT).show()
             return
         }
@@ -136,7 +138,20 @@ class UsersListFragment : Fragment() {
         showRolePickerDialog(u)
     }
 
+    private fun canManageUser(u: AdminUserItem): Boolean {
+        if (_b == null || !isAdded) return false
+        val currentContext = context ?: return false
+        val profile = UserSessionStore(currentContext).getProfile() ?: return false
+        val authenticatedUid = FirebaseAuth.getInstance().currentUser?.uid ?: return false
+        val myRole = Roles.normalize(profile.role)
+        return UserSessionPolicy.isApproved(profile.uid, authenticatedUid, profile.status)
+            && myRole in setOf(Roles.ADMIN, Roles.DEVELOPER)
+            && u.uid.isNotBlank() && u.uid != authenticatedUid
+            && (myRole == Roles.DEVELOPER || Roles.normalize(u.role) != Roles.DEVELOPER)
+    }
+
     private fun showRolePickerDialog(u: AdminUserItem) {
+        if (!canManageUser(u)) return
         val roleLabels = listOf("Usuario", "Moderador", "Administrador", "Developer")
         val roleValues = listOf("user", "moderator", "admin", "developer")
 
@@ -170,6 +185,7 @@ class UsersListFragment : Fragment() {
         btnApply.setTextColor(btnAccent)
         btnCancel.setTextColor(btnAccent)
         btnDelete.setTextColor(btnDanger)
+        btnDelete.visibility = if (canManageUser(u)) View.VISIBLE else View.GONE
         btnSuspend.setTextColor(btnDanger)
 
         rg.removeAllViews()
@@ -196,24 +212,25 @@ class UsersListFragment : Fragment() {
 
         btnDelete.setOnClickListener {
             dialog.dismiss()
-            showDeleteConfirmDialog(u)
+            if (canManageUser(u)) showDeleteConfirmDialog(u)
         }
 
         btnApply.setOnClickListener {
             val newRole = roleValues.getOrNull(selectedIndex) ?: return@setOnClickListener
             dialog.dismiss()
-            setRole(u.uid, newRole)
+            if (canManageUser(u)) setRole(u.uid, newRole)
         }
 
         btnSuspend.setOnClickListener {
             dialog.dismiss()
-            showSuspendDialog(u)
+            if (canManageUser(u)) showSuspendDialog(u)
         }
 
-        dialog.show()
+        showViewDialog(dialog)
     }
 
     private fun showSuspendDialog(u: AdminUserItem) {
+        if (!canManageUser(u)) return
         val et = EditText(requireContext()).apply {
             hint = "Motivo de suspensión (opcional)"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
@@ -225,8 +242,10 @@ class UsersListFragment : Fragment() {
             .setView(et)
             .setNegativeButton("Cancelar", null)
             .setPositiveButton("Suspender") { _, _ ->
-                val reason = et.text?.toString()?.trim().orEmpty()
-                performAdminOperation("adminSuspendUser", mapOf("targetUid" to u.uid, "reason" to reason), "Usuario suspendido.")
+                if (canManageUser(u)) {
+                    val reason = et.text?.toString()?.trim().orEmpty()
+                    performAdminOperation("adminSuspendUser", mapOf("targetUid" to u.uid, "reason" to reason), "Usuario suspendido.")
+                }
             }
             .create()
 
@@ -234,11 +253,13 @@ class UsersListFragment : Fragment() {
             dlg.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(Color.parseColor("#C62828"))
         }
 
-        dlg.show()
+        showViewDialog(dlg)
     }
 
     private fun performAdminOperation(name: String, payload: Map<String, String>, successMessage: String) {
-        viewLifecycleOwner.lifecycleScope.launch {
+        if (_b == null || !isAdded) return
+        val owner = viewLifecycleOwnerLiveData.value ?: return
+        owner.lifecycleScope.launch {
             try {
                 val firebaseApp = FirebaseApp.getInstance()
                 val auth = FirebaseAuth.getInstance(firebaseApp)
@@ -261,12 +282,13 @@ class UsersListFragment : Fragment() {
     }
 
     private fun showDeleteConfirmDialog(u: AdminUserItem) {
+        if (!canManageUser(u)) return
         val dlg = AlertDialog.Builder(requireContext())
             .setTitle("Confirmar eliminación")
             .setMessage("¿Estás seguro que deseas eliminar el registro de \"${u.nombre}\"?")
             .setNegativeButton("Cancelar", null)
             .setPositiveButton("Eliminar") { _, _ ->
-                deleteUserDoc(u.uid)
+                if (canManageUser(u)) deleteUserDoc(u.uid)
             }
             .create()
 
@@ -274,7 +296,14 @@ class UsersListFragment : Fragment() {
             dlg.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(Color.parseColor("#C62828"))
         }
 
-        dlg.show()
+        showViewDialog(dlg)
+    }
+
+    private fun showViewDialog(dialog: Dialog) {
+        if (_b == null || !isAdded) return
+        viewDialogs += dialog
+        dialog.setOnDismissListener { viewDialogs -= dialog }
+        dialog.show()
     }
 
     private fun setStatus(uid: String, status: String) = performAdminOperation(
@@ -290,10 +319,16 @@ class UsersListFragment : Fragment() {
     )
 
     override fun onDestroyView() {
-        super.onDestroyView()
+        _b = null
         reg?.remove()
         reg = null
-        _b = null
+        val dialogs = viewDialogs.toList()
+        viewDialogs.clear()
+        dialogs.forEach { dialog ->
+            dialog.setOnDismissListener(null)
+            dialog.dismiss()
+        }
+        super.onDestroyView()
     }
 
     companion object {

@@ -5,7 +5,11 @@ for port in 9099 8080 9199 5001; do
   timeout 10 bash -c "until echo > /dev/tcp/127.0.0.1/$port; do sleep 1; done"
 done
 ./gradlew :app:connectedDevDebugAndroidTest --no-daemon --console=plain --max-workers=2 \
-  -Pandroid.testInstrumentationRunnerArguments.requireEmulators=true
+  -Pandroid.testInstrumentationRunnerArguments.requireEmulators=true \
+  -Pandroid.testInstrumentationRunnerArguments.notClass=com.cabgon.blackhawk.data.ManualOfflineStorageTest,com.cabgon.blackhawk.ui.ProductionUiActionTest
+# Those two opt-in suites require an authorized real PDF, a second process with
+# network disabled, or an already authenticated physical production UI. Their
+# explicit device receipts are reviewed separately; they are not CI fixtures.
 python3 - <<'PY'
 from pathlib import Path
 import xml.etree.ElementTree as ET

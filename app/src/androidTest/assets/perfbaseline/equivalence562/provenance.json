@@ -1,0 +1,47 @@
+{
+  "baselineRevision": "712e83f57c99ff40d5dc9ec25219405a65199bda",
+  "baselineVersionCode": 562,
+  "records": [
+    {
+      "path": "app/src/main/java/com/cabgon/blackhawk/ui/pdf/BaseInspectionPdfExporter.kt",
+      "gitBlob": "1d5d127e28abe05e1d299e7903a1eb1589e17541",
+      "originalSha256": "c95346fe0c317575211cf537d163bb0c07e545928af773a967a21bd89e4c49c8",
+      "compiledSha256": "baabf3c25391d7a77f1b9021e87e656e6c33b475113f3cbad3873f29c47beb80",
+      "allowedAdaptations": [
+        "package renamed to test-only com.cabgon.blackhawk.perf.baseline562",
+        "API 28 output adapter only uses app-private Documents and FileProvider, matching current exporter; rendering, decoding and serialization unchanged"
+      ]
+    },
+    {
+      "path": "app/src/main/java/com/cabgon/blackhawk/ui/preflight/PdfExporter.kt",
+      "gitBlob": "db190e44905eba2dc15655502f13f7546456252c",
+      "originalSha256": "ec71f75971826f82ec6df0df777d484f1138e29b3c9b2be9f7fff559b14fe678",
+      "compiledSha256": "87cb6671b19fd1335d3731fdfef95843c9090c2cf085607d3e0d00a7dbbbc9c7",
+      "allowedAdaptations": [
+        "package renamed to test-only com.cabgon.blackhawk.perf.baseline562",
+        "API 28 output adapter only uses app-private Documents and FileProvider, matching current exporter; rendering, decoding and serialization unchanged"
+      ]
+    },
+    {
+      "path": "app/src/main/java/com/cabgon/blackhawk/data/preflight/PreflightRemoteSync.kt",
+      "gitBlob": "4e50cdc7eabe302c74b571113816410554d0ebfe",
+      "originalSha256": "db3bb628d1a6122c763829a70c7adb076d55040a6e70b5b7dd49685bee25103c",
+      "compiledSha256": "6e941a46a6dd3a07b4888f803e6c611001da3996c64b6f137ec1e7a246fbb13e",
+      "allowedAdaptations": [
+        "package renamed to test-only com.cabgon.blackhawk.perf.baseline562",
+        "explicit imports for original preflight model types after namespace move"
+      ]
+    },
+    {
+      "path": "app/src/main/res/drawable/watermark_logo.png",
+      "originalSha256": "0a06c4cd74f715dbfac9e07c848d9f95d3181dba18c237dbe6db41862b083e55",
+      "bytes": 2845238
+    },
+    {
+      "path": "app/src/main/res/drawable/uh60_header.png",
+      "originalSha256": "9c08a52f56d8dc2f75a59cb1d7950f04439a38e37d3ea6e62ed9b5b29af0116c",
+      "bytes": 139242
+    }
+  ],
+  "scope": "Test-only exact historical rendering/sync source with explicitly listed namespace and API28 output-adapter adaptations; current dependencies and Room schema used for both."
+}
