@@ -65,9 +65,20 @@ service cloud.firestore {
       return isAtLeastAdmin() && userDoc().data.get('appVersionCode', 0) == 562;
     }
 
+    function hasValidLegacyUserTarget(uid) {
+      return resource.data.uid == uid && request.resource.data.uid == uid
+        && resource.data.role in ['user', 'moderator', 'admin', 'developer']
+        && resource.data.status in ['pending', 'approved', 'rejected', 'suspended']
+        && resource.data.get('authSyncPending', false) == false
+        && resource.data.get('deletionPending', false) == false
+        && (role() == 'developer' || resource.data.role != 'developer');
+    }
+
     function canLegacyReviewUser(uid) {
       return isLegacy562AdminClient() && uid != request.auth.uid
-        && request.resource.data.uid == uid
+        && hasValidLegacyUserTarget(uid)
+        // The direct legacy write cannot synchronize Auth or revoke sessions.
+        && resource.data.status in ['pending', 'rejected']
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'status', 'reviewedAt', 'reviewedBy'
         ])
@@ -78,10 +89,9 @@ service cloud.firestore {
 
     function canLegacyChangeRole(uid) {
       return isLegacy562AdminClient() && uid != request.auth.uid
-        && request.resource.data.uid == uid
+        && hasValidLegacyUserTarget(uid) && resource.data.status == 'approved'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role'])
         && request.resource.data.role in ['user', 'moderator', 'admin', 'developer']
-        && (role() == 'developer' || resource.data.role != 'developer')
         && (role() == 'developer' || request.resource.data.role != 'developer');
     }
 

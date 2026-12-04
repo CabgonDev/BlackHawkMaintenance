@@ -44,6 +44,16 @@ async function get(path, uid) { return fetch(`${base}/${path}`, { headers: { Aut
 async function allow(response) { assert.ok(response.ok, `${response.status} ${await response.text()}`); }
 async function deny(response) { assert.equal(response.status, 403, await response.text()); }
 async function seed(path, data) { await allow(await commit([write(path, data)])); }
+async function legacyProfile(fields = {}) {
+  const uid = `legacy-${id()}-${suffix}`;
+  await seed(`users/${uid}`, { uid, role: "user", status: "pending", email: "fixture@example.test",
+    grado: "TECH", nombre: "Legacy fixture", matricula: "TEST", especialidad: "maintenance",
+    reviewedAt: null, reviewedBy: null, rejectionReason: null, ...fields });
+  return uid;
+}
+function legacyReview(uid, status, reviewer, fields = {}) {
+  return write(`users/${uid}`, { status, reviewedBy: reviewer, ...fields }, ["reviewedAt"]);
+}
 
 before(async () => {
   if (!enabled) return;
@@ -87,8 +97,73 @@ test("only an approved 5.6.2 admin client gets the narrow legacy review bridge",
 
   const nonLegacyTarget = `nonlegacy-target-${suffix}`;
   await seed(`users/${nonLegacyTarget}`, { uid: nonLegacyTarget, role: "user", status: "pending", email: "target2@example.test", grado: "TECH", nombre: "Target 2", matricula: "T2", especialidad: "maintenance", reviewedAt: null, reviewedBy: null, rejectionReason: null });
-  await deny(await commit([write(`users/${nonLegacyTarget}`, { status: "approved", reviewedBy: legacyAdmin }, ["reviewedAt"])], actors.admin));
+  await deny(await commit([write(`users/${nonLegacyTarget}`, { status: "approved", reviewedBy: actors.admin }, ["reviewedAt"])], actors.admin));
   await deny(await commit([write(`users/${nonLegacyTarget}`, { role: "moderator" })], actors.admin));
+});
+
+test("legacy initial reviews preserve approved and suspended Auth lifecycle boundaries", { skip: !enabled }, async () => {
+  const developer = await legacyProfile({ role: "developer", status: "approved", appVersionCode: 562 });
+  const administrator = await legacyProfile({ role: "admin", status: "approved", appVersionCode: 562 });
+  const pendingApproval = await legacyProfile();
+  const pendingRejection = await legacyProfile();
+  const rejected = await legacyProfile({ status: "rejected" });
+  await allow(await commit([legacyReview(pendingApproval, "approved", administrator)], administrator));
+  await allow(await commit([legacyReview(pendingRejection, "rejected", developer)], developer));
+  await allow(await commit([legacyReview(rejected, "approved", developer)], developer));
+  for (const status of ["approved", "suspended"]) {
+    const target = await legacyProfile({ status });
+    for (const nextStatus of ["approved", "rejected"]) {
+      await deny(await commit([legacyReview(target, nextStatus, developer)], developer));
+    }
+  }
+  for (const status of ["pending", "rejected", "suspended"]) {
+    const target = await legacyProfile({ status });
+    await deny(await commit([write(`users/${target}`, { role: "moderator" })], developer));
+  }
+  const approved = await legacyProfile({ status: "approved" });
+  await allow(await commit([write(`users/${approved}`, { role: "moderator" })], administrator));
+});
+
+test("legacy admin cannot review or demote a Developer", { skip: !enabled }, async () => {
+  const administrator = await legacyProfile({ role: "admin", status: "approved", appVersionCode: 562 });
+  const developer = await legacyProfile({ role: "developer", status: "approved", appVersionCode: 562 });
+  const pendingDeveloper = await legacyProfile({ role: "developer" });
+  const approvedDeveloper = await legacyProfile({ role: "developer", status: "approved" });
+  await deny(await commit([legacyReview(pendingDeveloper, "approved", administrator)], administrator));
+  await deny(await commit([legacyReview(pendingDeveloper, "rejected", administrator)], administrator));
+  await deny(await commit([write(`users/${approvedDeveloper}`, { role: "user" })], administrator));
+  await allow(await commit([legacyReview(pendingDeveloper, "approved", developer)], developer));
+  await allow(await commit([write(`users/${approvedDeveloper}`, { role: "admin" })], developer));
+});
+
+test("legacy review and role writes reject target transition flags and malformed profiles", { skip: !enabled }, async () => {
+  const developer = await legacyProfile({ role: "developer", status: "approved", appVersionCode: 562 });
+  for (const fields of [
+    { authSyncPending: true }, { deletionPending: true },
+    { authSyncPending: "false" }, { deletionPending: "false" },
+    { uid: "another-profile" }, { role: "owner" }, { role: null },
+    { status: "unknown" }, { status: null },
+  ]) {
+    const pending = await legacyProfile(fields);
+    const approved = await legacyProfile({ status: "approved", ...fields });
+    await deny(await commit([legacyReview(pending, "approved", developer)], developer));
+    await deny(await commit([write(`users/${approved}`, { role: "moderator" })], developer));
+  }
+});
+
+test("legacy review keeps self administration, attribution and field boundaries closed", { skip: !enabled }, async () => {
+  const developer = await legacyProfile({ role: "developer", status: "approved", appVersionCode: 562 });
+  const pending = await legacyProfile();
+  await deny(await commit([legacyReview(developer, "rejected", developer)], developer));
+  await deny(await commit([write(`users/${developer}`, { role: "admin" })], developer));
+  await deny(await commit([legacyReview(pending, "approved", actors.author)], developer));
+  await deny(await commit([write(`users/${pending}`, { status: "approved", reviewedBy: developer, reviewedAt: 1 })], developer));
+  for (const fields of [{ uid: "different" }, { role: "admin" }, { deviceKeyId: "injected" }, { authSyncPending: false }]) {
+    await deny(await commit([legacyReview(pending, "approved", developer, fields)], developer));
+  }
+  const approved = await legacyProfile({ status: "approved" });
+  await deny(await commit([write(`users/${approved}`, { role: "moderator", deviceKeyId: "injected" })], developer));
+  await deny(await commit([{ delete: `${prefix}/users/${approved}` }], developer));
 });
 
 test("profiles remain private while the approved admin tier can review them", { skip: !enabled }, async () => {
