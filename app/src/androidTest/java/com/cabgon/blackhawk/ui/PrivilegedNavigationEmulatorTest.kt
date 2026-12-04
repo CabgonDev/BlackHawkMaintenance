@@ -406,7 +406,11 @@ class PrivilegedNavigationEmulatorTest {
                     val child = (0 until recycler.childCount).map(recycler::getChildAt)
                         .first { it.findViewById<CheckBox>(R.id.check)?.let { check -> check.isEnabled && !check.isChecked } == true }
                     toggledItemId = recycler.getChildViewHolder(child).itemId
-                    assertTrue(child.findViewById<CheckBox>(R.id.check).performClick())
+                    val checkbox = child.findViewById<CheckBox>(R.id.check)
+                    // CompoundButton toggles before View.performClick(); its return
+                    // value is false when only OnCheckedChangeListener is installed.
+                    checkbox.performClick()
+                    assertTrue("The actual checkbox click must toggle its state", checkbox.isChecked)
                 }
                 awaitCondition("Real checkbox change must persist locally") {
                     runBlocking { repository.getItems(inspectionId).any { it.id == toggledItemId && it.checked } }
@@ -421,6 +425,14 @@ class PrivilegedNavigationEmulatorTest {
                     runBlocking { dao.getInspection(inspectionId, callerUid)?.inspection?.let { it.dirty && !it.syncId.isNullOrBlank() } == true }
                 }
                 val reservedId = requireNotNull(dao.getInspection(inspectionId, callerUid)?.inspection?.syncId)
+                // Identity is reserved before the asynchronous SDK write is queued.
+                awaitCondition("The reserved identity must reach the SDK pending-write cache") {
+                    runBlocking {
+                        withTimeout(5_000) { collection.get(Source.CACHE).await() }.documents.any {
+                            it.id == reservedId && it.metadata.hasPendingWrites()
+                        }
+                    }
+                }
                 val pending = withTimeout(10_000) { collection.get(Source.CACHE).await() }
                 assertEquals(listOf(reservedId), pending.documents.map { it.id })
                 assertTrue("SDK-disabled network must leave the real write pending", pending.documents.single().metadata.hasPendingWrites())
@@ -637,13 +649,27 @@ class PrivilegedNavigationEmulatorTest {
             targetPosition = adapter?.currentList?.indexOfFirst { it.uid == target } ?: -1
             targetPosition >= 0
         }
-        scenario.onActivity { it.findViewById<RecyclerView>(R.id.recyclerUsers).scrollToPosition(targetPosition) }
-        awaitMain(scenario, "Moderator row must be visible") {
-            it.findViewById<RecyclerView>(R.id.recyclerUsers).findViewHolderForAdapterPosition(targetPosition) != null
+        awaitMain(scenario, "The exact Moderator fixture row must be visible") { activity ->
+            val recycler = activity.findViewById<RecyclerView>(R.id.recyclerUsers)
+            val adapter = recycler.adapter as? UsersAdapter ?: return@awaitMain false
+            // Other emulator devices may create/remove moderator fixtures while this
+            // ListAdapter computes a new diff. Resolve the exact UID on every retry.
+            targetPosition = adapter.currentList.indexOfFirst { it.uid == target }
+            if (targetPosition < 0) return@awaitMain false
+            recycler.scrollToPosition(targetPosition)
+            if (recycler.hasPendingAdapterUpdates()) return@awaitMain false
+            val holder = recycler.findViewHolderForAdapterPosition(targetPosition) ?: return@awaitMain false
+            holder.bindingAdapterPosition == targetPosition && holder.itemView.isShown &&
+                adapter.currentList.getOrNull(holder.bindingAdapterPosition)?.uid == target
         }
-        scenario.onActivity {
-            assertTrue(it.findViewById<RecyclerView>(R.id.recyclerUsers)
-                .findViewHolderForAdapterPosition(targetPosition)!!.itemView.performClick())
+        scenario.onActivity { activity ->
+            val recycler = activity.findViewById<RecyclerView>(R.id.recyclerUsers)
+            val adapter = recycler.adapter as UsersAdapter
+            val currentPosition = adapter.currentList.indexOfFirst { it.uid == target }
+            assertTrue("The UID selected for deletion must still be the fixture", currentPosition >= 0)
+            val holder = requireNotNull(recycler.findViewHolderForAdapterPosition(currentPosition))
+            assertEquals(target, adapter.currentList[holder.bindingAdapterPosition].uid)
+            assertTrue(holder.itemView.performClick())
         }
         val delete = awaitNode("${context.packageName}:id/btnDelete")
         assertTrue("Authorized Delete action must be visible", delete.isVisibleToUser)
