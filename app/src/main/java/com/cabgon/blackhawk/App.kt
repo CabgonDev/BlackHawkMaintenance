@@ -1,6 +1,7 @@
 package com.cabgon.blackhawk
 
 import android.app.Application
+import android.os.Process
 import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.appcheck.recaptcha.RecaptchaAppCheckProviderFactory
 import com.google.firebase.FirebaseApp
@@ -15,11 +16,10 @@ import com.google.android.gms.tasks.Tasks
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
-        // AndroidX PDF starts PdfDocumentServiceImpl in a separate process.
-        // FirebaseApp is initialized by FirebaseInitProvider only for the
-        // application's main process, so App Check must not be installed
-        // from the PDF service process.
-        if (Application.getProcessName() != packageName) return
+        // AndroidX PDF uses an isolated service. Its process name can equal
+        // packageName, but FirebaseInitProvider does not run under its isolated
+        // UID. Never initialize Firebase or App Check in that sandbox.
+        if (Process.isIsolated() || Application.getProcessName() != packageName) return
         val app = FirebaseApp.getInstance()
         check(FirebaseEnvironmentPolicy.isAllowed(
             BuildConfig.FIREBASE_ENVIRONMENT, BuildConfig.DEBUG, app.options.projectId

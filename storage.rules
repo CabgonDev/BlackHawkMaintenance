@@ -98,10 +98,14 @@ service firebase.storage {
 
     function canDeleteGallery(directory, fileName, field) {
       return isAtLeastAdmin() && isCanonicalGalleryFile(directory, fileName)
-        && galleryPostExists(fileName) && belongsToGalleryPost(directory, fileName, field)
+        && galleryPostExists(fileName)
+        && galleryPost(fileName).get(field, null) == 'gallery/' + directory + '/' + fileName
         && galleryPost(fileName).isDeleted == true
         && galleryPost(fileName).status == 'deleting'
-        && galleryPost(fileName).deletionOperationId == galleryPostId(fileName);
+        && galleryPost(fileName).deletionOperationId == galleryPostId(fileName)
+        // An already removed object must reach Storage's 404 so the client can
+        // resume this exact tombstone. Existing objects retain their owner check.
+        && (resource == null || belongsToGalleryPost(directory, fileName, field));
     }
 
     function hasOriginalContentType(fileName) {

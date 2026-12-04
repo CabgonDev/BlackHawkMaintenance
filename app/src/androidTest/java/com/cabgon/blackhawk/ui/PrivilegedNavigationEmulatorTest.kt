@@ -1,11 +1,15 @@
 package com.cabgon.blackhawk.ui
 
 import android.content.Context
+import android.content.Intent
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.graphics.Paint
+import android.graphics.pdf.PdfDocument
 import android.os.SystemClock
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.fragment.app.Fragment
+import androidx.appcompat.widget.Toolbar
 import androidx.lifecycle.Lifecycle
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ActivityScenario
@@ -22,7 +26,9 @@ import com.cabgon.blackhawk.ui.admin.users.UsersAdminFragment
 import com.cabgon.blackhawk.ui.admin.users.UsersListFragment
 import com.cabgon.blackhawk.ui.admin.users.UsersAdapter
 import com.cabgon.blackhawk.ui.fragments.AiQueryFragment
+import com.cabgon.blackhawk.ui.pdf.PdfViewerActivity
 import com.cabgon.blackhawk.util.LogoutBus
+import com.cabgon.blackhawk.util.ManualCache
 import com.cabgon.blackhawk.util.Prefs
 import com.cabgon.blackhawk.util.SessionFlags
 import com.cabgon.blackhawk.util.navigateClean
@@ -33,6 +39,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.functions.FirebaseFunctions
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
@@ -273,6 +280,51 @@ class PrivilegedNavigationEmulatorTest {
             FirebaseAuth.getInstance(temporaryApp).signOut()
             flushSignedOutAuth(temporaryApp)
             temporaryApp.delete()
+        }
+    }
+
+    @Test fun isolatedPdfServiceLoadsRealDocumentAndSurvivesViewerRecreation() {
+        val relativePath = "sikorsky/manuals/qa-isolated-${UUID.randomUUID()}.pdf"
+        val manualId = MessageDigest.getInstance("SHA-1").digest(relativePath.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+        val file = ManualCache.localFileFor(context, manualId, relativePath)
+        check(!file.exists())
+        try {
+            val document = PdfDocument()
+            try {
+                val page = document.startPage(PdfDocument.PageInfo.Builder(320, 480, 1).create())
+                page.canvas.drawText("Isolated PDF service QA fixture", 20f, 40f, Paint().apply { textSize = 14f })
+                document.finishPage(page)
+                file.outputStream().use(document::writeTo)
+            } finally {
+                document.close()
+            }
+            assertTrue(file.length() > 0L)
+            val intent = Intent(context, PdfViewerActivity::class.java)
+                .putExtra(PdfViewerActivity.EXTRA_ASSET_PATH, relativePath)
+                .putExtra(PdfViewerActivity.EXTRA_PAGE, 1)
+            ActivityScenario.launch<PdfViewerActivity>(intent).use { scenario ->
+                fun assertDocumentLoaded() {
+                    awaitCondition("AndroidX PDF isolated service must load the real one-page document") {
+                        var loaded = false
+                        scenario.onActivity { viewer ->
+                            val documentLoaded = PdfViewerActivity::class.java.getDeclaredField("documentLoaded")
+                                .apply { isAccessible = true }.getBoolean(viewer)
+                            val pageCount = PdfViewerActivity::class.java.getDeclaredField("pageCount")
+                                .apply { isAccessible = true }.getInt(viewer)
+                            loaded = documentLoaded && pageCount == 1 &&
+                                viewer.findViewById<Toolbar>(R.id.toolbar).subtitle?.toString() == "1 / 1"
+                        }
+                        loaded
+                    }
+                }
+                assertDocumentLoaded()
+                scenario.recreate()
+                assertDocumentLoaded()
+                assertEquals("Viewer must keep the legitimate fixture identity", callerUid, auth.currentUser?.uid)
+            }
+        } finally {
+            assertTrue("Delete only the private synthetic PDF after closing its viewer", !file.exists() || file.delete())
         }
     }
 

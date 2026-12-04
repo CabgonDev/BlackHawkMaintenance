@@ -8,6 +8,7 @@ import android.util.Base64
 import androidx.core.content.FileProvider
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import org.junit.Assert.*
 import org.junit.Test
@@ -15,6 +16,65 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class GalleryImagePreparationTest {
+    @Test fun nativeWebpRetainsItsRealOriginalAndProducesJpegThumbnail() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val file = File.createTempFile("gallery-native-", ".webp", context.cacheDir)
+        val bitmap = Bitmap.createBitmap(128, 96, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.GREEN) }
+        try {
+            file.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.WEBP, 90, it)) }
+            val header = file.inputStream().use { input -> ByteArray(12).also { assertEquals(12, input.read(it)) } }
+            assertEquals("RIFF", String(header, 0, 4, Charsets.US_ASCII))
+            assertEquals("WEBP", String(header, 8, 4, Charsets.US_ASCII))
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            assertEquals("image/webp", context.contentResolver.getType(uri))
+            val prepared = GalleryMediaValidator.prepareImageFromUri(context, uri)
+            assertEquals("image/webp", prepared.mimeType)
+            assertEquals("webp", prepared.extension)
+            assertEquals(uri, prepared.uri)
+            assertNull(prepared.imageBytes)
+            assertEquals(file.length(), prepared.sizeBytes)
+            val thumb = requireNotNull(prepared.thumbBytes)
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(thumb, 0, thumb.size, bounds)
+            assertEquals("image/jpeg", bounds.outMimeType)
+            assertEquals(320, bounds.outWidth)
+            assertEquals(320, bounds.outHeight)
+        } finally { bitmap.recycle(); file.delete() }
+    }
+
+    @Test fun realHeicIsDecodedAndReencodedToAnAllowedImageFormat() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        // HEIC is a HEVC image in a HEIF container. Android 28's MimeTypeMap
+        // recognizes the generic .heif suffix but not every .heic alias.
+        val file = File.createTempFile("gallery-source-", ".heif", context.cacheDir)
+        try {
+            InstrumentationRegistry.getInstrumentation().context.assets.open("gallery/qa-color-bars.heic").use { input ->
+                file.outputStream().use { output -> input.copyTo(output) }
+            }
+            val sourceBounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.path, sourceBounds)
+            assertEquals(128, sourceBounds.outWidth)
+            assertEquals(96, sourceBounds.outHeight)
+            assertTrue(sourceBounds.outMimeType in setOf("image/heif", "image/heic"))
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            assertTrue("FileProvider MIME: ${context.contentResolver.getType(uri)}",
+                context.contentResolver.getType(uri) in setOf("image/heif", "image/heic"))
+            val prepared = GalleryMediaValidator.prepareImageFromUri(context, uri)
+            assertNull(prepared.uri)
+            assertTrue(prepared.mimeType in setOf("image/jpeg", "image/png"))
+            assertTrue(prepared.extension in setOf("jpg", "png"))
+            assertTrue(prepared.displayName.endsWith(".${prepared.extension}"))
+            val bytes = requireNotNull(prepared.imageBytes)
+            val outputBounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, outputBounds)
+            assertEquals(prepared.mimeType, outputBounds.outMimeType)
+            assertEquals(128, outputBounds.outWidth)
+            assertEquals(96, outputBounds.outHeight)
+            assertEquals(bytes.size.toLong(), prepared.sizeBytes)
+            assertNotNull(prepared.thumbBytes)
+        } finally { file.delete() }
+    }
+
     @Test fun transparentGifIsActuallyConvertedToPngWithoutLosingAlpha() {
         val context: Context = ApplicationProvider.getApplicationContext()
         val file = File.createTempFile("gallery-transparent-", ".gif", context.cacheDir)

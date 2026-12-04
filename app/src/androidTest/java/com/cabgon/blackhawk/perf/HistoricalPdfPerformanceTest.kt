@@ -21,6 +21,7 @@ import com.cabgon.blackhawk.perf.baseline562.BaseInspectionPdfExporter as Legacy
 import com.cabgon.blackhawk.perf.baseline562.PdfExporter as LegacyPreflight
 import com.cabgon.blackhawk.ui.pdf.BaseInspectionPdfExporter as CurrentInspection
 import com.cabgon.blackhawk.ui.preflight.PdfExporter as CurrentPreflight
+import java.io.File
 import java.io.InputStream
 import java.security.MessageDigest
 import java.util.UUID
@@ -40,6 +41,7 @@ class HistoricalPdfPerformanceTest {
         assumeTrue(BuildConfig.FIREBASE_ENVIRONMENT != "prod")
         val target: Context = ApplicationProvider.getApplicationContext()
         val testContext = InstrumentationRegistry.getInstrumentation().context
+        val captureVisualPdf = InstrumentationRegistry.getArguments().getString("captureVisualPdf") == "true"
         val provenance = JSONObject(testContext.assets.open(PROVENANCE).bufferedReader().use { it.readText() })
         val expected = provenance.getJSONArray("records")
         for (index in 0 until expected.length()) {
@@ -139,6 +141,13 @@ class HistoricalPdfPerformanceTest {
                                 }
                             }
                             assertFalse("The caller owns the signature", signature.isRecycled)
+                            if (captureVisualPdf && implementation == "5100" && iteration == 1) {
+                                val visual = File(target.filesDir, "qavisual/current-$flow.pdf").apply { parentFile!!.mkdirs() }
+                                target.contentResolver.openInputStream(uri)!!.use { input -> visual.outputStream().use { input.copyTo(it) } }
+                                File(visual.parentFile, "current-$flow-receipt.json").writeText(JSONObject().put("implementation", implementation).put("flow", flow)
+                                    .put("iteration", iteration).put("outsideMeasurement", true).put("file", visual.name).put("bytes", visual.length())
+                                    .put("sha256", visual.inputStream().use(::sha256)).put("pageCount", sample.getInt("pageCount")).toString(2))
+                            }
                             samples.put(sample)
                         } finally { target.contentResolver.delete(uri, null, null) }
                     }

@@ -1,0 +1,18 @@
+{
+  "synthetic": true,
+  "personalData": false,
+  "image": "Generated 128x96 opaque RGB bars encoded as real HEIF/HEVC by pillow-heif0.21.0/Pillow11.0.0",
+  "video": "Generated testsrc128x96 10fps 1s H264yuv420p without audio via imageio-ffmpeg0.6.0",
+  "records": [
+    {
+      "path": "app/src/androidTest/assets/gallery/qa-color-bars.heic",
+      "bytes": 722,
+      "sha256": "0b51aae79f33f9c5749f154aedc6863d80e0e0761b5b6f975ba63a3dc7942a75"
+    },
+    {
+      "path": "app/src/androidTest/assets/gallery/qa-color-bars.mp4",
+      "bytes": 3991,
+      "sha256": "ac98e05590da8188378dc641832a088c8fd96b6494efca7b8d3bcc28a76078d8"
+    }
+  ]
+}

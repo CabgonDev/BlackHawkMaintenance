@@ -141,6 +141,30 @@ test("even administrators delete media only through its matching tombstone", { s
   await allowed(await access(path, actors.admin, "DELETE"));
 });
 
+test("retrying an absent Gallery object requires the exact authorized deletion tombstone", { skip: !enabled }, async () => {
+  const id = randomBytes(10).toString("hex");
+  const original = `gallery/originals/${id}.jpg`;
+  const thumbnail = `gallery/thumbs/${id}.jpg`;
+  const display = `gallery/display/${id}.jpg`;
+  const tombstone = { uploaderUid: actors.author, status: "deleting", isDeleted: true,
+    deletionOperationId: id, storagePath: original, thumbPath: thumbnail, displayPath: display };
+  await denied(await access(original, actors.admin, "DELETE"));
+  await seedDocument(`gallery_posts/${id}`, { ...tombstone, status: "approved", isDeleted: false });
+  await denied(await access(original, actors.admin, "DELETE"));
+  await seedDocument(`gallery_posts/${id}`, { ...tombstone, deletionOperationId: "different-operation" });
+  await denied(await access(original, actors.admin, "DELETE"));
+  await seedDocument(`gallery_posts/${id}`, { ...tombstone, storagePath: `gallery/originals/${id}.png` });
+  await denied(await access(original, actors.admin, "DELETE"));
+  await seedDocument(`gallery_posts/${id}`, tombstone);
+  for (const caller of [null, actors.author, actors.reader, actors.moderator, actors.suspended]) {
+    await denied(await access(original, caller, "DELETE"));
+  }
+  for (const path of [original, thumbnail, display]) {
+    const response = await access(path, actors.admin, "DELETE");
+    assert.equal(response.status, 404, await response.text());
+  }
+});
+
 test("existing media without metadata stays readable and deletable through its real post", { skip: !enabled }, async () => {
   const id = randomBytes(10).toString("hex");
   const path = `gallery/originals/${id}.jpg`;

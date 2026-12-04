@@ -1,0 +1,23 @@
+{
+  "project": "blackhawk-maintenance",
+  "capturedAtUtc": "2026-12-04T03:42:21.926Z",
+  "source": "Authenticated Firebase Rules API independent read",
+  "releases": [
+    {
+      "kind": "firestore",
+      "name": "projects/blackhawk-maintenance/releases/cloud.firestore",
+      "rulesetName": "projects/blackhawk-maintenance/rulesets/9c5caa00-5099-4b93-b4ec-b903bc5bed52",
+      "updateTime": "2026-12-04T01:37:59.108502Z",
+      "sha256": "12f84a8e73440bda5ac109a155b90a544b755de9b04d493bb3277063a6771623",
+      "bytes": 22047
+    },
+    {
+      "kind": "storage",
+      "name": "projects/blackhawk-maintenance/releases/firebase.storage/blackhawk-maintenance.firebasestorage.app",
+      "rulesetName": "projects/blackhawk-maintenance/rulesets/63ab4efb-6964-4712-a1e1-c5ac5068e9f1",
+      "updateTime": "2026-12-04T03:41:47.740470Z",
+      "sha256": "42cfc3c1a0ff49fba6d182b04090d9e3b884c08e3ba50926fa93890a75bf8e34",
+      "bytes": 6197
+    }
+  ]
+}

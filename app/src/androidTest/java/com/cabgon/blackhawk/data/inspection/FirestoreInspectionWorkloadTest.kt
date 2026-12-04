@@ -6,13 +6,29 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.cabgon.blackhawk.BuildConfig
 import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
+import com.google.android.gms.tasks.Tasks
+import com.google.firebase.appcheck.AppCheckProvider
+import com.google.firebase.appcheck.AppCheckToken
+import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreSettings
+import com.google.firebase.firestore.MemoryCacheSettings
 import com.google.firebase.firestore.Source
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
@@ -95,6 +111,102 @@ class FirestoreInspectionWorkloadTest {
                 assertEquals("deleted", ref.get(Source.SERVER).await().getString("state"))
                 assertTrue(ref.collection("items").get(Source.SERVER).await().isEmpty)
                 assertTrue(journal.records().isEmpty())
+            }
+        }
+    }
+
+    /** SDK/Rules concurrency contract, not two repository instances (repositories use the default app). */
+    @Test fun twoApprovedUidsRaceOnTheSameItemWithoutDoubleCountingAnyInspectionType(): Unit = runBlocking {
+        val options = FirebaseApp.getInstance().options
+        val otherOptions = FirebaseOptions.Builder(options).setApiKey("AIzaSy" + UUID.randomUUID().toString().replace("-", "") + "0").build()
+        val otherApp = FirebaseApp.initializeApp(context, otherOptions, "inspection-editor-${UUID.randomUUID()}")
+        val otherAuth = FirebaseAuth.getInstance(otherApp)
+        val otherFirestore = FirebaseFirestore.getInstance(otherApp)
+        var otherUid: String? = null
+        try {
+            val host = BuildConfig.FIREBASE_EMULATOR_HOST
+            check(host in setOf("localhost", "127.0.0.1", "10.0.2.2"))
+            otherAuth.useEmulator(host, 9099)
+            otherFirestore.firestoreSettings = FirebaseFirestoreSettings.Builder().setHost("$host:8080").setSslEnabled(false)
+                .setLocalCacheSettings(MemoryCacheSettings.newBuilder().build()).build()
+            FirebaseAppCheck.getInstance(otherApp).installAppCheckProviderFactory {
+                AppCheckProvider { Tasks.forResult(object : AppCheckToken() {
+                    override fun getToken() = "owner"
+                    override fun getExpireTimeMillis() = System.currentTimeMillis() + 3_600_000L
+                }) }
+            }
+            withTimeout(120_000) {
+                otherUid = otherAuth.createUserWithEmailAndPassword("editor-$suffix@example.test", "synthetic-editor-password-123").await().user!!.uid
+                val editor = requireNotNull(otherUid)
+                admin("users/$editor", JSONObject().put("uid", string(editor)).put("role", string("user"))
+                    .put("status", string("approved")).put("grado", string("TECH")).put("nombre", string("Other editor")))
+                for (type in listOf("40h", "120h", "480h")) {
+                    val collection = "inspection_$type"
+                    val writer = FirestoreInspectionWorkload(context, firestore, collection)
+                    val id = writer.create(mapOf("fechaEpochMillis" to 10L, "doneItems" to 0, "totalItems" to 2,
+                        "completed" to false, "lastModified" to 10L, "lastSavedAt" to 10L), (0..1).map { index ->
+                        mapOf("orderIndex" to index, "checked" to false, "progressIncluded" to true,
+                            "checkedByUid" to null, "checkedAt" to null, "lastModified" to 10L)
+                    })
+                    created += collection to id
+                    val reference = firestore.collection(collection).document(id)
+                    suspend fun race(firstChecked: Boolean, secondChecked: Boolean) = coroutineScope {
+                        val readBarrier = CountDownLatch(2)
+                        val firstAttempts = AtomicBoolean(true)
+                        val secondAttempts = AtomicBoolean(true)
+                        val callbacks = AtomicInteger(0)
+                        suspend fun edit(client: FirebaseFirestore, actor: String, checked: Boolean, initial: AtomicBoolean) {
+                            val header = client.collection(collection).document(id)
+                            val item = header.collection("items").document("item-000000")
+                            client.runTransaction { transaction ->
+                                callbacks.incrementAndGet()
+                                val before = transaction.get(header)
+                                val old = transaction.get(item)
+                                if (initial.compareAndSet(true, false)) {
+                                    readBarrier.countDown()
+                                    check(readBarrier.await(15, TimeUnit.SECONDS)) { "Both SDK clients must read before either commit" }
+                                }
+                                val done = before.getLong("doneItems")!!.toInt()
+                                val next = done + (if (checked) 1 else 0) - (if (old.getBoolean("checked") == true) 1 else 0)
+                                val now = System.currentTimeMillis()
+                                transaction.update(item, mapOf("checked" to checked, "checkedByUid" to if (checked) actor else null,
+                                    "checkedAt" to if (checked) now else null, "lastModified" to now))
+                                transaction.update(header, mapOf("doneItems" to next, "completed" to false,
+                                    "state" to InspectionProgressPolicy.deriveState(next, 2), "lastChangedItemId" to item.id,
+                                    "lastSavedByUid" to actor, "lastSavedAt" to now, "lastModified" to now))
+                                Unit
+                            }.await()
+                        }
+                        val first = async(Dispatchers.IO) { edit(firestore, uid, firstChecked, firstAttempts) }
+                        val second = async(Dispatchers.IO) { edit(otherFirestore, editor, secondChecked, secondAttempts) }
+                        first.await(); second.await()
+                        assertTrue("The shared item/header collision must cause a real transaction retry", callbacks.get() >= 3)
+                    }
+                    race(true, true)
+                    assertEquals(1L, reference.get(Source.SERVER).await().getLong("doneItems"))
+                    repeat(2) { race(false, true) }
+                    val header = reference.get(Source.SERVER).await()
+                    val rows = reference.collection("items").get(Source.SERVER).await().documents
+                    val actualDone = rows.count { it.getBoolean("checked") == true }
+                    assertEquals(actualDone.toLong(), header.getLong("doneItems"))
+                    assertEquals(2L, header.getLong("totalItems"))
+                    assertEquals(InspectionProgressPolicy.deriveState(actualDone, 2), header.getString("state"))
+                    assertTrue(header.getString("lastSavedByUid") in setOf(uid, editor))
+                    writer.delete(id)
+                }
+            }
+        } finally {
+            withContext(NonCancellable + Dispatchers.IO) {
+                try {
+                    otherUid?.let { admin("users/$it", null) }
+                    otherAuth.currentUser?.delete()?.await()
+                } finally {
+                    otherAuth.signOut()
+                    val store = context.getSharedPreferences("com.google.firebase.auth.api.Store.${otherApp.persistenceKey}", Context.MODE_PRIVATE)
+                    check(!store.contains("com.google.firebase.auth.FIREBASE_USER") && store.edit().commit())
+                    otherFirestore.terminate().await()
+                    otherApp.delete()
+                }
             }
         }
     }
