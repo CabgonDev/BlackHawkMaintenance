@@ -1,0 +1,3 @@
+# Historical evidence is hashed byte for byte by the Android benchmark.
+# Preserve LF bytes when checking out on Windows with core.autocrlf=true.
+app/src/androidTest/assets/perfbaseline/equivalence562/*.original.txt -text
