@@ -10,6 +10,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import java.util.UUID
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -44,9 +45,10 @@ class GalleryImagePreparationTest {
 
     @Test fun realHeicIsDecodedAndReencodedToAnAllowedImageFormat() {
         val context: Context = ApplicationProvider.getApplicationContext()
-        // HEIC is a HEVC image in a HEIF container. Android 28's MimeTypeMap
-        // recognizes the generic .heif suffix but not every .heic alias.
-        val file = File.createTempFile("gallery-source-", ".heif", context.cacheDir)
+        // A real ContentProvider supplies the declared image MIME independently
+        // of Android 28's incomplete file-extension table; encoded bytes stay HEIC.
+        val directory = File(context.cacheDir, "gallery_heic_fixture").apply { mkdirs() }
+        val file = File(directory, "${UUID.randomUUID()}.heic")
         try {
             InstrumentationRegistry.getInstrumentation().context.assets.open("gallery/qa-color-bars.heic").use { input ->
                 file.outputStream().use { output -> input.copyTo(output) }
@@ -56,7 +58,7 @@ class GalleryImagePreparationTest {
             assertEquals(128, sourceBounds.outWidth)
             assertEquals(96, sourceBounds.outHeight)
             assertTrue(sourceBounds.outMimeType in setOf("image/heif", "image/heic"))
-            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.qaheicprovider", file)
             assertTrue("FileProvider MIME: ${context.contentResolver.getType(uri)}",
                 context.contentResolver.getType(uri) in setOf("image/heif", "image/heic"))
             val prepared = GalleryMediaValidator.prepareImageFromUri(context, uri)

@@ -119,7 +119,10 @@ class FirestoreInspectionWorkloadTest {
     @Test fun twoApprovedUidsRaceOnTheSameItemWithoutDoubleCountingAnyInspectionType(): Unit = runBlocking {
         val options = FirebaseApp.getInstance().options
         val otherOptions = FirebaseOptions.Builder(options).setApiKey("AIzaSy" + UUID.randomUUID().toString().replace("-", "") + "0").build()
-        val otherApp = FirebaseApp.initializeApp(context, otherOptions, "inspection-editor-${UUID.randomUUID()}")
+        // App Check's TokenRefreshManager requires an actual Application, while
+        // context above intentionally wraps filesDir for the operation journal.
+        val application: Context = ApplicationProvider.getApplicationContext()
+        val otherApp = FirebaseApp.initializeApp(application, otherOptions, "inspection-editor-${UUID.randomUUID()}")
         val otherAuth = FirebaseAuth.getInstance(otherApp)
         val otherFirestore = FirebaseFirestore.getInstance(otherApp)
         var otherUid: String? = null

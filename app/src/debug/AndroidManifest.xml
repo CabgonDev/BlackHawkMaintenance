@@ -1,5 +1,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
         <activity android:name="com.cabgon.blackhawk.ui.widgets.RecyclerContentTestActivity" android:exported="false" />
+        <provider
+            android:name="com.cabgon.blackhawk.ui.gallery.HeicFixtureProvider"
+            android:authorities="${applicationId}.qaheicprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/gallery_heic_fixture_paths" />
+        </provider>
     </application>
 </manifest>

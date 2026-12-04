@@ -5,9 +5,17 @@ import android.content.Intent
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
+import android.util.Log
 import android.os.SystemClock
+import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.AutoCompleteTextView
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
+import androidx.appcompat.app.AlertDialog
 import androidx.fragment.app.Fragment
 import androidx.appcompat.widget.Toolbar
 import androidx.lifecycle.Lifecycle
@@ -18,7 +26,14 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.cabgon.blackhawk.BuildConfig
 import com.cabgon.blackhawk.R
+import com.cabgon.blackhawk.data.DbProvider
+import com.cabgon.blackhawk.data.db.AppDbProvider
+import com.cabgon.blackhawk.data.local.enruta.EnRutaRecargaEntity
+import com.cabgon.blackhawk.data.local.enruta.EnRutaStatusEntity
+import com.cabgon.blackhawk.data.preflight.PreflightRemoteSync
+import com.cabgon.blackhawk.data.preflight.PreflightRepository
 import com.cabgon.blackhawk.data.user.DeviceBindingStore
+import com.cabgon.blackhawk.data.user.DeviceInstallIdentity
 import com.cabgon.blackhawk.data.user.UserProfile
 import com.cabgon.blackhawk.data.user.UserSessionStore
 import com.cabgon.blackhawk.ui.admin.AdminHomeFragment
@@ -26,7 +41,12 @@ import com.cabgon.blackhawk.ui.admin.users.UsersAdminFragment
 import com.cabgon.blackhawk.ui.admin.users.UsersListFragment
 import com.cabgon.blackhawk.ui.admin.users.UsersAdapter
 import com.cabgon.blackhawk.ui.fragments.AiQueryFragment
+import com.cabgon.blackhawk.ui.fragments.PreflightChecklistFragment
+import com.cabgon.blackhawk.ui.fragments.PreflightListFragment
+import com.cabgon.blackhawk.ui.enruta.EnRutaDetailFragment
+import com.cabgon.blackhawk.ui.preflight.PreflightNewDialog
 import com.cabgon.blackhawk.ui.pdf.PdfViewerActivity
+import com.cabgon.blackhawk.ui.widgets.RecyclerContentLayout
 import com.cabgon.blackhawk.util.LogoutBus
 import com.cabgon.blackhawk.util.ManualCache
 import com.cabgon.blackhawk.util.Prefs
@@ -37,11 +57,15 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.functions.FirebaseFunctions
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Source
+import com.google.android.material.tabs.TabLayout
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
@@ -325,6 +349,277 @@ class PrivilegedNavigationEmulatorTest {
             }
         } finally {
             assertTrue("Delete only the private synthetic PDF after closing its viewer", !file.exists() || file.delete())
+        }
+    }
+
+    @Test fun preflightRealFormPersistsOfflineAndReconnectsWithOneIdentity(): Unit = runBlocking {
+        val firestore = FirebaseFirestore.getInstance()
+        val repository = PreflightRepository(context)
+        val dao = DbProvider.preflight(context).dao()
+        val collection = firestore.collection(PreflightRemoteSync.COLLECTION_PREFLIGHT).whereEqualTo("userId", callerUid)
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val serviceInfo = automation.serviceInfo
+        val previousFlags = serviceInfo.flags
+        serviceInfo.flags = previousFlags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+        automation.serviceInfo = serviceInfo
+        var inspectionId = -1L
+        try {
+            assertTrue(withTimeout(15_000) { collection.get(Source.SERVER).await() }.isEmpty)
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                openDrawer(scenario, R.id.nav_preflight)
+                awaitMain(scenario, "Real Preflight list must open") {
+                    it.supportFragmentManager.findFragmentById(R.id.fragmentContainer) is PreflightListFragment
+                }
+                withTimeout(10_000) { firestore.disableNetwork().await() }
+                Log.i("BhmUiAcceptance", "offlineMode=firestore-sdk-disabled; physicalNetworkUnchanged=true")
+                scenario.onActivity { assertTrue(it.findViewById<View>(R.id.fab).performClick()) }
+                awaitMain(scenario, "The actual new-preflight dialog must be visible") {
+                    (it.supportFragmentManager.findFragmentByTag("new_preflight") as? PreflightNewDialog)?.dialog?.isShowing == true
+                }
+                scenario.onActivity { activity ->
+                    val dialog = (activity.supportFragmentManager.findFragmentByTag("new_preflight") as PreflightNewDialog).dialog as AlertDialog
+                    dialog.findViewById<AutoCompleteTextView>(R.id.etMatAeronave)!!.setText("1091", false)
+                    val hours = dialog.findViewById<EditText>(R.id.etHsTot)!!
+                    hours.setText("1234.5")
+                    assertTrue(hours.requestFocus())
+                    activity.getSystemService(InputMethodManager::class.java).showSoftInput(hours, InputMethodManager.SHOW_IMPLICIT)
+                    assertTrue(hours.hasFocus())
+                    assertTrue(dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick())
+                }
+                awaitMain(scenario, "Creating through the form must open the real checklist") {
+                    it.supportFragmentManager.findFragmentById(R.id.fragmentContainer) is PreflightChecklistFragment &&
+                        (it.findViewById<RecyclerView>(R.id.recycler)?.adapter?.itemCount ?: 0) > 2
+                }
+                val rows = withTimeout(10_000) { repository.observe().first { it.size == 1 } }
+                inspectionId = rows.single().header.id
+                assertEquals("1234.5", rows.single().header.hsTotales)
+                var toggledItemId = -1L
+                // The real template starts with a header, warning and actionable step.
+                scenario.onActivity { it.findViewById<RecyclerView>(R.id.recycler).scrollToPosition(2) }
+                awaitMain(scenario, "An actionable checklist checkbox must be laid out") { activity ->
+                    val recycler = activity.findViewById<RecyclerView>(R.id.recycler)
+                    (0 until recycler.childCount).mapNotNull { recycler.getChildAt(it).findViewById<CheckBox>(R.id.check) }
+                        .any { it.isEnabled && !it.isChecked }
+                }
+                scenario.onActivity { activity ->
+                    val recycler = activity.findViewById<RecyclerView>(R.id.recycler)
+                    val child = (0 until recycler.childCount).map(recycler::getChildAt)
+                        .first { it.findViewById<CheckBox>(R.id.check)?.let { check -> check.isEnabled && !check.isChecked } == true }
+                    toggledItemId = recycler.getChildViewHolder(child).itemId
+                    assertTrue(child.findViewById<CheckBox>(R.id.check).performClick())
+                }
+                awaitCondition("Real checkbox change must persist locally") {
+                    runBlocking { repository.getItems(inspectionId).any { it.id == toggledItemId && it.checked } }
+                }
+                scenario.onActivity { assertTrue(it.findViewById<View>(R.id.btnGuardar).performClick()) }
+                assertTrue(awaitNode("android:id/button2").performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                awaitMain(scenario, "Saving the draft must return to the list") {
+                    it.supportFragmentManager.findFragmentById(R.id.fragmentContainer) is PreflightListFragment &&
+                        it.findViewById<RecyclerView>(R.id.recycler)?.adapter?.itemCount == 1
+                }
+                awaitCondition("An offline upload must reserve an identity without acknowledging it") {
+                    runBlocking { dao.getInspection(inspectionId, callerUid)?.inspection?.let { it.dirty && !it.syncId.isNullOrBlank() } == true }
+                }
+                val reservedId = requireNotNull(dao.getInspection(inspectionId, callerUid)?.inspection?.syncId)
+                val pending = withTimeout(10_000) { collection.get(Source.CACHE).await() }
+                assertEquals(listOf(reservedId), pending.documents.map { it.id })
+                assertTrue("SDK-disabled network must leave the real write pending", pending.documents.single().metadata.hasPendingWrites())
+                scenario.onActivity { it.findViewById<RecyclerView>(R.id.recycler).scrollToPosition(0) }
+                awaitMain(scenario, "The saved draft row must be visible") {
+                    it.findViewById<RecyclerView>(R.id.recycler).findViewHolderForAdapterPosition(0) != null
+                }
+                scenario.onActivity { assertTrue(it.findViewById<RecyclerView>(R.id.recycler).findViewHolderForAdapterPosition(0)!!.itemView.performClick()) }
+                awaitMain(scenario, "Reopening must restore the real checklist") {
+                    it.supportFragmentManager.findFragmentById(R.id.fragmentContainer) is PreflightChecklistFragment &&
+                        (it.findViewById<RecyclerView>(R.id.recycler)?.adapter?.itemCount ?: 0) > 2
+                }
+                assertTrue(repository.getItems(inspectionId).single { it.id == toggledItemId }.checked)
+                scenario.recreate()
+                awaitMain(scenario, "Recreated offline checklist must load saved rows") {
+                    (it.findViewById<RecyclerView>(R.id.recycler)?.adapter?.itemCount ?: 0) > 2
+                }
+                scenario.onActivity { it.findViewById<RecyclerView>(R.id.recycler).scrollToPosition(2) }
+                awaitMain(scenario, "The real checkbox must remain checked after reopening and recreation") { activity ->
+                    val recycler = activity.findViewById<RecyclerView>(R.id.recycler)
+                    (0 until recycler.childCount).map(recycler::getChildAt).any { child ->
+                        recycler.getChildViewHolder(child).itemId == toggledItemId &&
+                            child.findViewById<CheckBox>(R.id.check)?.isChecked == true
+                    }
+                }
+                assertTrue(repository.getItems(inspectionId).single { it.id == toggledItemId }.checked)
+                assertEquals(reservedId, dao.getInspection(inspectionId, callerUid)?.inspection?.syncId)
+                withTimeout(10_000) { firestore.enableNetwork().await() }
+                withTimeout(20_000) { firestore.waitForPendingWrites().await() }
+                withTimeout(20_000) { PreflightRemoteSync(context, firestore).syncDirtyInspections(callerUid) }
+                val remote = withTimeout(15_000) { collection.get(Source.SERVER).await() }
+                assertEquals("Reconnect and repeated sync must create exactly one remote identity", listOf(reservedId), remote.documents.map { it.id })
+                assertEquals(1, repository.observe().first().size)
+                assertEquals(reservedId, dao.getInspection(inspectionId, callerUid)?.inspection?.syncId)
+                assertFalse(dao.getInspection(inspectionId, callerUid)!!.inspection.dirty)
+                assertTrue((remote.documents.single().get("items") as List<*>).filterIsInstance<Map<*, *>>().any { it["checked"] == true })
+                Log.i("BhmUiAcceptance", "preflightForm=true; savedReopened=true; recreated=true; remoteIdentityCount=1")
+            }
+        } finally {
+            try {
+                withTimeout(10_000) { firestore.enableNetwork().await() }
+                withTimeout(20_000) { firestore.waitForPendingWrites().await() }
+                val rows = repository.observe().first()
+                for (row in rows) {
+                    dao.getInspection(row.header.id, callerUid)?.inspection?.syncId?.let {
+                        request(8080, firestorePath("${PreflightRemoteSync.COLLECTION_PREFLIGHT}/$it"), "DELETE")
+                    }
+                    repository.delete(row.header.id)
+                }
+            } finally {
+                serviceInfo.flags = previousFlags
+                automation.serviceInfo = serviceInfo
+            }
+        }
+    }
+
+    @Test fun largeRecargaListRecyclesWithoutEditingAnotherRowAndModulesSurviveRecreation(): Unit = runBlocking {
+        val dao = AppDbProvider.get(context).enRutaDao()
+        val mat = "QA-${UUID.randomUUID()}"
+        val statusId = dao.insertStatus(EnRutaStatusEntity(
+            matAeronave = mat, lastEditDate = "03/12/2026", lastEditTimestamp = System.currentTimeMillis(),
+            lastEditorUserId = callerUid, categoria = "A", ubicacion = "QA", tipoOps = "TEST",
+            horasVuelo = 1.0, horasTotales = 100.0, horasDisponibles = 20.0, proxInspeccion = 40,
+            motor1Lcf1 = 0, motor1Lcf2 = 0, motor1Index = 0, motor1Horas = 0,
+            motor2Lcf1 = 0, motor2Lcf2 = 0, motor2Index = 0, motor2Horas = 0,
+            apuHoras = 0, apuEventos = 0, reportes = "QA fixture", isDirty = true))
+        dao.insertRecargas((0 until 200).map { EnRutaRecargaEntity(enRutaId = statusId, folio = "QA-$it",
+            recargaLitros = 100 + it, ubicacion = "Fixture $it", createdAt = it.toLong(), isDirty = true) })
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    activity.supportFragmentManager.beginTransaction().replace(R.id.fragmentContainer,
+                        EnRutaDetailFragment.newInstance(mat)).commitNow()
+                }
+                scenario.onActivity { it.findViewById<TabLayout>(R.id.tabLayoutEnRuta).getTabAt(1)!!.select() }
+                awaitMain(scenario, "All 200 real recarga rows must reach the combined production list") {
+                    combinedRecycler(it)?.adapter?.itemCount == 202
+                }
+                fun scrollTo(position: Int) {
+                    // RecyclerContentLayout has a real form header at position zero.
+                    scenario.onActivity { combinedRecycler(it)!!.scrollToPosition(position + 1) }
+                    awaitMain(scenario, "Recarga row $position must be laid out") {
+                        combinedRecycler(it)?.findViewHolderForAdapterPosition(position + 1) != null
+                    }
+                }
+                scrollTo(0)
+                scenario.onActivity { activity ->
+                    val field = combinedRecycler(activity)!!.findViewHolderForAdapterPosition(1)!!
+                        .itemView.findViewById<EditText>(R.id.edtFolioItem)
+                    assertEquals("QA-0", field.text.toString())
+                    assertTrue(field.requestFocus())
+                    activity.getSystemService(InputMethodManager::class.java).showSoftInput(field, InputMethodManager.SHOW_IMPLICIT)
+                    assertTrue(field.hasFocus())
+                    field.setText("QA-EDITED-0")
+                }
+                scrollTo(199)
+                scenario.onActivity {
+                    val row = combinedRecycler(it)!!.findViewHolderForAdapterPosition(200)!!.itemView
+                    assertEquals("QA-199", row.findViewById<EditText>(R.id.edtFolioItem).text.toString())
+                    assertEquals("299", row.findViewById<EditText>(R.id.edtLitrosItem).text.toString())
+                }
+                scrollTo(0)
+                scenario.onActivity { activity ->
+                    val field = combinedRecycler(activity)!!.findViewHolderForAdapterPosition(1)!!
+                        .itemView.findViewById<EditText>(R.id.edtFolioItem)
+                    assertEquals("QA-EDITED-0", field.text.toString())
+                    // Restore this unsaved field before exercising recreation.
+                    field.setText("QA-0")
+                    activity.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(field.windowToken, 0)
+                    field.clearFocus()
+                }
+                scenario.recreate()
+                scenario.onActivity { it.findViewById<TabLayout>(R.id.tabLayoutEnRuta).getTabAt(1)!!.select() }
+                awaitMain(scenario, "Recreated detail must retain the complete saved list") {
+                    combinedRecycler(it)?.adapter?.itemCount == 202
+                }
+                val stored = requireNotNull(dao.getEnRutaWithRecargasByMat(mat))
+                assertEquals(200, stored.recargas.size)
+                assertEquals((0 until 200).map { "QA-$it" }.toSet(), stored.recargas.map { it.folio }.toSet())
+                openDrawer(scenario, R.id.nav_admin_panel)
+                awaitMain(scenario, "The real administrative modules must be visible") {
+                    it.supportFragmentManager.findFragmentById(R.id.fragmentContainer) is AdminHomeFragment &&
+                        (combinedRecycler(it)?.adapter?.itemCount ?: 0) >= 5
+                }
+                var moduleCount = 0
+                scenario.onActivity { moduleCount = combinedRecycler(it)!!.adapter!!.itemCount - 1 }
+                scenario.recreate()
+                awaitMain(scenario, "All allowed modules must survive recreation") {
+                    combinedRecycler(it)?.adapter?.itemCount == moduleCount + 1
+                }
+                scenario.onActivity { combinedRecycler(it)!!.scrollToPosition(moduleCount) }
+                awaitMain(scenario, "The final administrative module must be reachable") {
+                    combinedRecycler(it)?.findViewHolderForAdapterPosition(moduleCount) != null
+                }
+                Log.i("BhmUiAcceptance", "recargaRows=200; keyboardFocus=true; recycledFirstAndLast=true; recreated=true; moduleCount=$moduleCount")
+            }
+        } finally {
+            dao.deleteRecargasForEnRutaId(statusId)
+            dao.deleteStatusByMat(mat)
+        }
+    }
+
+    @Test fun startupUnknownNetworkRetryUiResumesActualOnlineValidation() {
+        val binding = DeviceBindingStore(context)
+        val fields = readProfile(callerUid)
+        mapOf("deviceKeyId" to binding.keyId(), "devicePublicKey" to binding.publicKeyBase64(),
+            "deviceInstallIdHash" to DeviceInstallIdentity.hash(context)).forEach { (key, value) ->
+            fields.put(key, JSONObject().put("stringValue", value))
+        }
+        val saved = request(8080, firestorePath("users/$callerUid"), "PATCH", JSONObject().put("fields", fields))
+        assertEquals(saved.second, 200, saved.first)
+        SessionFlags.startupCompleted = false
+        val intent = Intent(context, StartupActivity::class.java).putExtra(StartupActivity.EXTRA_FORCE_SELECT_PKG, true)
+        ActivityScenario.launch<StartupActivity>(intent).use { scenario ->
+            fun awaitSelection() {
+                awaitCondition("Actual online Auth, profile and device checks must enable package selection") {
+                    var ready = false
+                    scenario.onActivity { ready = it.findViewById<Button>(R.id.btnSikorsky)?.let { button -> button.isShown && button.isEnabled } == true }
+                    ready
+                }
+            }
+            awaitSelection()
+            scenario.onActivity { startup ->
+                // Exercise the rendering contract directly; no claim that a
+                // captive portal or UNKNOWN network was physically reproduced.
+                StartupActivity::class.java.getDeclaredMethod("showStartupNetworkRetryUi", Boolean::class.javaPrimitiveType, String::class.java)
+                    .apply { isAccessible = true }.invoke(startup, false, callerUid)
+                val retry = startup.findViewById<Button>(R.id.btnEnter)
+                assertTrue(retry.isShown && retry.isEnabled)
+                assertEquals(startup.getString(R.string.startup_network_retry), retry.text.toString())
+                assertEquals(View.GONE, startup.findViewById<View>(R.id.selectionBlock).visibility)
+                assertEquals(View.GONE, startup.findViewById<View>(R.id.pbOta).visibility)
+                assertEquals(View.GONE, startup.findViewById<View>(R.id.manualProgressBlock).visibility)
+                assertTrue(retry.performClick())
+            }
+            awaitSelection()
+            assertEquals(callerUid, auth.currentUser?.uid)
+            assertTrue(UserSessionStore(context).hasFreshOfflineValidation())
+            assertTrue(binding.isBoundTo(callerUid))
+            Log.i("BhmUiAcceptance", "unknownNetworkRenderBranch=simulated; retryUi=true; realOnlineValidation=true; captivePortalPhysical=false")
+        }
+    }
+
+    private fun combinedRecycler(activity: MainActivity): RecyclerView? {
+        fun find(view: View): RecyclerView? {
+            if (view is RecyclerContentLayout) {
+                return (0 until view.childCount).mapNotNull { view.getChildAt(it) as? RecyclerView }
+                    .firstOrNull { it.adapter != null }
+            }
+            if (view is ViewGroup) for (index in 0 until view.childCount) find(view.getChildAt(index))?.let { return it }
+            return null
+        }
+        return activity.supportFragmentManager.findFragmentById(R.id.fragmentContainer)?.view?.let(::find)
+    }
+
+    private fun openDrawer(scenario: ActivityScenario<MainActivity>, destination: Int) {
+        scenario.onActivity { activity ->
+            assertTrue(activity.findViewById<NavigationView>(R.id.navView).menu.performIdentifierAction(destination, 0))
+            activity.supportFragmentManager.executePendingTransactions()
         }
     }
 
