@@ -6,6 +6,7 @@ import android.net.NetworkCapabilities
 import android.os.Handler
 import android.os.Looper
 import com.cabgon.blackhawk.ai.await
+import com.cabgon.blackhawk.data.PackageManager
 import com.cabgon.blackhawk.data.PackageManager.ManualMeta
 import com.cabgon.blackhawk.data.PackageManager.Pkg
 import com.cabgon.blackhawk.util.AppLog
