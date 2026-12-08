@@ -165,10 +165,23 @@ object ManualUpdateManager {
         context: Context,
         pkg: Pkg,
         manifest: ManualCatalogStore.ManifestCatalog?
-    ): List<ManualMeta> = if (manifest == null) {
-        ManualCatalogStore.resolveManuals(context, pkg)
-    } else {
-        ManualCatalogStore.mergeManuals(pkg, manifest.manuals)
+    ): List<ManualMeta> {
+        // Obtener manuales OTA del manifest (si existe)
+        val ota = manifest?.manuals.orEmpty()
+
+        // Obtener manuales embebidos (para IADS: 4,610 WPs; para Sikorsky: 29 capítulos)
+        val embedded = PackageManager.manualsForDownload(context, pkg)
+
+        // Merge y eliminar duplicados por remotePath
+        val merged = (ota + embedded).distinctBy { it.remotePath.lowercase() }
+
+        // Validar que no hay conflictos en rutas de caché
+        val locations = merged.map { it.localRelativePath.lowercase() }
+        require(locations.toSet().size == locations.size) {
+            "Dos manuales comparten la misma ruta de caché"
+        }
+
+        return merged
     }
 
     private suspend fun updateManuals(
