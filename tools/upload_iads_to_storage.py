@@ -71,7 +71,7 @@ def upload_workpackages(manifest_path, bucket_name, dry_run=False):
             continue
 
         file_name = os.path.basename(local_path)
-        remote_path = f"iads/workpackages/{file_name}"
+        remote_path = f"iads/manuals/{file_name}"
         file_size = os.path.getsize(local_path)
 
         blob = bucket.blob(remote_path)
@@ -130,6 +130,7 @@ def upload_workpackages(manifest_path, bucket_name, dry_run=False):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='Upload IADS Work Packages to Firebase Storage')
     parser.add_argument('--dry-run', action='store_true', help='Simulate upload without actually uploading')
+    parser.add_argument('--yes', '-y', action='store_true', help='Skip confirmation prompt')
     args = parser.parse_args()
 
     # Configuración
@@ -145,7 +146,7 @@ if __name__ == '__main__':
     print(f"   Target: gs://{bucket_name}/iads/workpackages/")
     print()
 
-    if not args.dry_run:
+    if not args.dry_run and not args.yes:
         response = input("⚠️  This will upload ~4.13 GB to Firebase Storage. Continue? (yes/no): ")
         if response.lower() != 'yes':
             print("❌ Upload cancelled by user")

@@ -50,7 +50,7 @@ def generate_manuals_json(manifest_path, output_json):
 
         file_name = os.path.basename(output_path)
         category = categorize_by_prefix(file_name)
-        remote_path = f"iads/workpackages/{file_name}"
+        remote_path = f"iads/manuals/{file_name}"
 
         wp_name = item.get('wp_name', '')
         wp_name_clean = clean_wp_name(wp_name)
