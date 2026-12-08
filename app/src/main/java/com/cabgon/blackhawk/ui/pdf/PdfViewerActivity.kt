@@ -20,7 +20,9 @@ import androidx.core.view.MenuItemCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import com.cabgon.blackhawk.R
+import com.cabgon.blackhawk.data.PackageManager.ManualMeta
 import com.cabgon.blackhawk.databinding.ActivityPdfViewerBinding
+import com.cabgon.blackhawk.manuals.update.ManualCatalogStore
 import com.cabgon.blackhawk.manuals.update.ManualUpdateManager
 import com.cabgon.blackhawk.util.ManualCache
 import com.cabgon.blackhawk.util.Prefs
@@ -30,7 +32,9 @@ import com.cabgon.blackhawk.ui.applySafeAreaPadding
 import com.cabgon.blackhawk.ui.applyBrandSystemBars
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.MessageDigest
 
@@ -103,7 +107,25 @@ class PdfViewerActivity : AppCompatActivity() {
             viewerFragment = supportFragmentManager.findFragmentByTag(FRAGMENT_TAG)
                 as? AndroidXPdfViewerFragment
             if (viewerFragment != null) {
-                localPdfFile = ManualCache.getLocalIfExists(this, sha1(assetPath), assetPath)
+                lifecycleScope.launch {
+                    try {
+                        localPdfFile = withContext(Dispatchers.IO) {
+                            val manual = resolvedManual(assetPath)
+                            ManualCache.getVerifiedLocalIfExists(
+                                this@PdfViewerActivity,
+                                manual?.id ?: sha1(assetPath),
+                                manual?.localRelativePath ?: assetPath,
+                                manual?.bytes,
+                                manual?.sha256
+                            )
+                        }
+                        if (localPdfFile == null) showCacheOpenFailure()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        showCacheOpenFailure()
+                    }
+                }
                 return
             }
         }
@@ -113,13 +135,33 @@ class PdfViewerActivity : AppCompatActivity() {
 
     private fun openPdfSmart(page1: Int) {
         val manualId = sha1(assetPath)
-        val cached = ManualCache.getLocalIfExists(this, manualId, assetPath)
-        if (cached != null) {
-            localPdfFile = cached
-            loadPdf(cached, page1)
-        } else {
-            downloadToCacheThenOpen(page1)
+        lifecycleScope.launch {
+            try {
+                val manual = withContext(Dispatchers.IO) { resolvedManual(assetPath) }
+                val resolvedId = manual?.id ?: manualId
+                val resolvedPath = manual?.localRelativePath ?: assetPath
+                val cached = withContext(Dispatchers.IO) {
+                    ManualCache.getVerifiedLocalIfExists(
+                        this@PdfViewerActivity, resolvedId, resolvedPath, manual?.bytes, manual?.sha256
+                    )
+                }
+                if (cached != null) {
+                    localPdfFile = cached
+                    loadPdf(cached, page1)
+                } else {
+                    downloadToCacheThenOpen(page1, manual)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                showCacheOpenFailure()
+            }
         }
+    }
+
+    private fun showCacheOpenFailure() {
+        Toast.makeText(this, R.string.pdf_cache_open_failed, Toast.LENGTH_LONG).show()
+        finish()
     }
 
     private fun loadPdf(file: File, page1: Int) {
@@ -351,7 +393,7 @@ class PdfViewerActivity : AppCompatActivity() {
         outState.putInt(STATE_CURRENT_PAGE, currentPage1)
     }
 
-    private fun downloadToCacheThenOpen(page1: Int) {
+    private fun downloadToCacheThenOpen(page1: Int, manual: ManualMeta?) {
         val message = TextView(this).apply {
             text = getString(R.string.descargando_manual)
         }
@@ -378,9 +420,9 @@ class PdfViewerActivity : AppCompatActivity() {
             try {
                 val file = ManualUpdateManager.ensureManualCached(
                     context = this@PdfViewerActivity,
-                    manualId = manualId,
+                    manualId = manual?.id ?: manualId,
                     remotePath = assetPath,
-                    localRelativePath = assetPath,
+                    localRelativePath = manual?.localRelativePath ?: assetPath,
                     titleForUi = assetPath.substringAfterLast('/'),
                     emit = { event ->
                         if (event is ManualUpdateManager.Event.Downloading) {
@@ -408,6 +450,9 @@ class PdfViewerActivity : AppCompatActivity() {
             }
         }
     }
+
+    private fun resolvedManual(path: String): ManualMeta? =
+        ManualCatalogStore.resolveManual(this, ManualCatalogStore.packageFor(path), path)
 
     private fun sha1(input: String): String {
         val digest = MessageDigest.getInstance("SHA-1").digest(input.toByteArray(Charsets.UTF_8))

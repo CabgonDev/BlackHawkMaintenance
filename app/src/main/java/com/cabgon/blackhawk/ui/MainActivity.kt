@@ -18,6 +18,7 @@ import androidx.fragment.app.FragmentManager
 import com.cabgon.blackhawk.R
 import com.cabgon.blackhawk.content.frequencies.FrequenciesFragment
 import com.cabgon.blackhawk.content.generalities.GeneralitiesFragment
+import com.cabgon.blackhawk.data.PackageManager
 import com.cabgon.blackhawk.data.user.AppPresenceReporter
 import com.cabgon.blackhawk.data.user.AuthStateCleaner
 import com.cabgon.blackhawk.data.user.DeviceBindingStore
@@ -150,6 +151,7 @@ class MainActivity : AppCompatActivity() {
         AppLog.d("MainActivity", "Resolved navigation access")
 
         b.navView.menu.findItem(R.id.nav_admin_panel)?.isVisible = isModeratorPlus
+        b.navView.menu.findItem(R.id.nav_manuals)?.isVisible = manualsSectionAvailable()
 
         b.navView.setNavigationItemSelectedListener { item ->
             val handled = handleNavSelection(item.itemId, currentModeratorAccess)
@@ -160,12 +162,18 @@ class MainActivity : AppCompatActivity() {
         if (savedInstanceState != null) {
             val restored = savedInstanceState.getStringArrayList(STATE_NAV_HISTORY) ?: arrayListOf()
             navHistory.clear()
-            navHistory.addAll(restored.take(MAX_HISTORY))
+            navHistory.addAll(restored.filter(::sectionAvailable).take(MAX_HISTORY))
 
             syncCheckedWithCurrentFragment()
 
-            val currentTag = supportFragmentManager.findFragmentById(R.id.fragmentContainer)?.tag
-            if (!currentTag.isNullOrBlank()) {
+            val currentFragment = supportFragmentManager.findFragmentById(R.id.fragmentContainer)
+            val currentTag = currentFragment?.tag
+            val restoredManualsUnavailable = !manualsSectionAvailable() &&
+                (currentTag == TAG_MANUALS || currentFragment is ManualsFragment)
+            val restoredAdminUnavailable = !currentModeratorAccess && currentTag == TAG_ADMIN_HOME
+            if (restoredManualsUnavailable || restoredAdminUnavailable) {
+                swapRoot(TAG_AI_QUERY, R.id.nav_ai, recordHistory = true) { AiQueryFragment() }
+            } else if (!currentTag.isNullOrBlank() && sectionAvailable(currentTag)) {
                 if (navHistory.isEmpty()) {
                     navHistory.add(currentTag)
                 } else if (navHistory.last() != currentTag) {
@@ -176,8 +184,7 @@ class MainActivity : AppCompatActivity() {
         } else {
             val initialTag = lastMainSection
                 ?.takeIf { tag ->
-                    tagToMenuId.containsKey(tag) &&
-                        (tag != TAG_ADMIN_HOME || isModeratorPlus)
+                    sectionAvailable(tag)
                 }
                 ?: TAG_AI_QUERY
 
@@ -341,6 +348,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun swapByTag(tag: String) {
+        if (!sectionAvailable(tag)) {
+            swapRoot(TAG_AI_QUERY, R.id.nav_ai, recordHistory = true) { AiQueryFragment() }
+            return
+        }
         val menuId = tagToMenuId[tag] ?: 0
         when (tag) {
             TAG_AI_QUERY -> swapRoot(TAG_AI_QUERY, menuId, recordHistory = false) { AiQueryFragment() }
@@ -376,7 +387,8 @@ class MainActivity : AppCompatActivity() {
                 swapRoot(TAG_PART_NUMBERS, R.id.nav_parts, recordHistory = true) { PartNumbersFragment() }
 
             R.id.nav_manuals ->
-                swapRoot(TAG_MANUALS, R.id.nav_manuals, recordHistory = true) { ManualsFragment() }
+                manualsSectionAvailable() &&
+                    swapRoot(TAG_MANUALS, R.id.nav_manuals, recordHistory = true) { ManualsFragment() }
 
             R.id.nav_gallery ->
                 swapRoot(TAG_GALLERY, R.id.nav_gallery, recordHistory = true) { GalleryFragment() }
@@ -475,7 +487,16 @@ class MainActivity : AppCompatActivity() {
         finish()
     }
 
+    private fun manualsSectionAvailable(): Boolean =
+        Prefs.getPackage(this) != PackageManager.Pkg.IADS.name
+
+    private fun sectionAvailable(tag: String): Boolean =
+        tagToMenuId.containsKey(tag) &&
+            (tag != TAG_MANUALS || manualsSectionAvailable()) &&
+            (tag != TAG_ADMIN_HOME || currentModeratorAccess)
+
     private fun swapRoot(tag: String, menuIdToCheck: Int, recordHistory: Boolean, factory: () -> Fragment): Boolean {
+        if (!sectionAvailable(tag)) return false
         hideKeyboardAndClearFocus()
 
         val fm = supportFragmentManager

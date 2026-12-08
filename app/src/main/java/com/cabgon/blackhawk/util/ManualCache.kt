@@ -55,6 +55,37 @@ object ManualCache {
         return f.takeIf { it.isFile && it.length() > 0 }
     }
 
+    fun getVerifiedLocalIfExists(
+        context: Context,
+        manualId: String,
+        localRelativePath: String,
+        bytes: Long?,
+        sha256: String?
+    ): File? {
+        val f = localFileFor(context, manualId, localRelativePath)
+        val integrity = integrityFrom(bytes, sha256)
+        DownloadedFileCommit.recover(f)
+        return recoverVerifiedFile(f, integrity)
+    }
+
+    internal fun recoverVerifiedFile(file: File, integrity: Integrity): File? {
+        if (integrity.matches(file)) return file
+        val backup = File(file.path + ".bak")
+        if (!integrity.matches(backup)) return null
+        val part = File.createTempFile(file.name + ".", ".part", file.parentFile)
+        try {
+            backup.copyTo(part, overwrite = true)
+            java.nio.file.Files.move(
+                part.toPath(), file.toPath(),
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING
+            )
+            return file.takeIf(integrity::matches)
+        } finally {
+            part.delete()
+        }
+    }
+
     @Synchronized
     fun cleanupOrphanParts(context: Context) {
         DownloadedFileCommit.cleanupOrphans(File(context.filesDir, ROOT_DIR), recursive = true, removeBackups = false)

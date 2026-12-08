@@ -265,12 +265,25 @@ class RAGIndex(private val db: SQLiteDatabase) : Closeable {
             val target = AiUpdateManager.cachedIndexFile(ctx, indexAssetPath)
             if (!target.exists() || target.length() <= 0L) return null
 
-            val db = SQLiteDatabase.openDatabase(
-                target.absolutePath,
-                null,
-                SQLiteDatabase.OPEN_READONLY
-            )
-            return RAGIndex(db)
+            var opened: SQLiteDatabase? = null
+            return try {
+                val db = SQLiteDatabase.openDatabase(
+                    target.absolutePath,
+                    null,
+                    SQLiteDatabase.OPEN_READONLY
+                )
+                opened = db
+                // Preparing a real FTS query rejects title-only, corrupt and incompatible indexes.
+                db.rawQuery(
+                    "SELECT manual, page, text, bm25(pages_fts) FROM pages_fts WHERE pages_fts MATCH ? LIMIT 1",
+                    arrayOf("\"schema_validation_probe\"")
+                ).use { it.moveToFirst() }
+                RAGIndex(db)
+            } catch (error: Exception) {
+                runCatching { opened?.close() }
+                AppLog.w(TAG, "Search index unavailable or incompatible", error)
+                null
+            }
         }
     }
 }

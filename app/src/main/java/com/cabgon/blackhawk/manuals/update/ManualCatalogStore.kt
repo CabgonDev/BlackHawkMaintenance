@@ -17,6 +17,8 @@ object ManualCatalogStore {
 
     private const val TAG = "MANUAL_CATALOG"
     private const val ROOT_DIR = "manual_catalog"
+    private const val IADS_BUNDLED_MANIFEST = "iads/iads_manuals_manifest.json"
+    private var bundledIadsCatalog: ManifestCatalog? = null
 
     private val adapter = Moshi.Builder().build().adapter(ManifestJson::class.java)
 
@@ -41,10 +43,50 @@ object ManualCatalogStore {
     )
 
     fun resolveManuals(context: Context, pkg: Pkg): List<ManualMeta> =
-        mergeManuals(pkg, loadCatalog(context, pkg)?.manuals.orEmpty())
+        resolveCatalog(context, pkg)?.manuals ?: PackageManager.manuals(pkg)
 
-    internal fun mergeManuals(pkg: Pkg, ota: List<ManualMeta>): List<ManualMeta> {
-        val merged = (ota + PackageManager.manuals(pkg)).distinctBy { it.remotePath.lowercase() }
+    fun resolveManual(context: Context, pkg: Pkg, remotePath: String): ManualMeta? =
+        resolveManuals(context, pkg).firstOrNull { it.remotePath == remotePath }
+
+    /** The same catalog drives startup, downloads and individual PDF retrieval. */
+    internal fun resolveCatalog(
+        context: Context,
+        pkg: Pkg,
+        incoming: ManifestCatalog? = null
+    ): ManifestCatalog? = mergeCatalogs(pkg, loadBundledCatalog(context, pkg), incoming ?: loadCatalog(context, pkg))
+
+    internal fun mergeCatalogs(
+        pkg: Pkg,
+        bundled: ManifestCatalog?,
+        ota: ManifestCatalog?
+    ): ManifestCatalog? {
+        if (pkg != Pkg.IADS) return ota?.copy(manuals = mergeManuals(pkg, ota.manuals))
+
+        val base = requireNotNull(bundled) { "Falta el catálogo IADS del APK" }
+        require(base.version > 0L && base.manuals.isNotEmpty()) { "El catálogo IADS del APK está vacío o no tiene versión" }
+        // Older chapter catalogs must not make a work-package installation appear complete.
+        val currentOta = ota?.takeIf { it.version >= base.version }
+        return ManifestCatalog(
+            currentOta?.version ?: base.version,
+            mergeManuals(pkg, currentOta?.manuals.orEmpty(), base.manuals)
+        )
+    }
+
+    @Synchronized
+    internal fun loadBundledCatalog(context: Context, pkg: Pkg): ManifestCatalog? {
+        if (pkg != Pkg.IADS) return null
+        bundledIadsCatalog?.let { return it }
+        val bytes = context.assets.open(IADS_BUNDLED_MANIFEST).use { it.readBytes() }
+        require(bytes.size.toLong() <= maxManifestBytes(pkg)) { "El catálogo IADS del APK excede el tamaño permitido" }
+        return parseManifest(bytes, pkg).also { bundledIadsCatalog = it }
+    }
+
+    internal fun mergeManuals(
+        pkg: Pkg,
+        ota: List<ManualMeta>,
+        embedded: List<ManualMeta> = PackageManager.manuals(pkg)
+    ): List<ManualMeta> {
+        val merged = (ota + embedded).distinctBy { it.remotePath.lowercase() }
         val locations = merged.map { it.localRelativePath.lowercase() }
         require(locations.toSet().size == locations.size) { "Dos manuales comparten la misma ruta de caché" }
         return merged
@@ -128,6 +170,17 @@ object ManualCatalogStore {
         Pkg.SIKORSKY -> "sikorsky/manuals/"
     }
 
+    /** Separate IADS publication leaves the legacy 50 KB endpoint usable by old APKs. */
+    internal fun remoteManifestPath(pkg: Pkg): String = prefixFor(pkg) + when (pkg) {
+        Pkg.IADS -> "workpackages_manifest.json"
+        Pkg.SIKORSKY -> "manifest.json"
+    }
+
+    internal fun maxManifestBytes(pkg: Pkg): Long = when (pkg) {
+        Pkg.IADS -> 4L * 1024 * 1024
+        Pkg.SIKORSKY -> 50_000L
+    }
+
     internal fun packageFor(path: String): Pkg {
         require('\u0000' !in path) { "Ruta de Storage del manual inválida" }
         return requireNotNull(Pkg.entries.firstOrNull {
@@ -141,6 +194,7 @@ object ManualCatalogStore {
         requireNotNull(adapter.fromJson(json)) { "El manifiesto de manuales está vacío" }
 
     private fun toCatalog(json: ManifestJson, pkg: Pkg, version: Long): ManifestCatalog {
+        require(version > 0L) { "El catálogo de manuales no tiene una versión válida" }
         require(json.`package` == null || json.`package`.equals(pkg.name, ignoreCase = true)) {
             "El manifiesto de manuales pertenece a otro paquete"
         }

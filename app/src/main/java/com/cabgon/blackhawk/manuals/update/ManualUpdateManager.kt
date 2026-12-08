@@ -34,7 +34,6 @@ import kotlinx.coroutines.withContext
 object ManualUpdateManager {
 
     private const val TAG = "MANUAL_UPDATE"
-    private const val MANIFEST_MAX_BYTES = 50_000L
     private const val PREFS_MANIFEST = "manual_manifest_prefs"
     private val updateLock = Mutex()
 
@@ -105,12 +104,14 @@ object ManualUpdateManager {
                 val storage = FirebaseStorage.getInstance().reference
                 emit(Event.Checking)
                 val manifest = loadRemoteManifest(context, pkg, storage)
-                val manuals = manualsForUpdate(context, pkg, manifest)
+                val effectiveCatalog = ManualCatalogStore.resolveCatalog(context, pkg, manifest)
+                val manuals = effectiveCatalog?.manuals ?: PackageManager.manuals(pkg)
                 val result = updateManuals(context, pkg, storage, manuals, emit)
-                if (!result.hasErrors && manifest != null) {
+                val catalogToSave = if (pkg == Pkg.IADS) effectiveCatalog else manifest
+                if (!result.hasErrors && catalogToSave != null) {
                     currentCoroutineContext().ensureActive()
                     try {
-                        ManualCatalogStore.saveCatalog(context, pkg, manifest)
+                        ManualCatalogStore.saveCatalog(context, pkg, catalogToSave)
                     } catch (error: Exception) {
                         if (error is CancellationException) throw error
                         reportManifestError(error, emit)
@@ -132,7 +133,7 @@ object ManualUpdateManager {
         pkg: Pkg,
         storage: StorageReference
     ): ManualCatalogStore.ManifestCatalog? {
-        val ref = storage.child(ManualCatalogStore.prefixFor(pkg) + "manifest.json")
+        val ref = storage.child(ManualCatalogStore.remoteManifestPath(pkg))
         val metadata = try {
             ref.metadata.await()
         } catch (error: StorageException) {
@@ -143,8 +144,9 @@ object ManualUpdateManager {
             metadata.sizeBytes.takeIf { it > 0L },
             metadata.getCustomMetadata("sha256")
         )
-        val maxBytes = integrity.bytes ?: MANIFEST_MAX_BYTES
-        require(maxBytes <= MANIFEST_MAX_BYTES) { "El manifiesto de manuales excede el tamaño permitido" }
+        val limit = ManualCatalogStore.maxManifestBytes(pkg)
+        val maxBytes = integrity.bytes ?: limit
+        require(maxBytes <= limit) { "El manifiesto de manuales excede el tamaño permitido" }
         val bytes = ref.getBytes(maxBytes).await()
         if (bytes.isEmpty() ||
             (integrity.bytes != null && bytes.size.toLong() != integrity.bytes) ||
@@ -154,6 +156,15 @@ object ManualUpdateManager {
         }
         val manifest = ManualCatalogStore.parseManifest(bytes, pkg)
         val catalogVersion = ManualCatalogStore.loadCatalog(context, pkg)?.version ?: -1L
+        if (pkg == Pkg.IADS) {
+            val bundledVersion = requireNotNull(ManualCatalogStore.loadBundledCatalog(context, pkg)).version
+            // A newer APK remains usable while its dedicated OTA endpoint catches up.
+            if (manifest.version < bundledVersion) return null
+            require(manifest.version >= catalogVersion) {
+                "La versión del manifiesto de manuales es anterior a la instalada"
+            }
+            return manifest
+        }
         val legacyVersion = context.getSharedPreferences(PREFS_MANIFEST, Context.MODE_PRIVATE)
             .getLong("manifest_version_${pkg.name}", -1L)
         require(manifest.version >= maxOf(catalogVersion, legacyVersion)) {
@@ -162,28 +173,12 @@ object ManualUpdateManager {
         return manifest
     }
 
-    private fun manualsForUpdate(
+    internal fun manualsForUpdate(
         context: Context,
         pkg: Pkg,
         manifest: ManualCatalogStore.ManifestCatalog?
-    ): List<ManualMeta> {
-        // Obtener manuales OTA del manifest (si existe)
-        val ota = manifest?.manuals.orEmpty()
-
-        // Obtener manuales embebidos (para IADS: 4,610 WPs; para Sikorsky: 29 capítulos)
-        val embedded = PackageManager.manualsForDownload(context, pkg)
-
-        // Merge y eliminar duplicados por remotePath
-        val merged = (ota + embedded).distinctBy { it.remotePath.lowercase() }
-
-        // Validar que no hay conflictos en rutas de caché
-        val locations = merged.map { it.localRelativePath.lowercase() }
-        require(locations.toSet().size == locations.size) {
-            "Dos manuales comparten la misma ruta de caché"
-        }
-
-        return merged
-    }
+    ): List<ManualMeta> = ManualCatalogStore.resolveCatalog(context, pkg, manifest)?.manuals
+        ?: PackageManager.manuals(pkg)
 
     private suspend fun updateManuals(
         context: Context,
@@ -239,17 +234,20 @@ object ManualUpdateManager {
 
         updateLock.withLock {
             ManualCache.cleanupOrphanParts(context)
-            ManualCatalogStore.cleanupOrphanParts(context, ManualCatalogStore.packageFor(remotePath))
-            ManualCache.getLocalIfExists(context, manualId, localRelativePath)?.let { return@withLock it }
-            check(hasInternet(context)) { "Sin internet y el manual no está en caché." }
-
             val pkg = ManualCatalogStore.packageFor(remotePath)
+            ManualCatalogStore.cleanupOrphanParts(context, pkg)
+            val manual = ManualCatalogStore.resolveManual(context, pkg, remotePath)
+            val resolvedId = manual?.id ?: manualId
+            val resolvedPath = manual?.localRelativePath ?: localRelativePath
+            val local = ManualCache.getVerifiedLocalIfExists(
+                context, resolvedId, resolvedPath, manual?.bytes, manual?.sha256
+            )
+            if (local != null) return@withLock local
+            check(hasInternet(context)) { "Sin internet y el manual no está en caché o no coincide con su integridad." }
+
             val storage = FirebaseStorage.getInstance().reference
             val ref = manualReference(storage, remotePath, pkg)
-            val manual = ManualCatalogStore.loadCatalog(context, pkg)?.manuals?.firstOrNull {
-                it.remotePath == remotePath && it.localRelativePath == localRelativePath
-            }
-            val destination = ManualCache.localFileFor(context, manualId, localRelativePath)
+            val destination = ManualCache.localFileFor(context, resolvedId, resolvedPath)
             val title = titleForUi ?: manualId
             emitOnMain(Event.Checking)
             val integrity = expectedIntegrity(ref, manual)

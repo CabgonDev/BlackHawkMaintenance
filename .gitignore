@@ -51,3 +51,7 @@ app/src/main/assets/**/*.pdf
 .idea/
 *.iml
 local.properties
+
+# Generated local Python caches and task evidence
+__pycache__/
+.codex/outputs/

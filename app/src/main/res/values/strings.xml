@@ -21,6 +21,7 @@
     <string name="abrir_en_adobe_reader">Abrir en Adobe Reader</string>
     <string name="no_se_encontr_adobe_reader">Adobe Reader no está disponible. Elige otra aplicación para abrir el PDF.</string>
     <string name="descargando_manual">Descargando manual…</string>
+    <string name="pdf_cache_open_failed">No se pudo abrir el PDF. Comprueba el espacio disponible e intenta descargarlo de nuevo cuando tengas conexión.</string>
     <string name="nombre">Nombre</string>
     <string name="matr_cula">Matrícula</string>
     <string name="fecha">Fecha</string>
@@ -306,6 +307,11 @@
     <string name="startup_manual_total_progress_initial">Descarga total: 0%</string>
     <string name="startup_manual_item_progress_initial">Manual: 0%</string>
     <string name="startup_cellular_download_title">Descarga con datos celulares</string>
+    <string name="startup_iads_offline_download_title">Preparar IADS sin conexión</string>
+    <string name="startup_iads_offline_download_message">Se descargarán aproximadamente %1$s pendientes del paquete IADS. El índice y todos los PDFs son necesarios para consultar el paquete completo sin conexión. Asegúrate de tener espacio disponible; se recomienda usar Wi-Fi.</string>
+    <string name="startup_iads_offline_download_partial">Quedan aproximadamente %1$s de PDFs por descargar, además del índice si necesita actualizarse. Estos archivos son necesarios para consultar el paquete IADS completo sin conexión. Asegúrate de tener espacio disponible; se recomienda usar Wi-Fi.</string>
+    <string name="startup_iads_offline_download_unknown">El paquete IADS completo requiere aproximadamente 4.5 GB. Se descargarán únicamente los archivos pendientes; no se pudo calcular su tamaño exacto. La descarga es necesaria para consultar todo el paquete sin conexión. Asegúrate de tener espacio disponible; se recomienda usar Wi-Fi.</string>
+    <string name="startup_iads_offline_cellular">Estás usando datos móviles. La descarga consumirá datos de tu plan.</string>
     <string name="startup_cellular_download_message">Esta descarga usará aproximadamente %1$s de tus datos móviles. ¿Deseas continuar?</string>
     <string name="startup_cellular_download_continue">Continuar descarga</string>
     <string name="startup_cellular_download_cancel">Cancelar descarga</string>

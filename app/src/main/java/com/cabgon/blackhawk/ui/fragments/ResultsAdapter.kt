@@ -231,10 +231,17 @@ class ResultsAdapter(
         return true
     }
 
-    private fun manualKey(path: String): String = manualTitle(path).lowercase(Locale.US)
+    private fun manualKey(path: String): String = if (path.startsWith("iads/manuals/")) {
+        path.lowercase(Locale.US)
+    } else {
+        manualTitle(path).lowercase(Locale.US)
+    }
 
     private fun manualTitle(path: String): String {
         val base = basenameNoExt(path)
+        // WP filenames contain publication number 237, which must not be
+        // interpreted as the old "-23" maintenance-manual naming convention.
+        if (path.startsWith("iads/manuals/")) return base
         val volumeMatch = Regex(
             pattern = "^TM[_\\s-]*11[_\\s-]*70[_\\s-]*23[_\\s-]*(\\d+)$",
             option = RegexOption.IGNORE_CASE

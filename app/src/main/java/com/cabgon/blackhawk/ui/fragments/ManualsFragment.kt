@@ -59,7 +59,10 @@ class ManualsFragment : Fragment() {
     private fun reloadManuals() {
         if (_b == null) return
         val pkgEnum = currentPackage()
-        manuals = ManualCatalogStore.resolveManuals(requireContext(), pkgEnum)
+        // Android can restore this fragment before MainActivity replaces an
+        // unavailable section. Do not load the full WP catalogue into its UI.
+        manuals = if (pkgEnum == PackageManager.Pkg.IADS) emptyList()
+            else ManualCatalogStore.resolveManuals(requireContext(), pkgEnum)
         manualsAdapter.notifyDataSetChanged()
         renderHeader(pkgEnum)
         renderEmptyState()

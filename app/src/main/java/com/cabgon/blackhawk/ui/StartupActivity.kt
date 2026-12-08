@@ -23,6 +23,7 @@ import com.cabgon.blackhawk.ai.await
 import com.cabgon.blackhawk.ai.update.AiUpdateManager
 import com.cabgon.blackhawk.ai.update.AppUpdateManager
 import com.cabgon.blackhawk.data.PackageManager
+import com.cabgon.blackhawk.data.RAGIndex
 import com.cabgon.blackhawk.data.network.StartupNetworkReader
 import com.cabgon.blackhawk.data.network.StartupNetworkState
 import com.cabgon.blackhawk.data.network.StartupNetworkStatus
@@ -51,8 +52,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
-import java.util.Locale
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlin.random.Random
@@ -731,7 +733,14 @@ class StartupActivity : AppCompatActivity() {
 
                 val plan = estimateDownloadPlan(pkg)
                 downloadProgress.reset(plan.indexBytes, plan.manualBytes)
-                if (!confirmCellularDownloadIfNeeded(plan)) {
+                val iadsOfflineConfirmed = pkg == PackageManager.Pkg.IADS &&
+                    (plan.totalBytes != 0L)
+                val approved = if (iadsOfflineConfirmed) {
+                    confirmIadsOfflineDownload(plan)
+                } else {
+                    confirmCellularDownloadIfNeeded(plan)
+                }
+                if (!approved) {
                     showEnterUi(getString(R.string.startup_downloads_skipped))
                     return@launch
                 }
@@ -766,7 +775,8 @@ class StartupActivity : AppCompatActivity() {
                 val aiFailed = aiResult.events.any { it is AiUpdateManager.Event.Error }
                 if (!aiFailed) markAiDownloadComplete()
 
-                if (!approvedCellular && !confirmCellularDownloadIfNeeded(DownloadPlan(0L, plan.manualBytes))) {
+                if (!approvedCellular &&
+                    !confirmCellularDownloadIfNeeded(DownloadPlan(0L, plan.manualBytes))) {
                     showEnterUi(getString(R.string.startup_downloads_skipped))
                     return@launch
                 }
@@ -1017,12 +1027,19 @@ class StartupActivity : AppCompatActivity() {
 
     private suspend fun estimateDownloadPlan(pkg: PackageManager.Pkg): DownloadPlan {
         return try {
-            withTimeoutOrNull(DOWNLOAD_PREFLIGHT_TIMEOUT_MS.milliseconds) {
-                DownloadPlan(
-                    AiUpdateManager.estimatePendingDownloadBytes(applicationContext, pkg),
-                    ManualUpdateManager.estimatePendingDownloadBytes(applicationContext, pkg)
-                )
-            } ?: DownloadPlan(null, null)
+            coroutineScope {
+                val index = async {
+                    withTimeoutOrNull(DOWNLOAD_PREFLIGHT_TIMEOUT_MS.milliseconds) {
+                        AiUpdateManager.estimatePendingDownloadBytes(applicationContext, pkg)
+                    }
+                }
+                val manuals = async {
+                    withTimeoutOrNull(DOWNLOAD_PREFLIGHT_TIMEOUT_MS.milliseconds) {
+                        ManualUpdateManager.estimatePendingDownloadBytes(applicationContext, pkg)
+                    }
+                }
+                DownloadPlan(index.await(), manuals.await())
+            }
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
@@ -1035,7 +1052,30 @@ class StartupActivity : AppCompatActivity() {
         return askToUseCellularData(plan.totalBytes)
     }
 
+    private suspend fun confirmIadsOfflineDownload(plan: DownloadPlan): Boolean {
+        val message = when {
+            plan.totalBytes != null -> getString(
+                R.string.startup_iads_offline_download_message, formatDataSize(requireNotNull(plan.totalBytes))
+            )
+            plan.manualBytes != null -> getString(
+                R.string.startup_iads_offline_download_partial, formatDataSize(plan.manualBytes)
+            )
+            else -> getString(R.string.startup_iads_offline_download_unknown)
+        }
+        val cellular = if (isCellularConnection(applicationContext)) {
+            "\n\n" + getString(R.string.startup_iads_offline_cellular)
+        } else ""
+        return askDownloadConfirmation(R.string.startup_iads_offline_download_title, message + cellular)
+    }
+
     private suspend fun askToUseCellularData(bytes: Long?): Boolean =
+        askDownloadConfirmation(
+            R.string.startup_cellular_download_title,
+            if (bytes == null) getString(R.string.startup_cellular_download_unknown)
+            else getString(R.string.startup_cellular_download_message, formatDataSize(bytes))
+        )
+
+    private suspend fun askDownloadConfirmation(title: Int, message: String): Boolean =
         suspendCancellableCoroutine { cont ->
             var dialog: AlertDialog? = null
             runOnUiThread {
@@ -1045,15 +1085,8 @@ class StartupActivity : AppCompatActivity() {
                 }
 
                 dialog = AlertDialog.Builder(this)
-                    .setTitle(R.string.startup_cellular_download_title)
-                    .setMessage(if (bytes == null) {
-                        getString(R.string.startup_cellular_download_unknown)
-                    } else {
-                        getString(
-                            R.string.startup_cellular_download_message,
-                            formatDataSize(bytes)
-                        )
-                    })
+                    .setTitle(title)
+                    .setMessage(message)
                     .setNegativeButton(R.string.startup_cellular_download_cancel) { _, _ ->
                         if (cont.isActive) cont.resume(false)
                     }
@@ -1075,14 +1108,8 @@ class StartupActivity : AppCompatActivity() {
             }
         }
 
-    private fun formatDataSize(bytes: Long): String {
-        val value = bytes.toDouble()
-        return when {
-            bytes < 1024L -> "$bytes B"
-            bytes < 1024L * 1024L -> String.format(Locale.getDefault(), "%.0f KB", value / 1024.0)
-            else -> String.format(Locale.getDefault(), "%.1f MB", value / (1024.0 * 1024.0))
-        }
-    }
+    private fun formatDataSize(bytes: Long): String =
+        android.text.format.Formatter.formatFileSize(this, bytes)
 
     private fun hasCompleteLocalPackage(
         context: Context,
@@ -1090,6 +1117,9 @@ class StartupActivity : AppCompatActivity() {
     ): Boolean = runCatching {
         val indexFile = AiUpdateManager.cachedIndexFile(context, PackageManager.indexAssetPath(pkg))
         if (!indexFile.isFile || indexFile.length() <= 0L) return@runCatching false
+        if (RAGIndex.openFromFilesOrNull(context, PackageManager.indexAssetPath(pkg))?.use { true } != true) {
+            return@runCatching false
+        }
 
         val manuals = ManualCatalogStore.resolveManuals(context, pkg)
         manuals.isNotEmpty() && manuals.all { manual ->

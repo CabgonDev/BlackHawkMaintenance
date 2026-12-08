@@ -1,5 +1,7 @@
 # Plan de Implementación IADS - Resumen Ejecutivo
 
+> Documento histórico de la implementación anterior. La corrección vigente y sus pruebas se documentan en [docs/qa/2026-12-08-iads-correction.md](docs/qa/2026-12-08-iads-correction.md).
+
 **Fecha:** 2026-12-08  
 **Objetivo:** Implementar acceso a 4,611 Work Packages IADS solo vía Consultas
 

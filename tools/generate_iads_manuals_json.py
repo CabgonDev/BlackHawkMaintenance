@@ -1,113 +1,74 @@
 #!/usr/bin/env python3
-"""
-Genera archivo JSON simplificado de Work Packages IADS para PackageManager.
+"""Generate the IADS manual catalog from validated local PDFs, not stale hashes."""
 
-Output: app/src/main/assets/iads/iads_manuals_manifest.json
-
-Usage:
-    python tools/generate_iads_manuals_json.py
-"""
-
+import argparse
+import hashlib
 import json
-import os
-import sys
 from pathlib import Path
+import sys
 
-def clean_wp_name(wp_name):
-    """Limpia el nombre del WP (remueve [WP XXXX] del final)"""
-    return wp_name.rsplit('[WP', 1)[0].strip()
+import fitz
 
-def categorize_by_prefix(filename):
-    """Extrae categoría del prefijo del archivo"""
-    if filename.startswith('R'):
-        return 'Removal/Installation'
-    elif filename.startswith('M'):
-        return 'Maintenance'
-    elif filename.startswith('G'):
-        return 'General/Description'
-    else:
-        return 'Other'
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from build_fts_index import atomic_write_json, load_sources
 
-def generate_manuals_json(manifest_path, output_json):
-    """Genera JSON simplificado desde el manifest completo"""
 
-    print(f"📖 Reading manifest: {manifest_path}")
-    with open(manifest_path, 'r', encoding='utf-8') as f:
-        manifest = json.load(f)
-
-    total_items = len(manifest['items'])
-    print(f"✅ Found {total_items} items in manifest")
-
+def generate_manuals_json(source_root, manifest_path, output_json,
+                          expected_count=4610, version=2026120801):
+    sources = load_sources(source_root, "iads/manuals", manifest_path, expected_count)
     manuals = []
-
-    for id_hash, item in manifest['items'].items():
-        if item.get('status') != 'done':
-            continue
-
-        output_path = item.get('output_path', '')
-        if not output_path:
-            continue
-
-        file_name = os.path.basename(output_path)
-        category = categorize_by_prefix(file_name)
-        remote_path = f"iads/manuals/{file_name}"
-
-        wp_name = item.get('wp_name', '')
-        wp_name_clean = clean_wp_name(wp_name)
-
-        wp_number = item.get('wp_number', '')
-        sha256 = item.get('sha256')
-
+    for count, source in enumerate(sources, 1):
+        with fitz.open(source.path) as document:
+            if not document.is_pdf or document.needs_pass or document.page_count < 1:
+                raise ValueError(f"Unreadable, encrypted or empty PDF: {source.path}")
+            pages = document.page_count
+        digest = hashlib.sha256()
+        size = 0
+        with source.path.open("rb") as stream:
+            for block in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(block)
+                size += len(block)
+        if size <= 0:
+            raise ValueError(f"Empty PDF: {source.path}")
         manuals.append({
-            'id': id_hash,
-            'wpNumber': wp_number,
-            'title': wp_name_clean,
-            'fileName': file_name,
-            'category': category,
-            'remotePath': remote_path,
-            'sha256': sha256
+            "id": source.id,
+            "wpNumber": source.wp_number,
+            "title": source.title,
+            "fileName": source.path.name,
+            "remotePath": source.remote_path,
+            "localRelativePath": source.remote_path,
+            "bytes": size,
+            "sha256": digest.hexdigest(),
+            "pages": pages,
         })
+        if count % 100 == 0 or count == len(sources):
+            print(f"[INFO] Validated and hashed {count}/{len(sources)} PDFs", flush=True)
+    manuals.sort(key=lambda item: (int(item["wpNumber"]) if item["wpNumber"].isdigit() else 10**12,
+                                   item["remotePath"], item["id"]))
+    result = {"version": version, "package": "IADS", "totalCount": len(manuals), "manuals": manuals}
+    payload_size = len((json.dumps(result, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8"))
+    if version <= 0 or payload_size > 4 * 1024 * 1024:
+        raise ValueError("Catalog version is invalid or catalog exceeds the Android 4 MiB limit")
+    atomic_write_json(output_json, result)
+    print(f"[OK] {output_json}: {len(manuals)} manuals, {payload_size} bytes", flush=True)
+    return result
 
-    # Ordenar por WP number
-    manuals.sort(key=lambda x: int(x['wpNumber']) if x['wpNumber'].isdigit() else 99999)
 
-    # Crear directorio de salida
-    os.makedirs(os.path.dirname(output_json), exist_ok=True)
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source-root", type=Path, required=True)
+    parser.add_argument("--manifest", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--expected-count", type=int, default=4610)
+    parser.add_argument("--version", type=int, default=2026120801)
+    args = parser.parse_args()
+    try:
+        generate_manuals_json(args.source_root, args.manifest, args.output, args.expected_count, args.version)
+        return 0
+    except (OSError, ValueError, RuntimeError) as error:
+        print(f"[ERROR] {error}", file=sys.stderr, flush=True)
+        return 1
 
-    # Escribir JSON
-    output_data = {
-        'version': 1,
-        'totalCount': len(manuals),
-        'manuals': manuals
-    }
 
-    print(f"\n💾 Writing JSON: {output_json}")
-    with open(output_json, 'w', encoding='utf-8') as f:
-        json.dump(output_data, f, indent=2, ensure_ascii=False)
-
-    # Estadísticas
-    file_size_mb = os.path.getsize(output_json) / (1024 * 1024)
-
-    categories = {}
-    for manual in manuals:
-        cat = manual['category']
-        categories[cat] = categories.get(cat, 0) + 1
-
-    print(f"\n✨ JSON generated successfully!")
-    print(f"   📝 Total manuals: {len(manuals)}")
-    print(f"   💾 File size: {file_size_mb:.2f} MB")
-    print(f"\n📊 Categories:")
-    for cat, count in sorted(categories.items(), key=lambda x: -x[1]):
-        print(f"   {cat}: {count}")
-
-if __name__ == '__main__':
-    # Rutas
-    manifest_path = r'C:\Users\t-he-\OneDrive\Desktop\IADS\.iads_manifest.json'
-    output_json = r'app\src\main\assets\iads\iads_manuals_manifest.json'
-
-    if not os.path.exists(manifest_path):
-        print(f"❌ Error: Manifest not found at {manifest_path}")
-        sys.exit(1)
-
-    generate_manuals_json(manifest_path, output_json)
-    print("\n✅ Done! JSON ready for Android app.")
+if __name__ == "__main__":
+    raise SystemExit(main())

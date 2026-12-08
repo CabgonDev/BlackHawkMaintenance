@@ -1,22 +1,23 @@
 @echo off
-REM ====================================================
-REM Construye indice FTS para paquete IADS (BlackHawk)
-REM Requiere Python 3 y PyMuPDF (pip install pymupdf==1.24.9)
-REM ====================================================
+REM Build the IADS page-level FTS index from the approved local source manifest.
+REM Usage: build_iads_index.bat "source-root" "manifest.json" ["output.db"] ["coverage.json"]
 
 setlocal
 cd /d "%~dp0"
-
-echo [INFO] Generando indice FTS para IADS...
-
-python build_fts_index.py ^
-  --pdf_dir "app/src/main/assets/iads/manuals" ^
-  --asset_prefix "iads/manuals" ^
-  --out_db "app/src/main/assets/iads/index/blackhawk_iads_fts.db"
-
-if %errorlevel% neq 0 (
-    echo [ERROR] Fallo la generacion del indice IADS.
-    exit /b 1
+if "%~2"=="" (
+    echo Usage: %~nx0 "source-root" "manifest.json" ["output.db"] ["coverage.json"]
+    exit /b 2
 )
+set "OUTPUT_DB=%~3"
+if "%OUTPUT_DB%"=="" set "OUTPUT_DB=app/build/audit-iads-correction/blackhawk_iads_fts.db"
+set "COVERAGE_REPORT=%~4"
+if "%COVERAGE_REPORT%"=="" set "COVERAGE_REPORT=app/build/audit-iads-correction/iads-page-coverage.json"
 
-echo [OK] Base de datos creada en: app/src/main/assets/iads/index/
+python tools\generate_iads_index.py ^
+  --source-root "%~1" ^
+  --manifest "%~2" ^
+  --output "%OUTPUT_DB%" ^
+  --coverage-report "%COVERAGE_REPORT%"
+if errorlevel 1 exit /b 1
+
+echo [OK] IADS page index: %OUTPUT_DB%

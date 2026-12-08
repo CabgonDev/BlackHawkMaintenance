@@ -1,163 +1,223 @@
 #!/usr/bin/env python3
+"""Verify every physical IADS PDF against Storage; optionally sync differences.
+
+Requires google-cloud-storage and google-crc32c, using existing Application
+Default Credentials. The default is read-only. Examples:
+
+    python tools/upload_iads_to_storage.py --source-dir C:/path/to/IADS --report verification.json
+    python tools/upload_iads_to_storage.py --source-dir C:/path/to/IADS --sync --backup-dir C:/path/to/backup --report verification.json
+
+The source manifest annotates the search corpus; PDFs outside it are verified
+and synchronized too. No remote objects are deleted. Existing objects require
+a verified local backup before replacement or metadata repair.
 """
-Sube Work Packages IADS a Firebase Storage.
 
-IMPORTANTE: Requiere configurar Firebase Admin SDK primero.
-
-Setup:
-    pip install firebase-admin
-
-Usage:
-    python tools/upload_iads_to_storage.py [--dry-run]
-"""
-
-import json
-import os
-import sys
-import hashlib
 import argparse
+import base64
+import concurrent.futures
+import hashlib
+import json
+import sys
+from collections import Counter
 from pathlib import Path
 
-try:
-    import firebase_admin
-    from firebase_admin import credentials, storage
-except ImportError:
-    print("❌ Error: firebase-admin not installed")
-    print("   Run: pip install firebase-admin")
-    sys.exit(1)
+import google_crc32c
 
-def calculate_sha256(file_path):
-    """Calcula SHA-256 de un archivo"""
+
+DEFAULT_BUCKET = "blackhawk-maintenance.firebasestorage.app"
+PREFIX = "iads/manuals/"
+REPORT_METADATA = {"sha256", "file_size", "id", "wp_number", "wp_name", "source", "manifest_member"}
+
+
+def calculate_checksums(path):
+    path = Path(path)
+    before = path.stat()
     sha256 = hashlib.sha256()
-    with open(file_path, 'rb') as f:
-        while chunk := f.read(8192):
-            sha256.update(chunk)
-    return sha256.hexdigest()
+    md5 = hashlib.md5()
+    crc32c = google_crc32c.Checksum()
+    count = 0
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            count += len(block)
+            sha256.update(block)
+            md5.update(block)
+            crc32c.update(block)
+    after = path.stat()
+    if before.st_mtime_ns != after.st_mtime_ns or before.st_size != count or after.st_size != count:
+        raise ValueError(f"Source changed while hashing: {path}")
+    return {
+        "bytes": count,
+        "sha256": sha256.hexdigest(),
+        "md5": base64.b64encode(md5.digest()).decode("ascii"),
+        "crc32c": base64.b64encode(crc32c.digest()).decode("ascii"),
+    }
 
-def upload_workpackages(manifest_path, bucket_name, dry_run=False):
-    """Sube todos los Work Packages a Firebase Storage"""
 
-    print(f"📖 Reading manifest: {manifest_path}")
-    with open(manifest_path, 'r', encoding='utf-8') as f:
-        manifest = json.load(f)
+def source_files(directory):
+    directory = Path(directory).resolve(strict=True)
+    if not directory.is_dir():
+        raise ValueError("Source must be a directory")
+    files = sorted((p for p in directory.iterdir() if p.is_file() and p.suffix.lower() == ".pdf"), key=lambda p: p.name)
+    if not files:
+        raise ValueError("No PDF files found in source directory")
+    if any(p.resolve().parent != directory for p in files):
+        raise ValueError("PDF source must stay within the source directory")
+    return files
 
-    total = len(manifest['items'])
-    print(f"✅ Found {total} items in manifest\n")
 
-    if dry_run:
-        print("🔍 DRY RUN MODE - No files will be uploaded\n")
+def remote_record(blob):
+    return {
+        "name": blob.name,
+        "size": blob.size,
+        "generation": str(blob.generation),
+        "metageneration": str(blob.metageneration),
+        "md5_hash": blob.md5_hash,
+        "crc32c": blob.crc32c,
+        "content_type": blob.content_type,
+        "metadata": {k: v for k, v in (blob.metadata or {}).items() if k in REPORT_METADATA},
+    }
 
-    # Inicializar Firebase Admin
-    if not firebase_admin._apps:
-        # Usar credenciales por defecto o especificar ruta
-        firebase_admin.initialize_app()
 
-    bucket = storage.bucket(bucket_name)
+def compare_remote(local, remote):
+    if remote is None:
+        return "missing"
+    if local["bytes"] != remote["size"]:
+        return "replace"
+    checks = [local[left] == remote[right] for left, right in (("md5", "md5_hash"), ("crc32c", "crc32c")) if remote.get(right)]
+    if not checks:
+        return "unverified"
+    if not all(checks):
+        return "replace"
+    if (remote.get("metadata") or {}).get("sha256", "").lower() != local["sha256"]:
+        return "metadata"
+    return "verified"
 
-    uploaded = 0
-    skipped = 0
-    errors = 0
-    total_bytes = 0
 
-    for idx, (id_hash, item) in enumerate(manifest['items'].items(), 1):
-        if item.get('status') != 'done':
-            skipped += 1
-            continue
+def backup_object(bucket, blob, remote, backup_dir):
+    if backup_dir is None:
+        raise ValueError("--backup-dir is required before modifying an existing object")
+    root = Path(backup_dir).resolve()
+    target = (root / remote["generation"] / remote["name"]).resolve()
+    if not target.is_relative_to(root):
+        raise ValueError("Object backup path escapes backup directory")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if not target.exists():
+        blob.download_to_filename(str(target), if_generation_match=int(remote["generation"]), checksum="crc32c", timeout=120)
+    checksums = calculate_checksums(target)
+    if checksums["bytes"] != remote["size"] or any(
+        remote.get(right) and checksums[left] != remote[right]
+        for left, right in (("md5", "md5_hash"), ("crc32c", "crc32c"))
+    ):
+        raise ValueError("Object backup failed checksum verification")
+    metadata_path = target.with_suffix(target.suffix + ".metadata.json")
+    if not metadata_path.exists():
+        metadata_path.write_text(json.dumps({"bucket": bucket.name, **remote}, indent=2, ensure_ascii=False), encoding="utf-8")
+    return target
 
-        local_path = item.get('output_path', '')
-        if not local_path or not os.path.exists(local_path):
-            print(f"⚠️  [{idx}/{total}] File not found: {local_path}")
-            errors += 1
-            continue
 
-        file_name = os.path.basename(local_path)
-        remote_path = f"iads/manuals/{file_name}"
-        file_size = os.path.getsize(local_path)
+def synchronize_file(bucket, local, remote, backup_dir):
+    action = compare_remote(local, remote)
+    if action == "verified":
+        return remote
+    if action == "unverified":
+        raise ValueError("Remote object lacks byte checksums; inspect it before synchronization")
+    current = calculate_checksums(local["path"])
+    if current != {key: local[key] for key in current}:
+        raise ValueError("Source changed after verification")
+    blob = bucket.blob(local["remote_path"])
+    if remote is not None:
+        backup_object(bucket, blob, remote, backup_dir)
+        blob.reload(timeout=30)
+        if int(blob.generation) != int(remote["generation"]) or int(blob.metageneration) != int(remote["metageneration"]):
+            raise ValueError("Remote object changed after verification")
+    blob.metadata = {**(blob.metadata or {}), **local.get("manifest_metadata", {}), "sha256": local["sha256"], "file_size": str(local["bytes"])}
+    if action == "metadata":
+        blob.patch(if_generation_match=int(remote["generation"]), if_metageneration_match=int(remote["metageneration"]), timeout=60)
+    else:
+        blob.upload_from_filename(local["path"], content_type="application/pdf", if_generation_match=int(remote["generation"]) if remote else 0, checksum="crc32c", timeout=300)
+    blob.reload(timeout=30)
+    result = remote_record(blob)
+    if compare_remote(local, result) != "verified":
+        raise ValueError("Storage readback metadata/checksums do not match the source")
+    if action != "metadata":
+        data = blob.download_as_bytes(if_generation_match=int(blob.generation), checksum="crc32c", timeout=300)
+        if hashlib.sha256(data).hexdigest() != local["sha256"]:
+            raise ValueError("Storage readback SHA-256 does not match the source")
+    return result
 
-        blob = bucket.blob(remote_path)
 
-        # Verificar si ya existe
-        try:
-            if blob.exists():
-                print(f"⏭️  [{idx}/{total}] Already exists: {file_name}")
-                skipped += 1
-                continue
-        except Exception as e:
-            print(f"⚠️  [{idx}/{total}] Error checking existence: {e}")
+def load_manifest(path):
+    if not path.is_file():
+        return {}
+    source = json.loads(path.read_text(encoding="utf-8"))
+    result = {}
+    for identifier, entry in source.get("items", {}).items():
+        if entry.get("status") == "done" and entry.get("output_path"):
+            filename = entry["output_path"].replace("\\", "/").rsplit("/", 1)[-1]
+            if filename in result:
+                raise ValueError(f"Duplicate manifest PDF filename: {filename}")
+            result[filename] = {"id": identifier, "wp_number": str(entry.get("wp_number", "")), "wp_name": str(entry.get("wp_name", ""))}
+    return result
 
-        if dry_run:
-            print(f"📄 [{idx}/{total}] Would upload: {file_name} ({file_size:,} bytes)")
-            continue
 
-        # Calcular SHA-256 si no está en manifest
-        sha256 = item.get('sha256')
-        if not sha256:
-            sha256 = calculate_sha256(local_path)
+def verify_directory(source_dir, manifest_path, bucket, *, sync=False, backup_dir=None, workers=4):
+    files = source_files(source_dir)
+    manifest = load_manifest(Path(manifest_path))
+    absent_sources = sorted(set(manifest) - {path.name for path in files})
+    if absent_sources:
+        raise ValueError(f"Manifest source PDFs are missing: {absent_sources}")
+    cloud = {blob.name: remote_record(blob) for blob in bucket.list_blobs(prefix=PREFIX, timeout=120)}
 
-        # Subir con metadata
-        try:
-            blob.metadata = {
-                'wp_number': item.get('wp_number', ''),
-                'wp_name': item.get('wp_name', ''),
-                'sha256': sha256,
-                'id': id_hash,
-                'file_size': str(file_size)
-            }
+    def inspect(path):
+        return {"path": str(path), "file_name": path.name, "remote_path": PREFIX + path.name, "in_done_manifest": path.name in manifest, "manifest_metadata": manifest.get(path.name, {}), **calculate_checksums(path)}
 
-            blob.upload_from_filename(
-                local_path,
-                content_type='application/pdf',
-                timeout=300
-            )
+    records = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+        for local in pool.map(inspect, files):
+            remote = cloud.get(local["remote_path"])
+            status = compare_remote(local, remote)
+            row = {**local, "before": status, "status": status, "remote": remote}
+            if sync and status != "verified":
+                try:
+                    row["remote"] = synchronize_file(bucket, local, remote, backup_dir)
+                    row["status"] = "verified"
+                except Exception as error:
+                    row.update(status="error", error_type=type(error).__name__)
+            records.append(row)
+            if len(records) % 500 == 0:
+                print(f"Verified {len(records)}/{len(files)} source PDFs", flush=True)
+    summary = {"bucket": bucket.name, "prefix": PREFIX, "sync": sync, "physical_count": len(records), "manifest_count": len(manifest), "source_bytes": sum(row["bytes"] for row in records), "status_counts": dict(Counter(row["status"] for row in records)), "before_counts": dict(Counter(row["before"] for row in records)), "outside_manifest": [row["file_name"] for row in records if not row["in_done_manifest"]], "cloud_extra_names": sorted(set(cloud) - {row["remote_path"] for row in records})}
+    return {"summary": summary, "files": records}
 
-            uploaded += 1
-            total_bytes += file_size
-            print(f"✅ [{idx}/{total}] Uploaded: {file_name} ({file_size:,} bytes)")
 
-        except Exception as e:
-            print(f"❌ [{idx}/{total}] Upload failed: {file_name} - {e}")
-            errors += 1
-
-    print(f"\n{'='*60}")
-    print(f"✨ Upload {'simulation' if dry_run else 'complete'}!")
-    print(f"   ✅ Uploaded: {uploaded}")
-    print(f"   ⏭️  Skipped: {skipped}")
-    print(f"   ❌ Errors: {errors}")
-    if not dry_run and total_bytes > 0:
-        print(f"   📦 Total size: {total_bytes / (1024**3):.2f} GB")
-    print(f"{'='*60}\n")
-
-if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description='Upload IADS Work Packages to Firebase Storage')
-    parser.add_argument('--dry-run', action='store_true', help='Simulate upload without actually uploading')
-    parser.add_argument('--yes', '-y', action='store_true', help='Skip confirmation prompt')
-    args = parser.parse_args()
-
-    # Configuración
-    manifest_path = r'C:\Users\t-he-\OneDrive\Desktop\IADS\.iads_manifest.json'
-    bucket_name = 'blackhawk-maintenance.firebasestorage.app'
-
-    if not os.path.exists(manifest_path):
-        print(f"❌ Error: Manifest not found at {manifest_path}")
-        sys.exit(1)
-
-    print("🚀 IADS Work Packages Upload Tool")
-    print(f"   Source: {manifest_path}")
-    print(f"   Target: gs://{bucket_name}/iads/workpackages/")
-    print()
-
-    if not args.dry_run and not args.yes:
-        response = input("⚠️  This will upload ~4.13 GB to Firebase Storage. Continue? (yes/no): ")
-        if response.lower() != 'yes':
-            print("❌ Upload cancelled by user")
-            sys.exit(0)
-        print()
-
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--source-dir", type=Path, default=Path.home() / "OneDrive/Desktop/IADS")
+    parser.add_argument("--manifest", type=Path, help="Source .iads_manifest.json; defaults to the source directory")
+    parser.add_argument("--bucket", default=DEFAULT_BUCKET)
+    parser.add_argument("--report", type=Path, required=True)
+    parser.add_argument("--backup-dir", type=Path)
+    parser.add_argument("--workers", type=int, default=4)
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--sync", action="store_true", help="Create missing PDFs and repair differences conditionally")
+    modes.add_argument("--dry-run", action="store_true", help="Explicit read-only verification (the default)")
+    parser.add_argument("--yes", "-y", action="store_true", help=argparse.SUPPRESS)
+    args = parser.parse_args(argv)
+    if args.workers < 1 or args.workers > 32:
+        parser.error("--workers must be between 1 and 32")
     try:
-        upload_workpackages(manifest_path, bucket_name, dry_run=args.dry_run)
-    except KeyboardInterrupt:
-        print("\n\n⚠️  Upload interrupted by user")
-        sys.exit(1)
-    except Exception as e:
-        print(f"\n❌ Fatal error: {e}")
-        sys.exit(1)
+        from google.cloud import storage
+
+        client = storage.Client()
+        report = verify_directory(args.source_dir, args.manifest or args.source_dir / ".iads_manifest.json", client.bucket(args.bucket), sync=args.sync, backup_dir=args.backup_dir, workers=args.workers)
+        args.report.parent.mkdir(parents=True, exist_ok=True)
+        args.report.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+        print(json.dumps(report["summary"], ensure_ascii=False))
+        return 0 if report["summary"]["status_counts"] == {"verified": report["summary"]["physical_count"]} else 1
+    except Exception as error:
+        print(f"Verification failed: {type(error).__name__}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
