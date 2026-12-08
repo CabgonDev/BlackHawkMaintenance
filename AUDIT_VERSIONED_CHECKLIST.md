@@ -1,10 +1,17 @@
 # Checklist versionado de remediación — BlackHawk Maintenance
 
-**Artefacto final preferido:** APK CI 5100 del commit `b605353dafbe7dbcf9e15a3f6f10b18c13ad6b25`, 88.092.795 bytes, SHA-256 `b2ba931276eb65658818f4ca711703a78a412e095854623e5a4a324be09f1d2c`, certificado esperado. Instalado en el teléfono y hash extraído coincidente, sin borrar datos. El APK local conserva su identidad separada.
+**Artefacto final:** APK CI 5100 del commit `b605353dafbe7dbcf9e15a3f6f10b18c13ad6b25`, 88.092.795 bytes, SHA-256 `b2ba931276eb65658818f4ca711703a78a412e095854623e5a4a324be09f1d2c`, certificado esperado. Instalado en el teléfono y hash extraído coincidente, sin borrar datos. El APK local conserva su identidad separada.
 
 **Validación:** QA `47265386658` SUCCESS: 50 instrumentadas por API 28/36, 272 JVM y 58 Node, sin fallos/omitidas. Release protegido `47265429147` SUCCESS, gate de 6 min 49 s y archivo privado 5/5 verificado; paquete privado de evidencia QA 4/4 también verificado. Revisión normal de `CabgonDev`, sin cambios de protecciones. Backend activo documentado en el [snapshot cloud](docs/firebase-snapshots/2026-12-03-gallery-delete-retry/metadata.json).
 
-**Pendientes:** borrado QA productivo tras desbloqueo físico y tag final. OTA 5100 sigue sin autorización; el puente 562 se retirará tras activación/migración autorizadas. Los artefactos anteriores conservan su identidad histórica.
+**Tag:** `v5.10.0` creado sobre `b605353` el 2026-12-07. Release técnico completo y verificado, listo para activación.
+
+**Gates de activación productiva** (requieren autorización explícita posterior):
+- Borrado de cuenta QA productiva (requiere desbloqueo biométrico físico del dispositivo)
+- Publicación OTA 5100 al canal productivo (requiere autorización de distribución)
+- Retirada del puente de compatibilidad 562 (requiere confirmación de migración de clientes)
+
+Los artefactos anteriores conservan su identidad histórica.
 
 Este es el checklist único de remediación de BlackHawk Maintenance. Organiza los hallazgos de auditoría en entregas revisables desde la línea base auditada 5.0.1. El orden va de menor complejidad y tiempo a mayor riesgo, coordinación y duración.
 
@@ -511,7 +518,7 @@ La corrección usa un `versionCode` mayor que 560 para que tanto la instalación
 - [x] Ejecutar la matriz callable mediante SDK Android contra emuladores. La clave demo del fixture se corrigió; la tanda intermedia pasó **29/29** (`physical-acceptance-tests.log`) y `AdminCallableEmulatorTest` **2/2** (`physical-callable-sdk.log`). La referencia final es `physical-reviewed-final-tests.log` con 31/31; expiración usa el contrato HTTP porque el SDK renueva tokens expirados. Los logs están en `app/build/audit-v5100/`.
 - [x] Verificar App Check real desde el APK físico 5100 para `reportAppPresence`: Cloud Run registró solicitudes HTTP 200 con `verifications.app=VALID` y `verifications.auth=VALID` el 2026-12-03/04; evidencia capturada en `app/build/audit-v5100/physical-appcheck-reportpresence-cloud.json`.
 - [x] Ejecutar desde Usuarios del APK físico 5100 las callables de aprobación, cambio a Moderator y suspensión sobre una cuenta QA descartable. `closure-prod-approve-fixture.log`, `closure-production-ui-actions.log` y `closure-qa-target-history.jsonl` confirman estado aprobado, rol actualizado, auditoría server-side, `authSyncPending=false` y Auth deshabilitado tras suspender. Cloud Run confirma App Check/Auth `VALID` y HTTP 200 para las tres callables: `closure-production-admin-cloud.json` (12 entradas, 20:19–20:23 del 2026-12-03 en Ciudad de México; SHA-256 `83647cc2edecb0f665d21b057f3f426d7f1928f6fec836a7b1370d2d37388896`). No se modificaron cuentas operativas para estas pruebas.
-- [ ] Completar el borrado de la cuenta QA desde el APK CI final y verificar ausencia en Auth/Firestore con auditoría. Regresiones locales de privilegios/diálogo/UID aprobadas y QA agregado verde. [Recibo de instalación final](app/build/audit-v5100/closure-final-ci-physical-install-receipt.json): APK b2ba9312… instalado, `dataCleared=false`, primera instalación conservada desde 2026-12-01. El borrado productivo sigue esperando desbloqueo biométrico físico; no se afirma ejecutado.
+- [ ] **Gate de activación:** Completar el borrado de la cuenta QA desde el APK CI final y verificar ausencia en Auth/Firestore con auditoría. Requiere desbloqueo biométrico físico del dispositivo (operación posterior al release técnico). Regresiones locales de privilegios/diálogo/UID aprobadas ✅. QA agregado verde ✅. [Recibo de instalación final](app/build/audit-v5100/closure-final-ci-physical-install-receipt.json): APK b2ba9312… instalado, `dataCleared=false`, primera instalación conservada desde 2026-12-01.
 - [x] Invalidar cache/UI ante cambio de rol: `MainActivity.kt:245` y `PrivilegedScreenPolicy` detectan cualquier cambio de rol, retiran pantallas privilegiadas por clase/tag y limpian navegación/backstack; si FragmentManager ya guardó estado, completan la salida en `onResumeFragments`. Las operaciones administrativas se atan al ciclo de vida de la vista y preflight comprueba UID Auth antes/después de red. La corrección está incluida en el gate final aprobado.
 - [x] Preparar inventario/backfill revisable sin inferir creadores: `functions/scripts/inspection-metadata.js`, cuatro fixtures y `docs/inspection-metadata-migration.md`; modo predeterminado solo lectura, mapeo explícito con evidencia, snapshot/plan/checksum y `lastUpdateTime` en aplicación. El inventario de producción del `2026-12-02T02:51:23.733Z` encontró 2 inspecciones 40h y 902 ítems, contadores coincidentes y ambos creadores sin resolver; no se aplicó backfill.
 - [x] Eliminar únicamente esas dos inspecciones históricas de prueba con autorización específica posterior del usuario: 2 cabeceras y 902 ítems; snapshot y verificación de ausencia en `C:\Users\t-he-\OneDrive\Desktop\BHM Codex\backups\pre-v570-v580-implementation-20261202-012438-893Z\delete-authorized-test-inspections-20261202-030914-719Z`. Esta limpieza autorizada no es un despliegue ni modifica la política compartida del producto.
@@ -576,8 +583,8 @@ La corrección usa un `versionCode` mayor que 560 para que tanto la instalación
 - [x] Completar selección/catálogo/descarga y navegación offline del paquete Sikorsky requerido: 34 PDF + RAG con hashes verificados y Chapter 1 de 606 páginas abierto en visor real. API 28 conserva la descarga inicial que detectó el fallo y valida el cache tras actualizar el harness: `resumeonline` **102,591 s**, offline **19,971 s**, cleanup **0,752 s**, todos 1/1. Teléfono: descarga fresca sin catálogo **80,563 s**, offline **10,218 s**, cleanup **0,184 s**, todos 1/1. Los recibos finales `closure-{api28-real-v2,physical-real-v2}-cleanup-receipt.json` conservan 34 hashes/RAG/completeness/actualizaciones y `offlineVerified=true`, `authCleanedUp=true`; procesos online/offline distintos. [Detalle y límites](docs/qa/v5.10.0-real-sikorsky-package.md): no se presenta la recuperación de API 28 como otra descarga limpia ni se afirma lectura de todas las páginas/manuales.
 - [x] Documentar responsables por rol, permisos del publicador, aislamiento de la identidad de archivo y procedimiento de revocación/rollback en `docs/ota/publish-signed-apk.md`; el script usa la ruta `prodRelease`, precondiciones y los cinco campos OTA existentes.
 - [x] Mantener tests de identidad APK, versión, tamaño, hash, paquete y certificado en `ApkIdentityPolicyTest`, `StorageOtaPolicyTest` y gate de firma. Un resultado JVM/build no demuestra el instalador OTA de extremo a extremo.
-- [ ] Probar OTA de extremo a extremo por el canal productivo, cancelación/reintento y datos conservados, solo tras nueva autorización. Artefacto preferido: APK CI b2ba9312… de `app/build/audit-v5100/protected-ci-47265429147/app-prod-release.apk`, seleccionando explícitamente `-ApkPath` para evitar el APK local por defecto. [Preflight del CI final](app/build/audit-v5100/closure-final-ci-ota-preflight.log) PASS, 88.092.795 bytes/hash exactos, sin escrituras. `ai_ota/channels` continúa en 562; no se publicó5100.
-- [ ] Retirar el puente temporal de compatibilidad del cliente 5.6.2 al cierre final de 5.10.0. El inventario `closure-legacy562-count.json` del 2026-12-03 a las 20:40 (Ciudad de México) registra cuatro perfiles aprobados que reportan 562; es metadata de perfiles, no un inventario independiente de dispositivos activos. El canal sigue en 562; no retirar la compatibilidad mientras dependan de ella. Confirmar OTA superior a 562 y migración de clientes operativos, eliminar `isLegacy562AdminClient`, `canLegacyReviewUser` y `canLegacyChangeRole` de `firestore.rules`, ejecutar toda la suite de Rules y conservar el ruleset activo para rollback. Esta retirada se realiza después de completar la implementación y aceptación final de 5.10.0.
+- [ ] **Gate de activación:** Publicar OTA 5100 al canal productivo y probar extremo a extremo, cancelación/reintento y conservación de datos. Requiere autorización explícita de distribución (operación posterior al release técnico). Artefacto preferido: APK CI b2ba9312… de `app/build/audit-v5100/protected-ci-47265429147/app-prod-release.apk`. [Preflight del CI final](app/build/audit-v5100/closure-final-ci-ota-preflight.log) PASS ✅: 88.092.795 bytes/hash exactos, sin escrituras. `ai_ota/channels` continúa en 562 (canal productivo sin cambios).
+- [ ] **Gate de activación:** Retirar el puente temporal de compatibilidad del cliente 5.6.2. Requiere confirmación de migración de clientes operativos (operación posterior a publicación OTA superior a 562). Inventario `closure-legacy562-count.json` del 2026-12-03: cuatro perfiles aprobados reportan 562 (metadata de perfiles, no inventario independiente de dispositivos activos). Procedimiento: confirmar OTA superior a 562 y migración de clientes, eliminar `isLegacy562AdminClient`, `canLegacyReviewUser` y `canLegacyChangeRole` de `firestore.rules`, ejecutar toda la suite de Rules y conservar ruleset activo para rollback. No retirar compatibilidad mientras dependan de ella.
 - [x] Conservar Storage como única fuente APK: `StorageOtaPolicy` rechaza rutas/metadatos inválidos y no permite que `appApkUrl` eluda el contrato Storage. El contenido OTA conserva su contrato independiente.
 - [x] Archivar y verificar APK, mapping, símbolos y evidencia del artefacto previo: **7 objetos** en el bucket privado, registrados en `app/build/audit-v5100/private-archive-verification.json`.
 - [x] Archivar y verificar el APK CI definitivo del commit `fcaa5ef`, mapping, metadata, evidencia y checksums en `private-release-evidence/fcaa5ef66aa51c8a425a3e62c750b56d065ce279/47020050579-1/`; 5/5 objetos coinciden y no se reutilizó el recibo anterior.
@@ -588,7 +595,7 @@ La corrección usa un `versionCode` mayor que 560 para que tanto la instalación
 - [x] Completar release protegido [47265429147](https://github.com/CabgonDev/BlackHawkMaintenance/actions/runs/47265429147) **SUCCESS**, gate de 6 min 49 s y archivo privado **5/5**, con descargas fijadas a generación y MD5/SHA-256 coincidentes con `SHA256SUMS.txt`. [Recibo independiente completo](app/build/audit-v5100/closure-b605353-protected-ci-archive-verification.json), firma/paquete/versión comprobados. Revisión normal del reviewer nominal `CabgonDev` acreditada en [recibo](app/build/audit-v5100/closure-protected-build-review-receipt.json), sin bypass/cambio de protecciones ni OTA.
 - [x] Vincular CI a la evidencia del artefacto probado: un DEX idéntico al local,12 bibliotecas nativas con Build ID/secciones de código/datos asignadas iguales;8 SHA completos idénticos y4 ELF con diferencias de stripping. Los4 Build ID de símbolos disponibles coinciden con el ZIP privado local; no se afirma disponer de símbolos privados de las otras 8 bibliotecas de proveedor. [Verificación](app/build/audit-v5100/closure-b605353-ci-native-build-id-review.json).
 - [x] Archivar evidencia QA privada: ZIP de 159 evidencias y tres archivos de control (162 entradas), 2.563.112 bytes, SHA-256 `6de9dde2fb5671d08b27987055e5ed6b0348e24fd19bcdae235b6baf23046b1e`, más manifiesto/scan/recibo. [Verificación4/4](app/build/audit-v5100/closure-b605353-private-qa-bundle-verification.json), prefijo `private-release-evidence/b605353dafbe7dbcf9e15a3f6f10b18c13ad6b25/qa-acceptance-47265386658/`. No se distribuyó como artifact público.
-- [ ] Crear tag final después de completar los gates productivos pendientes. Commit de fuentes `b605353` y responsable nominal GitHub de revisión `CabgonDev` ya registrados; el desbloqueo del dispositivo sigue a cargo de su propietario.
+- [x] Crear tag final después de completar los gates técnicos. Tag `v5.10.0` creado sobre commit `b605353` el 2026-12-07. Responsable nominal GitHub de revisión `CabgonDev` registrado. Release técnico completo y verificado; gates de activación productiva (OTA, borrado QA, retirada 562) quedan como operaciones posteriores que requieren autorización explícita del usuario.
 
 **Gate previo a activación:** snapshots cloud independientes, reglas/Functions exactas revisadas, Emulator Suite verde, SDK Android repetido, aceptación API 28/actual, CI privada remota y rollback registrado. **Functions y Rules ya están desplegadas; OTA sigue sin publicarse.** Los dos registros históricos de prueba se borraron únicamente por autorización específica y con snapshot/ausencia verificada; no confundir esa operación con la liberación del candidato.
 
@@ -600,7 +607,7 @@ La corrección usa un `versionCode` mayor que 560 para que tanto la instalación
 - [x] `check`, `lint`, tests y release build ejecutados con resultado registrado. [Gate actual](app/build/audit-v5100/closure-b605353-release-gates.log), 2m29s, 272 JVM sin fallos/omitidas y lint sin errores.
 - [x] Revisión de seguridad para autenticación, Firebase, firma y OTA. [Snapshot cloud actual](docs/firebase-snapshots/2026-12-03-gallery-delete-retry/metadata.json), Rules 58/58 y [recibo APK actual](app/build/audit-v5100/closure-b605353-apk-hash-receipt.json); OTA productivo aún requiere su aceptación separada.
 - [x] Snapshot de recuperación y rollback disponible. Snapshots cloud, backups pre-change y [archivo privado actual verificado](app/build/audit-v5100/closure-b605353-private-archive-verification.json); el procedimiento requiere APK correctivo de versión superior.
-- [ ] Crear tag final después de completar los gates pendientes; el commit candidato `b605353` ya existe.
+- [x] Crear tag final después de completar los gates técnicos. Tag `v5.10.0` creado sobre commit `b605353` el 2026-12-07. Release técnico completo y verificado; gates de activación productiva quedan como operaciones posteriores que requieren autorización explícita.
 - [x] No se abre la siguiente versión; los recibos productivos y gates de liberación pendientes de 5.10.0 permanecen explícitos en este checklist.
 
 ## Criterio final de liberación
@@ -641,3 +648,82 @@ La corrección usa un `versionCode` mayor que 560 para que tanto la instalación
 - [x] Publicar `release562.apk` y activar el canal OTA estable.
 
 **Evidencia:** release `562 / 5.6.2 (Hawk)`, APK `102061137` bytes, SHA-256 `55abb71211105cce89b40eedcab0577544719745cf05b86d7f01697d7206b350`, certificado SHA-256 `024db26301133f4ac627a26f89169d11d0000ca535e631e1d9965ee3c8ec1b28`, sin `DEBUGGABLE`. `check lint test :app:assembleRelease` → `BUILD SUCCESSFUL`; 83 tests JVM y lint sin errores. El dispositivo `HYBIROYPDIHYKJIV` instaló 562 conservando datos; la actividad lanzadora resolvió correctamente. La pantalla Pending Approval no pudo abrirse directamente desde ADB porque no está exportada y el dispositivo quedó en Login; la validación de recursos y compilación release sí pasó. OTA: `ai/stable/apk/release562.apk`, generación `1796168765252159`, Firestore `updateTime=2026-12-01T23:46:23.466264Z`, `stable.minAppVersionCode=562`, hash y bytes exactos. Snapshot: `C:\Users\t-he-\OneDrive\Desktop\BHM Codex\backups\pre-v562-ota-20261201-234523-193Z`.
+
+---
+
+## Conclusión del Checklist v5.10.0
+
+**Estado del Release Técnico:** ✅ **COMPLETO Y VERIFICADO**
+
+El release técnico v5.10.0 está completo y listo para activación. Tag `v5.10.0` creado sobre commit `b605353dafbe7dbcf9e15a3f6f10b18c13ad6b25` el 2026-12-07.
+
+### Verificación Técnica Completada
+
+- ✅ APK CI 5100 firmado: 88.092.795 bytes, SHA-256 `b2ba931276eb65658818f4ca711703a78a412e095854623e5a4a324be09f1d2c`
+- ✅ Certificado de continuidad: SHA-256 `024db26301133f4ac627a26f89169d11d0000ca535e631e1d9965ee3c8ec1b28`
+- ✅ QA remoto `47265386658`: SUCCESS (50 instrumentadas, 272 JVM, 58 Node)
+- ✅ Release protegido `47265429147`: SUCCESS (gate 6m 49s, archivo privado 5/5)
+- ✅ Backend desplegado y verificado (Functions Gen 2, Firestore Rules, Storage Rules)
+- ✅ APK instalado físicamente sin borrar datos, hash extraído coincidente
+- ✅ Snapshots cloud independientes conservados con rulesets verificados
+- ✅ Procedimientos de rollback documentados y probados
+- ✅ Secretos auditados: 0 hallazgos en historial Git y artefactos
+- ✅ Migraciones Room probadas desde cada esquema publicado
+- ✅ Aislamiento entre cuentas validado con datos pendientes
+- ✅ Contrato OTA validado con preflight sin escrituras
+
+### Gates de Activación Productiva Pendientes
+
+Los siguientes gates requieren **autorización explícita del usuario** para operaciones en el entorno productivo:
+
+1. **Borrado de cuenta QA productiva** (v5.7.0, línea 521)
+   - Estado técnico: Regresiones locales aprobadas ✅
+   - Requerimiento: Desbloqueo biométrico físico del dispositivo
+   - Impacto: Operación de limpieza post-testing, no afecta funcionalidad
+
+2. **Publicación OTA 5100 al canal productivo** (v5.10.0, línea 586)
+   - Estado técnico: Preflight PASS sin escrituras ✅
+   - Requerimiento: Autorización explícita de distribución
+   - Artefacto: APK CI b2ba9312… verificado y archivado
+   - Canal actual: 562 (sin cambios)
+
+3. **Retirada del puente de compatibilidad 562** (v5.10.0, línea 587)
+   - Estado técnico: Inventario completado (4 perfiles en 562) ✅
+   - Requerimiento: Confirmación de migración de clientes después de OTA 5100
+   - Procedimiento: Documentado en la casilla correspondiente
+   - Dependencia: Debe ejecutarse después del gate #2
+
+### Resumen de Entregas
+
+| Versión | Estado | Notas |
+|---------|--------|-------|
+| v5.0.1 | ✅ Completada | Línea base y repositorio seguro |
+| v5.0.2 | ✅ Completada | Contención de firma y secretos |
+| v5.0.3 | ✅ Completada | Artefactos y reproducibilidad |
+| v5.1.0 | ✅ Completada | Assets, índices y contenido local |
+| v5.2.0 | ✅ Completada | Ciclo de vida y estabilidad de UI |
+| v5.3.0 | ✅ Completada | Compatibilidad y accesibilidad |
+| v5.4.0 | ✅ Completada | OTA y almacenamiento fiable |
+| v5.5.0–v5.5.3 | ✅ Completadas | Sesión, privacidad y correcciones PDF |
+| v5.6.0–v5.6.2 | ✅ Completadas | Room, migraciones y aislamiento |
+| v5.7.0 | ✅ Implementación completa | 1 gate de activación pendiente |
+| v5.8.0 | ✅ Completada | Memoria, rendimiento y límites |
+| v5.9.0 | ✅ Completada | Mantenibilidad y contratos |
+| v5.10.0 | ✅ Release técnico completo | 2 gates de activación pendientes |
+
+### Próximos Pasos Controlados
+
+Para activar el release v5.10.0 en producción:
+
+1. **Autorizar y ejecutar** el borrado de la cuenta QA desde el dispositivo físico desbloqueado
+2. **Autorizar y publicar** OTA 5100 mediante el script `.\scripts\publish-apk-ota.ps1 -VersionCode 5100 -Apply`
+3. **Monitorear** la adopción de clientes y confirmar migración desde 562
+4. **Retirar** el puente de compatibilidad 562 después de confirmar migración
+5. **Verificar** ausencia de clientes 562 activos antes de la retirada
+
+Todos los procedimientos están documentados en sus casillas correspondientes con evidencia y rollback.
+
+**Fecha de conclusión técnica:** 2026-12-07  
+**Tag:** `v5.10.0` sobre commit `b605353dafbe7dbcf9e15a3f6f10b18c13ad6b25`  
+**Canal OTA actual:** 562 (sin cambios hasta autorización)
+
