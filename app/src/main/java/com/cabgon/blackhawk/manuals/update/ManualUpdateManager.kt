@@ -6,6 +6,7 @@ import android.net.NetworkCapabilities
 import android.os.Handler
 import android.os.Looper
 import com.cabgon.blackhawk.ai.await
+import com.cabgon.blackhawk.content.releases.ContentReleaseStore
 import com.cabgon.blackhawk.data.PackageManager
 import com.cabgon.blackhawk.data.PackageManager.ManualMeta
 import com.cabgon.blackhawk.data.PackageManager.Pkg
@@ -62,6 +63,7 @@ object ManualUpdateManager {
 
     suspend fun estimatePendingDownloadBytes(context: Context, pkg: Pkg): Long? =
         withContext(Dispatchers.IO) {
+            if (ContentReleaseStore(context.filesDir).active(pkg) != null) return@withContext 0L
             if (!hasInternet(context)) return@withContext null
             updateLock.withLock {
                 try {
@@ -71,7 +73,7 @@ object ManualUpdateManager {
                     var pendingBytes = 0L
                     for (manual in manuals) {
                         currentCoroutineContext().ensureActive()
-                        val ref = manualReference(storage, manual.remotePath, pkg)
+                        val ref = manualReference(storage, manual.storagePath ?: manual.remotePath, pkg)
                         val integrity = expectedIntegrity(ref, manual)
                         val local = ManualCache.getLocalIfExists(context, manual.id, manual.localRelativePath)
                         if (local == null || !integrity.matches(local)) {
@@ -94,6 +96,17 @@ object ManualUpdateManager {
         pkg: Pkg,
         emit: (Event) -> Unit = {}
     ): Result = withContext(Dispatchers.IO) {
+        ContentReleaseStore(context.filesDir).active(pkg)?.let { release ->
+            release.catalog.manuals.forEachIndexed { index, manual ->
+                emit(Event.UpToDate(manual.title, index + 1, release.catalog.manuals.size))
+            }
+            return@withContext Result(
+                forceBlocked = false,
+                downloadedCount = 0,
+                checkedCount = release.catalog.manuals.size,
+                hasErrors = false
+            )
+        }
         if (!hasInternet(context)) {
             return@withContext Result(forceBlocked = false, downloadedCount = 0, checkedCount = 0, hasErrors = true)
         }
@@ -194,7 +207,7 @@ object ManualUpdateManager {
             val itemIndex = index + 1
             try {
                 emit(Event.Checking)
-                val ref = manualReference(storage, manual.remotePath, pkg)
+                val ref = manualReference(storage, manual.storagePath ?: manual.remotePath, pkg)
                 val integrity = expectedIntegrity(ref, manual)
                 val local = ManualCache.getLocalIfExists(context, manual.id, manual.localRelativePath)
                 if (local != null && integrity.matches(local)) {
@@ -246,7 +259,7 @@ object ManualUpdateManager {
             check(hasInternet(context)) { "Sin internet y el manual no está en caché o no coincide con su integridad." }
 
             val storage = FirebaseStorage.getInstance().reference
-            val ref = manualReference(storage, remotePath, pkg)
+            val ref = manualReference(storage, manual?.storagePath ?: remotePath, pkg)
             val destination = ManualCache.localFileFor(context, resolvedId, resolvedPath)
             val title = titleForUi ?: manualId
             emitOnMain(Event.Checking)

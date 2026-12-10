@@ -348,7 +348,7 @@ class UpdateRequiredActivity : AppCompatActivity() {
         }
 
     private fun formatDataSize(bytes: Long): String = when {
-        bytes < 1024L -> getString(R.string.update_size_bytes, bytes)
+        bytes < 1024L -> resources.getQuantityString(R.plurals.update_size_bytes, bytes.toInt(), bytes)
         bytes < 1024L * 1024L -> getString(R.string.update_size_kb, bytes / 1024.0)
         bytes < 1024L * 1024L * 1024L -> getString(R.string.update_size_mb, bytes / (1024.0 * 1024.0))
         else -> getString(R.string.update_size_gb, bytes / (1024.0 * 1024.0 * 1024.0))

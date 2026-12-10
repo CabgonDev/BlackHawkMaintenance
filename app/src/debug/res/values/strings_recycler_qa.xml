@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="qa_recycler_footer">Save footer</string>
+    <string name="qa_recycler_item">Item %1$d</string>
+    <string name="qa_recycler_header">Form header</string>
+</resources>

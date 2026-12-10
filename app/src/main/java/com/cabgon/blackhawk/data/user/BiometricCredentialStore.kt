@@ -5,6 +5,7 @@ import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import androidx.core.content.edit
 import java.security.KeyStore
 import java.security.UnrecoverableKeyException
 import javax.crypto.Cipher
@@ -28,10 +29,13 @@ class BiometricCredentialStore(context: Context) {
     fun save(cipher: Cipher, email: String, password: String) {
         cipher.updateAAD(AAD)
         val encrypted = cipher.doFinal(BiometricCredentialPayload.encode(BiometricCredentials(email, password)))
-        check(prefs.edit()
+        // An enrollment is successful only if commit() reports a successful write.
+        @Suppress("UseKtx")
+        val committed = prefs.edit()
             .putString(KEY_IV, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
             .putString(KEY_CIPHERTEXT, Base64.encodeToString(encrypted, Base64.NO_WRAP))
-            .commit()) { "No se pudieron persistir las credenciales biométricas" }
+            .commit()
+        check(committed) { "No se pudieron persistir las credenciales biométricas" }
     }
 
     fun decrypt(cipher: Cipher): Pair<String, String> {
@@ -43,7 +47,7 @@ class BiometricCredentialStore(context: Context) {
     }
 
     fun clear() {
-        prefs.edit().clear().apply()
+        prefs.edit { clear() }
         runCatching {
             val keyStore = KeyStore.getInstance(ANDROID_KEY_STORE).apply { load(null) }
             keyStore.deleteEntry(KEY_ALIAS)

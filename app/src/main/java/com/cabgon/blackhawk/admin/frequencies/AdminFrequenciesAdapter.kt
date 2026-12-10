@@ -6,6 +6,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
+import com.cabgon.blackhawk.R
 
 class AdminFrequenciesAdapter(
     private val onEdit: (AdminFrequencyDoc) -> Unit,
@@ -65,9 +66,9 @@ class AdminFrequenciesAdapter(
                 else -> "—"
             }
 
-            val delTag = if (doc.isDeleted) " [TOMBSTONE]" else ""
-            t1.text = "${doc.icao} · ${doc.type}$delTag"
-            t2.text = "${doc.state} / ${doc.city} · $freq"
+            val delTag = if (doc.isDeleted) itemView.context.getString(R.string.admin_frequency_tombstone_suffix) else ""
+            t1.text = itemView.context.getString(R.string.admin_frequency_entry_title, doc.icao, doc.type, delTag)
+            t2.text = itemView.context.getString(R.string.admin_frequency_entry_detail, doc.state, doc.city, freq)
 
             itemView.setOnClickListener {
                 if (!doc.isDeleted) onEdit(doc)

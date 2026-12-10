@@ -65,8 +65,8 @@
 
         <ImageButton
             android:id="@+id/tvWarning"
-            android:layout_width="38dp"
-            android:layout_height="38dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:layout_marginStart="8dp"
             android:background="@drawable/bg_preflight_metric_card"
             android:contentDescription="@string/layout_ver_detalle"

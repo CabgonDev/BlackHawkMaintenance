@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="manual_background_action">Descargar en segundo plano</string>
+    <string name="manual_background_cancel_and_enter">Cancelar y entrar</string>
+    <string name="manual_background_cancelling">Cancelando la descarga de manuales…</string>
+    <string name="manual_background_channel">Descargas de manuales</string>
+    <string name="manual_background_notification">Contenido sin conexión · %1$s</string>
+    <string name="manual_background_preparing">Preparando la descarga de manuales…</string>
+    <string name="manual_background_interrupted">Descarga interrumpida. Abre BlackHawkMaintenance para reintentar.</string>
+    <string name="manual_background_percent">%1$d %%</string>
+    <string name="manual_background_bytes">%1$s · %2$s de %3$s</string>
+    <string name="manual_background_notifications_off">La descarga seguirá en segundo plano. Activa las notificaciones para ver su avance.</string>
+    <string name="manual_background_previous_retained">La actualización se interrumpió. Puedes usar el contenido instalado.</string>
+    <string name="about_title">Acerca de</string>
+    <string name="about_version">Versión %1$s</string>
+    <string name="about_build">Compilación %1$d</string>
+    <string name="about_account">Cuenta activa</string>
+    <string name="about_name">Nombre</string>
+    <string name="about_grade">Grado</string>
+    <string name="about_registration">Matrícula</string>
+    <string name="about_specialty">Especialidad</string>
+    <string name="about_profile_unavailable">El perfil de la sesión no está disponible.</string>
+    <string name="about_no_value">Sin registrar</string>
+    <string name="about_generalities_missing">Contenido OTA pendiente de descargar</string>
+    <string name="about_ota_version">Versión OTA</string>
+    <string name="about_sections">Secciones</string>
+    <string name="about_space_used">Espacio ocupado</string>
+    <string name="about_available_frequencies">Frecuencias disponibles</string>
+    <string name="about_distinct_airports">Aeropuertos distintos</string>
+    <string name="about_frequencies_missing">Catálogo local no disponible. Abre Frecuencias para sincronizarlo.</string>
+    <string name="about_free_storage">Espacio libre</string>
+    <string name="about_packages">Contenido sin conexión</string>
+    <string name="about_fetching">Consultando el almacenamiento del dispositivo…</string>
+    <string name="about_refresh">Actualizar estado local</string>
+    <string name="about_selected_package">Paquete activo</string>
+    <string name="about_catalog">Catálogo</string>
+    <string name="about_pending_update">Actualización pendiente</string>
+    <string name="about_release_verified">Versión OTA %1$d verificada y activa</string>
+    <string name="about_release_repair">Versión OTA %1$d pendiente de verificar o reparar</string>
+    <string name="about_release_pending">Versión OTA %1$d en preparación</string>
+    <string name="about_catalog_version">Catálogo local · Versión %1$d</string>
+    <string name="about_catalog_builtin">Catálogo incluido con la aplicación</string>
+    <string name="about_catalog_missing">Catálogo local no disponible</string>
+    <string name="about_item_downloaded">En el dispositivo · %1$s</string>
+    <string name="about_item_builtin">Incluido en la aplicación</string>
+    <string name="about_item_missing">Pendiente de descarga</string>
+    <string name="about_item_repair">Pendiente de verificar · %1$s</string>
+    <string name="about_query_index">Índice de consultas</string>
+    <string name="about_query_index_version">Versión OTA del índice</string>
+    <string name="about_parts_index">Índice de números de parte</string>
+    <string name="about_manuals_label">Manuales disponibles</string>
+    <string name="about_manuals_count">%1$d de %2$d</string>
+    <string name="about_manuals_status">Estado de los manuales</string>
+    <string name="about_manuals_complete">Manuales completos</string>
+    <plurals name="about_manuals_missing">
+        <item quantity="one">Falta %1$d manual</item>
+        <item quantity="other">Faltan %1$d manuales</item>
+    </plurals>
+    <plurals name="about_manuals_pending_size">
+        <item quantity="one">Falta %1$d manual · %2$s por descargar</item>
+        <item quantity="other">Faltan %1$d manuales · %2$s por descargar</item>
+    </plurals>
+    <string name="about_display_error">No se pudo leer el estado local. Intenta actualizarlo de nuevo.</string>
+</resources>

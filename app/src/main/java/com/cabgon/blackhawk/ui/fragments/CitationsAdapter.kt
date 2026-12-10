@@ -2,6 +2,7 @@ package com.cabgon.blackhawk.ui.fragments
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
+import com.cabgon.blackhawk.R
 import com.cabgon.blackhawk.data.RAGIndex
 import com.cabgon.blackhawk.databinding.ItemCitationBinding
 class CitationsAdapter(
@@ -15,7 +16,7 @@ class CitationsAdapter(
     override fun getItemCount() = items.size
     override fun onBindViewHolder(h: VH, pos: Int) {
         val it = items[pos]
-        h.b.txtSource.text = "${it.manual}  ·  pág. ${it.page}"
+        h.b.txtSource.text = h.itemView.context.getString(R.string.manual_citation, it.manual, it.page)
         h.b.btnOpen.setOnClickListener { _ -> onOpen(it.manual, it.page) }
     }
 }

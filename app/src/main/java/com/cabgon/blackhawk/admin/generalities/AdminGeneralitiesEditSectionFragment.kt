@@ -9,6 +9,7 @@ import android.widget.Toast
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
+import com.cabgon.blackhawk.R
 import com.cabgon.blackhawk.data.user.UserSessionStore
 import com.cabgon.blackhawk.databinding.FragmentAdminGeneralityEditBinding
 import com.cabgon.blackhawk.util.Roles
@@ -37,7 +38,7 @@ class AdminGeneralitiesEditSectionFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         role = Roles.normalize(UserSessionStore(requireContext()).getProfile()?.role)
 
-        b.txtRole.text = "Rol: $role"
+        b.txtRole.text = getString(R.string.admin_role, role)
         b.btnSave.isEnabled = canEdit
         b.btnAddRow.isEnabled = canEdit
         b.btnSave.alpha = if (canEdit) 1f else 0.35f
@@ -107,7 +108,7 @@ class AdminGeneralitiesEditSectionFragment : Fragment() {
     private fun applyDoc(doc: AdminGeneralitySectionDoc) {
         loadedDoc = doc
         b.edtTitle.setText(doc.title)
-        b.edtOrder.setText(doc.order.toString())
+        b.edtOrder.setText(String.format(java.util.Locale.ROOT, "%d", doc.order))
 
         // tableTitle opcional: si lo dejas igual al title, la UI del viewer lo ocultará por redundancia
         b.edtTableTitle.setText(doc.tableTitle)

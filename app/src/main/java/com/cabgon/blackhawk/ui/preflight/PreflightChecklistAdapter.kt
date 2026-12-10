@@ -105,7 +105,7 @@ class PreflightChecklistAdapter(
         val pct = if (row.total == 0) 0 else (row.done * 100 / row.total)
 
         holder.b.tvSectionTitle.text = row.sectionTitle
-        holder.b.tvSectionCount.text = "${row.done} / ${row.total}"
+        holder.b.tvSectionCount.text = ctx.getString(R.string.inspection_section_progress, row.done, row.total)
         holder.b.tvChevron.text = if (row.expanded) "▼" else "▶"
         holder.b.progressSection.max = 100
         holder.b.progressSection.progress = pct

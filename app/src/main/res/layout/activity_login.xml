@@ -2,7 +2,8 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:background="@color/splash_screen_background">
 
     <!-- Slideshow de fondo (mismas IDs que usa LoginActivity) -->
     <ImageView
@@ -41,113 +42,141 @@
         android:layout_height="match_parent"
         android:fillViewport="true">
 
-        <LinearLayout
-            android:id="@+id/loginContent"
-            android:orientation="vertical"
-            android:gravity="center"
-            android:padding="32dp"
+        <androidx.constraintlayout.widget.ConstraintLayout
             android:layout_width="match_parent"
-            android:layout_height="wrap_content">
+            android:layout_height="wrap_content"
+            android:paddingHorizontal="20dp"
+            android:paddingVertical="24dp">
 
-            <!-- Logo -->
-            <ImageView
-                android:contentDescription="@string/login_logo_description"
-                android:src="@drawable/uh60_header"
-                android:layout_width="120dp"
-                android:layout_height="120dp" />
-
-            <TextView
-                android:text="@string/acceso_de_t_cnicos_uh_60l"
-                android:textStyle="bold"
-                android:textSize="18sp"
-                android:textColor="@android:color/white"
-                android:layout_marginBottom="24dp"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content" />
-
-            <EditText
-                android:id="@+id/etEmail"
-                android:hint="@string/correo"
-                android:textColorHint="#B3FFFFFF"
-                android:autofillHints="emailAddress"
-                android:inputType="textEmailAddress"
-                android:textColor="@android:color/white"
-                android:backgroundTint="@android:color/white"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content" />
-
-            <TextView
-                android:id="@+id/tvForgetUser"
-                android:layout_width="match_parent"
+            <LinearLayout
+                android:id="@+id/loginContent"
+                android:orientation="vertical"
+                android:gravity="center"
+                android:padding="20dp"
+                android:background="@drawable/startup_panel_glass"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:gravity="end"
-                android:textAlignment="viewEnd"
-                android:text="@string/olvidar_usuario"
-                android:textColor="#B3FFFFFF" />
+                app:layout_constraintWidth_max="420dp"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintTop_toTopOf="parent"
+                app:layout_constraintBottom_toBottomOf="parent">
 
-            <EditText
-                android:id="@+id/etPassword"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:autofillHints="password"
-                android:backgroundTint="@android:color/white"
-                android:drawableEnd="@drawable/ic_visibility_24"
-                android:drawablePadding="8dp"
-                android:hint="@string/contrase_a"
-                android:inputType="textPassword"
-                android:paddingEnd="4dp"
-                android:saveEnabled="false"
-                android:textColor="@android:color/white"
-                android:textColorHint="#B3FFFFFF" />
+                <!-- Logo -->
+                <ImageView
+                    android:contentDescription="@string/login_logo_description"
+                    android:src="@drawable/uh60_header"
+                    android:layout_width="78dp"
+                    android:layout_height="78dp" />
 
-            <CheckBox
-                android:id="@+id/cbEnableBiometrics"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:button="@null"
-                android:drawableStart="@drawable/checkbox_biometric_selector"
-                android:drawablePadding="8dp"
-                android:text="@string/habilitar_biometria"
-                android:textColor="@android:color/white"
-                android:visibility="gone" />
+                <TextView
+                    android:text="@string/acceso_de_t_cnicos_uh_60l"
+                    android:textStyle="bold"
+                    android:textSize="22sp"
+                    android:gravity="center"
+                    android:accessibilityHeading="true"
+                    android:textColor="@android:color/white"
+                    android:layout_marginBottom="16dp"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
 
-            <!-- Botón pro sin usar style, con colores del tema -->
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnLogin"
-                android:text="@string/iniciar_sesi_n"
-                android:layout_marginTop="20dp"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:textAllCaps="false"
-                android:textSize="16sp"
-                android:textColor="?attr/colorOnPrimary"
-                app:backgroundTint="?attr/colorPrimary"
-                app:cornerRadius="999dp" />
+                <EditText
+                    android:id="@+id/etEmail"
+                    android:textSize="16sp"
+                    android:paddingEnd="14dp"
+                    android:paddingStart="14dp"
+                    android:minHeight="54dp"
+                    android:background="@drawable/bhm_login_field"
+                    android:hint="@string/correo"
+                    android:textColorHint="@color/register_field_hint"
+                    android:autofillHints="emailAddress"
+                    android:inputType="textEmailAddress"
+                    android:textColor="@android:color/white"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content" />
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnBiometricLogin"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:text="@string/usar_biometria"
-                android:textAllCaps="false"
-                android:textColor="?attr/colorOnPrimary"
-                android:visibility="gone"
-                app:backgroundTint="?attr/colorPrimary"
-                app:cornerRadius="999dp"
-                />
+                <TextView
+                    android:id="@+id/tvForgetUser"
+                    android:minHeight="48dp"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="end|center_vertical"
+                    android:textAlignment="viewEnd"
+                    android:text="@string/olvidar_usuario"
+                    android:textColor="@color/bhm_on_photo_link" />
 
-            <TextView
-                android:id="@+id/tvGoRegister"
-                android:text="@string/crear_cuenta_nueva"
-                android:textColor="#B3FFFFFF"
-                android:layout_marginTop="24dp"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content" />
+                <EditText
+                    android:id="@+id/etPassword"
+                    android:textSize="16sp"
+                    android:paddingStart="14dp"
+                    android:minHeight="54dp"
+                    android:background="@drawable/bhm_login_field"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:autofillHints="password"
+                    android:drawableEnd="@drawable/ic_visibility_24"
+                    android:drawablePadding="8dp"
+                    android:hint="@string/contrase_a"
+                    android:inputType="textPassword"
+                    android:paddingEnd="14dp"
+                    android:saveEnabled="false"
+                    android:textColor="@android:color/white"
+                    android:textColorHint="@color/register_field_hint" />
 
-        </LinearLayout>
+                <CheckBox
+                    android:id="@+id/cbEnableBiometrics"
+                    android:minHeight="48dp"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:button="@null"
+                    android:drawableStart="@drawable/checkbox_biometric_selector"
+                    android:drawablePadding="8dp"
+                    android:text="@string/habilitar_biometria"
+                    android:textColor="@android:color/white"
+                    android:visibility="gone" />
+
+                <!-- Botón pro sin usar style, con colores del tema -->
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnLogin"
+                    android:text="@string/iniciar_sesi_n"
+                    android:layout_marginTop="12dp"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textAllCaps="false"
+                    android:textSize="16sp"
+                    android:textColor="?attr/colorOnPrimary"
+                    app:backgroundTint="?attr/colorPrimary"
+                    app:cornerRadius="14dp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnBiometricLogin"
+                    app:strokeWidth="1dp"
+                    app:strokeColor="@color/bhm_on_photo_accent"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="@string/usar_biometria"
+                    android:textAllCaps="false"
+                    android:textColor="?attr/colorOnPrimary"
+                    android:visibility="gone"
+                    app:backgroundTint="@color/bhm_header_start"
+                    app:cornerRadius="14dp"
+                    />
+
+                <TextView
+                    android:id="@+id/tvGoRegister"
+                    android:gravity="center"
+                    android:minHeight="48dp"
+                    android:text="@string/crear_cuenta_nueva"
+                    android:textColor="@color/bhm_on_photo_link"
+                    android:layout_marginTop="8dp"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
+
+            </LinearLayout>
+        </androidx.constraintlayout.widget.ConstraintLayout>
     </ScrollView>
 
     <FrameLayout
@@ -161,7 +190,8 @@
         android:visibility="gone">
 
         <com.google.android.material.card.MaterialCardView
-            android:layout_width="300dp"
+            android:layout_width="match_parent"
+            android:layout_marginHorizontal="@dimen/bhm_status_card_margin"
             android:layout_height="wrap_content"
             android:layout_gravity="center"
             app:cardBackgroundColor="@color/login_status_surface"

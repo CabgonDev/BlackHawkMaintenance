@@ -38,7 +38,9 @@ class PartOccurrenceAdapter(
         private val tvSnippet: TextView = itemView.findViewById(R.id.tvSnippet)
 
         fun bind(occ: PartOccurrence) {
-            tvTitle.text = "${occ.manualLabel} · Página ${occ.page1} · Ocurrencia ${occ.occurrenceOnPage}"
+            tvTitle.text = itemView.context.getString(
+                R.string.manual_occurrence_title, occ.manualLabel, occ.page1, occ.occurrenceOnPage
+            )
             tvSnippet.text = occ.snippet
             itemView.setOnClickListener { onClick(occ) }
         }

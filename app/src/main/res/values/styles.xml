@@ -1,27 +1,38 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <style name="Widget.BlackHawk.Drawer" parent="Widget.Material3.NavigationView">
-        <item name="itemIconTint">?attr/colorOnSurface</item>
-        <item name="itemTextColor">?attr/colorOnSurface</item>
-        <item name="itemShapeAppearance">@style/ShapeAppearance.BlackHawk.DrawerItem</item>
-        <item name="itemShapeFillColor">?attr/colorSurface</item>
-        <item name="itemShapeInsetStart">12dp</item>
-        <item name="itemShapeInsetEnd">12dp</item>
-        <item name="itemShapeInsetTop">6dp</item>
-        <item name="itemShapeInsetBottom">6dp</item>
-        <item name="itemBackground">@drawable/drawer_item_bg</item>
+    <style name="Widget.BlackHawk.Button" parent="Widget.Material3.Button">
+        <item name="cornerRadius">14dp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:textAllCaps">false</item>
     </style>
 
-    <style name="AppSafeAlertDialog" parent="Theme.AppCompat.DayNight.Dialog.Alert">
-        <item name="android:background">@android:color/white</item>
-        <item name="android:textColorPrimary">@android:color/black</item>
-        <item name="android:textColorSecondary">@android:color/black</item>
+    <style name="Widget.BlackHawk.Drawer" parent="Widget.Material3.NavigationView">
+        <item name="android:background">@color/bhm_panel</item>
+        <item name="drawerLayoutCornerSize">24dp</item>
+        <item name="dividerInsetStart">24dp</item>
+        <item name="dividerInsetEnd">24dp</item>
+        <item name="itemIconSize">21dp</item>
+        <item name="itemIconPadding">16dp</item>
+        <item name="itemHorizontalPadding">24dp</item>
+        <item name="itemVerticalPadding">10dp</item>
+        <item name="itemMaxLines">2</item>
+        <item name="itemTextAppearanceActiveBoldEnabled">true</item>
+        <item name="itemIconTint">@color/bhm_drawer_icon</item>
+        <item name="itemTextColor">@color/bhm_drawer_text</item>
+        <item name="itemRippleColor">@color/bhm_selected</item>
+        <item name="itemShapeAppearance">@style/ShapeAppearance.BlackHawk.DrawerItem</item>
+        <item name="itemShapeFillColor">@color/bhm_drawer_item_background</item>
+        <item name="itemShapeInsetStart">12dp</item>
+        <item name="itemShapeInsetEnd">12dp</item>
+        <item name="itemShapeInsetTop">3dp</item>
+        <item name="itemShapeInsetBottom">3dp</item>
     </style>
+
 
     <style name="ShapeAppearance.BlackHawk.DrawerItem" parent="ShapeAppearance.Material3.Corner.Medium">
         <item name="cornerFamily">rounded</item>
-        <item name="cornerSize">14dp</item>
+        <item name="cornerSize">18dp</item>
     </style>
 
     <style name="App.BottomSheetTheme" parent="ThemeOverlay.MaterialComponents.BottomSheetDialog">
@@ -43,13 +54,6 @@
         <item name="android:windowMinWidthMinor">90%</item>
     </style>
 
-    <style name="Widget.BlackHawk.GalleryActionButton" parent="Widget.MaterialComponents.Button">
-        <item name="backgroundTint">#0C5A7A</item>
-        <item name="android:textColor">#FFFFFF</item>
-        <item name="cornerRadius">20dp</item>
-        <item name="strokeWidth">0dp</item>
-        <item name="rippleColor">#33FFFFFF</item>
-    </style>
 
     <style name="Widget.BlackHawk.GallerySubmitButton" parent="Widget.MaterialComponents.Button">
         <item name="backgroundTint">#0C5A7A</item>

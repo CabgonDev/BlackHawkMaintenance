@@ -36,7 +36,7 @@ internal class GalleryUploadViewModel(
         val canSelect: Boolean get() = progress == null && !completed
     }
 
-    private val context = application.applicationContext
+    private val context get() = getApplication<Application>().applicationContext
     private val repository = GalleryRepository()
     private val mutableState = MutableStateFlow(State())
     val state = mutableState.asStateFlow()

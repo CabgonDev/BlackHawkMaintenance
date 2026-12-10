@@ -1,6 +1,7 @@
 package com.cabgon.blackhawk.ui.pdf
 
 import android.os.Bundle
+import android.annotation.SuppressLint
 import android.util.SparseArray
 import android.graphics.Color
 import android.graphics.RectF
@@ -10,6 +11,8 @@ import androidx.pdf.PdfDocument
 import androidx.pdf.PdfRect
 import androidx.pdf.view.PdfView
 import androidx.pdf.viewer.fragment.PdfViewerFragment
+import androidx.pdf.viewer.fragment.PdfDocumentViewModel
+import androidx.fragment.app.viewModels
 import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
@@ -21,6 +24,9 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 class AndroidXPdfViewerFragment : PdfViewerFragment() {
+    @get:SuppressLint("RestrictedApi")
+    override val documentViewModel: PdfDocumentViewModel by viewModels { PdfViewerModelFactory }
+
     private var activePdfView: PdfView? = null
     private var startPage1 = 1
     private var pdfFilePath = ""
@@ -29,6 +35,7 @@ class AndroidXPdfViewerFragment : PdfViewerFragment() {
     private var partNumberForDescription: String? = null
     private var partNsnForDescription: String? = null
     private var firstContentLoaded = false
+    internal val hasRenderedContent: Boolean get() = firstContentLoaded
     private var needsInitialPage = true
     private var renderReadyView: PdfView? = null
     private var renderReadyRunnable: Runnable? = null

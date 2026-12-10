@@ -2,6 +2,7 @@ package com.cabgon.blackhawk.manuals.update
 
 import android.content.Context
 import com.cabgon.blackhawk.content.ContentOtaPolicy
+import com.cabgon.blackhawk.content.releases.ContentReleaseStore
 import com.cabgon.blackhawk.data.PackageManager
 import com.cabgon.blackhawk.data.PackageManager.ManualMeta
 import com.cabgon.blackhawk.data.PackageManager.Pkg
@@ -39,7 +40,9 @@ object ManualCatalogStore {
         val id: String? = null,
         val localRelativePath: String? = null,
         val bytes: Long? = null,
-        val sha256: String? = null
+        val sha256: String? = null,
+        val storagePath: String? = null,
+        val pages: Int? = null
     )
 
     fun resolveManuals(context: Context, pkg: Pkg): List<ManualMeta> =
@@ -48,12 +51,25 @@ object ManualCatalogStore {
     fun resolveManual(context: Context, pkg: Pkg, remotePath: String): ManualMeta? =
         resolveManuals(context, pkg).firstOrNull { it.remotePath == remotePath }
 
+    fun resolveManualTitles(context: Context, pkg: Pkg): Map<String, String> =
+        resolveManuals(context, pkg).associate { it.remotePath to it.title }
+
+    internal fun manualTitleMap(catalog: ManifestCatalog?): Map<String, String> =
+        catalog?.manuals.orEmpty().associate { it.remotePath to it.title }
+
     /** The same catalog drives startup, downloads and individual PDF retrieval. */
     internal fun resolveCatalog(
         context: Context,
         pkg: Pkg,
         incoming: ManifestCatalog? = null
-    ): ManifestCatalog? = mergeCatalogs(pkg, loadBundledCatalog(context, pkg), incoming ?: loadCatalog(context, pkg))
+    ): ManifestCatalog? {
+        // A release catalog is authoritative: mixing in bundled manuals would publish an
+        // unverified PDF that is not part of the same catalog/index snapshot.
+        if (incoming == null) {
+            ContentReleaseStore(context.filesDir).active(pkg)?.let { return it.catalog }
+        }
+        return mergeCatalogs(pkg, loadBundledCatalog(context, pkg), incoming ?: loadCatalog(context, pkg))
+    }
 
     internal fun mergeCatalogs(
         pkg: Pkg,
@@ -87,8 +103,16 @@ object ManualCatalogStore {
         embedded: List<ManualMeta> = PackageManager.manuals(pkg)
     ): List<ManualMeta> {
         val merged = (ota + embedded).distinctBy { it.remotePath.lowercase() }
-        val locations = merged.map { it.localRelativePath.lowercase() }
-        require(locations.toSet().size == locations.size) { "Dos manuales comparten la misma ruta de caché" }
+        merged.groupBy { it.localRelativePath.lowercase() }.values.forEach { aliases ->
+            if (aliases.size > 1) {
+                val payloads = aliases.map { manual ->
+                    Triple(manual.bytes, manual.sha256?.lowercase(), manual.pages)
+                }
+                require(payloads.all { (bytes, hash, _) -> bytes != null && hash != null } && payloads.distinct().size == 1) {
+                    "Dos manuales comparten una ruta de caché con contenido distinto o sin integridad publicada"
+                }
+            }
+        }
         return merged
     }
 
@@ -135,7 +159,9 @@ object ManualCatalogStore {
                     id = it.id,
                     localRelativePath = it.localRelativePath,
                     bytes = it.bytes,
-                    sha256 = it.sha256
+                    sha256 = it.sha256,
+                    storagePath = it.storagePath,
+                    pages = it.pages
                 )
             }
         )
@@ -203,6 +229,12 @@ object ManualCatalogStore {
                 "Falta la ruta de Storage del manual"
             }
             require(packageFor(remote) == pkg) { "La ruta del manual pertenece a otro paquete" }
+            val objectPath = entry.storagePath
+            if (objectPath != null) {
+                require(packageFor(objectPath) == pkg) { "La ruta del objeto PDF pertenece a otro paquete" }
+            }
+            val pages = entry.pages
+            require(pages == null || pages > 0) { "El número de páginas del manual no es válido" }
             val local = entry.localRelativePath?.takeIf { it.isNotBlank() } ?: remote
             ManualCache.validateRelativePath(local)
             require(Pkg.entries.none { it != pkg && local.startsWith(prefixFor(it), ignoreCase = true) }) {
@@ -216,7 +248,9 @@ object ManualCatalogStore {
                 remote,
                 localRelativePath = local,
                 bytes = integrity.bytes,
-                sha256 = integrity.sha256
+                sha256 = integrity.sha256,
+                storagePath = objectPath,
+                pages = pages
             )
             entry.id?.trim()?.takeIf { it.isNotEmpty() }?.let { manual.copy(id = it) } ?: manual
         }

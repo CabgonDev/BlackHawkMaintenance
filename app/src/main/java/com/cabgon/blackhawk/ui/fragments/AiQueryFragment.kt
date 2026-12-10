@@ -9,6 +9,7 @@ import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import androidx.appcompat.app.AlertDialog
+import androidx.core.content.edit
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.Fragment
@@ -64,8 +65,11 @@ class AiQueryFragment : Fragment() {
 
         fun render(state: UiState) {
             headerAdapter.render(state)
-            val hits = (state as? UiState.Results)?.hits.orEmpty()
-            resultsAdapter.submitList(resultsAdapter.mapHits(hits))
+            val results = state as? UiState.Results
+            resultsAdapter.submitList(resultsAdapter.mapHits(
+                results?.hits.orEmpty(),
+                manualTitles = results?.manualTitles.orEmpty()
+            ))
         }
 
         render(model.state.value)
@@ -135,7 +139,7 @@ class AiQueryFragment : Fragment() {
             UiState.CheckingIndex -> getString(R.string.ui_query_checking_index)
             UiState.Searching -> getString(R.string.ui_query_searching_references)
             is UiState.Results -> if (state.hits.isEmpty()) getString(R.string.ui_query_zero_results)
-                else getString(R.string.ui_query_references_found, state.hits.size)
+                else resources.getQuantityString(R.plurals.ui_query_references_found, state.hits.size, state.hits.size)
             else -> getString(R.string.resultados)
         }
         val message = when (state) {
@@ -166,7 +170,7 @@ class AiQueryFragment : Fragment() {
             .setTitle(R.string.ui_query_experimental_title)
             .setMessage(R.string.ui_query_experimental_message)
             .setPositiveButton(android.R.string.ok) { _, _ ->
-                prefs.edit().putBoolean(warningSeen, true).apply()
+                    prefs.edit { putBoolean(warningSeen, true) }
             }
             .show()
     }

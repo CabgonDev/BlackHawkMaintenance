@@ -6,6 +6,7 @@ import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.widget.EditText
 import androidx.recyclerview.widget.RecyclerView
+import com.cabgon.blackhawk.R
 import com.cabgon.blackhawk.databinding.ItemEnRutaRecargaBinding
 import com.cabgon.blackhawk.ui.enruta.EnRutaViewModel.RecargaUi
 
@@ -72,7 +73,7 @@ class EnRutaRecargaAdapter(
             watchers.forEach { (edit, watcher) -> edit.removeTextChangedListener(watcher) }
             watchers.clear()
             // Título "Recarga #n"
-            b.txtTituloRecarga.text = "Recarga ${index + 1}"
+            b.txtTituloRecarga.text = b.root.context.getString(R.string.en_ruta_refill_title, index + 1)
 
             // FOLIO
             b.edtFolioItem.showValue(item.folio)

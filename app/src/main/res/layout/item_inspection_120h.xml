@@ -36,8 +36,8 @@
 
         <ImageButton
             android:id="@+id/btnDelete"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="@drawable/bg_inspection_delete"
             android:padding="10dp"
             android:src="@drawable/ic_delete_24"

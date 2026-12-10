@@ -69,7 +69,8 @@ class MainActivity : AppCompatActivity() {
         TAG_GALLERY to R.id.nav_gallery,
         TAG_PREFLIGHT to R.id.nav_preflight,
         TAG_INSPECTIONS_HOME to R.id.nav_inspections,
-        TAG_EN_RUTA to R.id.nav_en_ruta
+        TAG_EN_RUTA to R.id.nav_en_ruta,
+        TAG_ABOUT to R.id.nav_about
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -132,7 +133,7 @@ class MainActivity : AppCompatActivity() {
         ViewGroupCompat.installCompatInsetsDispatch(b.root)
         setContentView(b.root)
         b.mainContent.applySafeAreaPadding(includeIme = true)
-        b.drawerContent.applySystemBarMargins(includeBottom = false)
+        b.navView.applySystemBarMargins()
 
         setupToolbarAndDrawer()
         setupBackDispatcher()
@@ -364,6 +365,7 @@ class MainActivity : AppCompatActivity() {
             TAG_PREFLIGHT -> swapRoot(TAG_PREFLIGHT, menuId, recordHistory = false) { PreflightListFragment() }
             TAG_INSPECTIONS_HOME -> swapRoot(TAG_INSPECTIONS_HOME, menuId, recordHistory = false) { InspectionsHomeFragment() }
             TAG_EN_RUTA -> swapRoot(TAG_EN_RUTA, menuId, recordHistory = false) { EnRutaListFragment() }
+            TAG_ABOUT -> swapRoot(TAG_ABOUT, menuId, recordHistory = false) { AboutFragment() }
         }
     }
 
@@ -415,6 +417,9 @@ class MainActivity : AppCompatActivity() {
                 finish()
                 true
             }
+
+            R.id.nav_about ->
+                swapRoot(TAG_ABOUT, R.id.nav_about, recordHistory = true) { AboutFragment() }
 
             R.id.nav_logout -> {
                 performLogout()
@@ -487,8 +492,7 @@ class MainActivity : AppCompatActivity() {
         finish()
     }
 
-    private fun manualsSectionAvailable(): Boolean =
-        Prefs.getPackage(this) != PackageManager.Pkg.IADS.name
+    private fun manualsSectionAvailable(): Boolean = true
 
     private fun sectionAvailable(tag: String): Boolean =
         tagToMenuId.containsKey(tag) &&
@@ -634,6 +638,7 @@ class MainActivity : AppCompatActivity() {
         private const val TAG_PREFLIGHT = "Preflight"
         private const val TAG_INSPECTIONS_HOME = "InspectionsHome"
         private const val TAG_EN_RUTA = "EnRuta"
+        private const val TAG_ABOUT = "About"
         private const val STATE_NAV_HISTORY = "state_nav_history"
     }
 }

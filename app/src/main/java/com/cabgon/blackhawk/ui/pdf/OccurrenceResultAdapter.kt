@@ -26,7 +26,7 @@ class OccurrenceResultAdapter(
 
     override fun onBindViewHolder(holder: VH, position: Int) {
         val m = items[position]
-        holder.page.text = "${m.source} — Página ${m.page1}"
+        holder.page.text = holder.itemView.context.getString(R.string.manual_page_title, m.source, m.page1)
         holder.snippet.text = m.snippet
         holder.snippet.maxLines = 10
         holder.snippet.isSingleLine = false

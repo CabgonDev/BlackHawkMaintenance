@@ -8,6 +8,7 @@ import android.widget.Toast
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
+import com.cabgon.blackhawk.R
 import com.cabgon.blackhawk.ai.await
 import com.cabgon.blackhawk.databinding.FragmentAdminGeneralitiesRollbackBinding
 import com.cabgon.blackhawk.util.AppLog
@@ -43,7 +44,7 @@ class AdminGeneralitiesRollbackFragment : Fragment() {
     }
 
     private fun load() {
-        b.txtStatus.text = "Cargando audit logs..."
+        b.txtStatus.text = getString(R.string.admin_generalities_audit_loading)
         viewLifecycleOwner.lifecycleScope.launch {
             try {
                 val snap = db.collection("content_admin")
@@ -65,12 +66,12 @@ class AdminGeneralitiesRollbackFragment : Fragment() {
 
                 val binding = _b ?: return@launch
                 adapter.submit(items)
-                binding.txtStatus.text = "Publicaciones encontradas: ${items.size}"
+                binding.txtStatus.text = getString(R.string.admin_generalities_publication_count, items.size)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
                 AppLog.e(TAG, "No se pudieron cargar los audit logs de Generalidades", error)
-                _b?.txtStatus?.text = "No se pudieron cargar las publicaciones. Reintenta."
+                _b?.txtStatus?.text = getString(R.string.admin_generalities_publication_error)
                 toast("No se pudieron cargar las publicaciones.")
             }
         }
@@ -81,7 +82,7 @@ class AdminGeneralitiesRollbackFragment : Fragment() {
 
         viewLifecycleOwner.lifecycleScope.launch {
             try {
-                _b?.txtStatus?.text = "Aplicando rollback a v${item.version}..."
+                _b?.txtStatus?.text = getString(R.string.admin_generalities_rollback_running, item.version)
 
                 val channelsRef = db.collection("content_ota").document("channels")
                 val audit = db.collection("content_admin").document("audit_root")
@@ -102,7 +103,7 @@ class AdminGeneralitiesRollbackFragment : Fragment() {
                 throw error
             } catch (error: Exception) {
                 AppLog.e(TAG, "No se pudo aplicar rollback de Generalidades", error)
-                _b?.txtStatus?.text = "No se pudo aplicar el rollback. Revisa la conexión y reintenta."
+                _b?.txtStatus?.text = getString(R.string.admin_generalities_rollback_error)
                 toast("No se pudo aplicar el rollback.")
             }
         }

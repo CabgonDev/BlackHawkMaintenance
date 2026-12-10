@@ -40,7 +40,8 @@ class ResultsAdapter(
         data class HitRow(
             val index1Based: Int,
             val manualKey: String,
-            val hit: RAGIndex.Hit
+            val hit: RAGIndex.Hit,
+            val manualTitle: String
         ) : Row() {
             override val stableId: Long = stableIdFor(
                 "R:$index1Based:$manualKey:${hit.manual}:${hit.page}:${hit.score}"
@@ -117,12 +118,17 @@ class ResultsAdapter(
         submitList(buildRows(buildGroups(lastHitRows)))
     }
 
-    fun mapHits(hits: List<RAGIndex.Hit>, startIndex1Based: Int = 1): List<Row> {
+    fun mapHits(
+        hits: List<RAGIndex.Hit>,
+        startIndex1Based: Int = 1,
+        manualTitles: Map<String, String> = emptyMap()
+    ): List<Row> {
         val newRows = hits.mapIndexed { i, hit ->
             Row.HitRow(
                 index1Based = startIndex1Based + i,
                 manualKey = manualKey(hit.manual),
-                hit = hit
+                hit = hit,
+                manualTitle = manualTitle(hit.manual, manualTitles)
             )
         }
 
@@ -145,7 +151,7 @@ class ResultsAdapter(
         return grouped.map { (key, hitsForManual) ->
             ManualGroup(
                 manualKey = key,
-                manualTitle = manualTitle(hitsForManual.first().hit.manual),
+                manualTitle = hitsForManual.first().manualTitle,
                 hits = hitsForManual,
                 expanded = key in expandedManuals,
                 firstResultIndex = hitsForManual.minOf { it.index1Based }
@@ -174,7 +180,7 @@ class ResultsAdapter(
 
         fun bind(header: Row.Header) {
             b.txtManualTitle.text = header.manualTitle
-            b.txtManualCount.text = "(${header.count})"
+            b.txtManualCount.text = b.root.context.getString(R.string.manual_result_count, header.count)
             b.txtManualArrow.text = if (header.expanded) "▼" else "▶"
             b.root.setOnClickListener { onHeaderClick(header.manualKey) }
         }
@@ -184,7 +190,7 @@ class ResultsAdapter(
         fun bind(row: Row.HitRow) {
             val hit = row.hit
             val page = hit.page.coerceAtLeast(1)
-            val manualName = manualTitle(hit.manual)
+            val manualName = row.manualTitle
 
             b.tvTitle.text = titlePrefix
 
@@ -231,17 +237,16 @@ class ResultsAdapter(
         return true
     }
 
-    private fun manualKey(path: String): String = if (path.startsWith("iads/manuals/")) {
-        path.lowercase(Locale.US)
-    } else {
-        manualTitle(path).lowercase(Locale.US)
-    }
+    private fun manualKey(path: String): String = path.lowercase(Locale.US)
 
-    private fun manualTitle(path: String): String {
+    private fun manualTitle(path: String, manualTitles: Map<String, String> = emptyMap()): String {
         val base = basenameNoExt(path)
+        manualTitles[path]?.trim()?.takeIf(String::isNotBlank)?.let { return it }
         // WP filenames contain publication number 237, which must not be
         // interpreted as the old "-23" maintenance-manual naming convention.
-        if (path.startsWith("iads/manuals/")) return base
+        if (path.startsWith("iads/manuals/")) {
+            return base
+        }
         val volumeMatch = Regex(
             pattern = "^TM[_\\s-]*11[_\\s-]*70[_\\s-]*23[_\\s-]*(\\d+)$",
             option = RegexOption.IGNORE_CASE

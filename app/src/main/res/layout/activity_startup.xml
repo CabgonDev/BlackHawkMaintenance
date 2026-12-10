@@ -4,7 +4,8 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/rootStartup"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:background="@color/splash_screen_background">
 
     <!-- Background slideshow (2 capas para crossfade) -->
     <ImageView
@@ -64,19 +65,26 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent">
 
-        <FrameLayout
+        <androidx.constraintlayout.widget.ConstraintLayout
             android:layout_width="match_parent"
-            android:layout_height="wrap_content">
+            android:layout_height="wrap_content"
+            android:paddingVertical="16dp">
 
             <!-- SELECCIÓN (centrado) -->
             <LinearLayout
                 android:id="@+id/selectionBlock"
-                android:layout_width="match_parent"
+                android:padding="20dp"
+                android:background="@drawable/startup_panel_glass"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:gravity="center_horizontal"
                 android:visibility="gone"
-                android:layout_gravity="center">
+                app:layout_constraintWidth_max="440dp"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintTop_toTopOf="parent"
+                app:layout_constraintBottom_toBottomOf="parent">
 
                 <TextView
                     android:id="@+id/txtSelectPackage"
@@ -112,14 +120,21 @@
             <!-- PROGRESO + END SCREEN (centrado) -->
             <LinearLayout
                 android:id="@+id/centerBlock"
-                android:layout_width="match_parent"
+                android:padding="20dp"
+                android:background="@drawable/startup_panel_glass"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:gravity="center_horizontal"
-                android:layout_gravity="center">
+                app:layout_constraintWidth_max="440dp"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintTop_toTopOf="parent"
+                app:layout_constraintBottom_toBottomOf="parent">
 
                 <ProgressBar
                     android:id="@+id/pbOta"
+                    android:indeterminateTint="@color/bhm_on_photo_accent"
                     android:visibility="gone"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"/>
@@ -161,7 +176,7 @@
                         android:layout_height="6dp"
                         android:layout_marginTop="6dp"
                         android:max="100"
-                        app:indicatorColor="@color/primary"
+                        app:indicatorColor="@color/bhm_on_photo_accent"
                         app:trackColor="#55FFFFFF" />
 
                     <TextView
@@ -181,32 +196,45 @@
                         android:layout_height="6dp"
                         android:layout_marginTop="6dp"
                         android:max="100"
-                        app:indicatorColor="@color/secondary"
+                        app:indicatorColor="@color/bhm_on_photo_success"
                         app:trackColor="#55FFFFFF" />
                 </LinearLayout>
 
-                <!-- heli logo
-                <ImageView
-                    android:id="@+id/imgBrandIcon"
-                    android:layout_width="220dp"
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnDownloadInBackground"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:adjustViewBounds="true"
-                    android:src="@drawable/ic_uh60_front"
-                    android:contentDescription="@null"
-                    android:alpha="0.95"
-                    android:layout_marginBottom="12dp"/>
-                -->
+                    android:layout_marginTop="12dp"
+                    android:minHeight="48dp"
+                    android:text="@string/manual_background_action"
+                    android:textColor="@color/bhm_on_photo_link"
+                    android:visibility="gone"
+                    app:strokeColor="@color/bhm_on_photo_accent" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnCancelManualDownload"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:minHeight="48dp"
+                    android:text="@string/manual_background_cancel_and_enter"
+                    android:textAllCaps="false"
+                    android:textColor="@color/bhm_header_on"
+                    android:visibility="gone" />
 
                 <TextView
                     android:id="@+id/txtBrandTitle"
+                    android:accessibilityHeading="true"
                     android:visibility="gone"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="@string/blackhawk_nmaintenance"
                     android:textAlignment="center"
                     android:textStyle="bold"
-                    android:textSize="34sp"
-                    android:letterSpacing="0.12"
+                    android:textSize="30sp"
+                    android:letterSpacing="0.04"
                     android:textColor="@android:color/white"
                     android:layout_marginTop="8dp"
                     android:shadowColor="#D0000000"
@@ -214,25 +242,15 @@
                     android:shadowDx="0"
                     android:shadowDy="6"/>
 
-                <!-- Si en algún momento quieres usar un logo generado, agrega un ImageView así:
-                <ImageView
-                    android:id="@+id/imgBrand"
-                    android:visibility="gone"
-                    android:layout_width="240dp"
-                    android:layout_height="120dp"
-                    android:adjustViewBounds="true"
-                    android:contentDescription="@null"
-                    android:src="@drawable/brand_blackhawk_maintenance" />
-                -->
-
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnEnter"
+                    app:iconTint="@android:color/white"
+                    android:minHeight="54dp"
                     android:layout_width="match_parent"
-                    android:layout_height="54dp"
+                    android:layout_height="wrap_content"
                     android:text="@string/entrar"
                     android:visibility="gone"
                     android:layout_marginTop="16dp"
-                    android:background="@drawable/btn_enter_tactical"
                     android:textColor="@android:color/white"
                     android:textStyle="bold"
                     android:textSize="16sp"
@@ -240,7 +258,7 @@
                     app:iconPadding="10dp"
                     app:iconGravity="textStart"/>
             </LinearLayout>
-        </FrameLayout>
+        </androidx.constraintlayout.widget.ConstraintLayout>
     </ScrollView>
 
 </androidx.constraintlayout.widget.ConstraintLayout>

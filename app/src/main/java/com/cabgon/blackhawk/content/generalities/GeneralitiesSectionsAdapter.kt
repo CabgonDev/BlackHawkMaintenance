@@ -5,6 +5,7 @@ import android.view.ViewGroup
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
+import com.cabgon.blackhawk.R
 import com.cabgon.blackhawk.databinding.ItemGeneralitySectionBinding
 
 class GeneralitiesSectionsAdapter(
@@ -25,9 +26,10 @@ class GeneralitiesSectionsAdapter(
 
             val tables = item.blocks.count { it is GeneralitiesTableBlock }
             val rows = item.blocks.filterIsInstance<GeneralitiesTableBlock>().sumOf { it.rows.size }
-            val tablesLabel = if (tables == 1) "1 tabla" else "$tables tablas"
-            val rowsLabel = if (rows == 1) "1 fila" else "$rows filas"
-            b.txtMeta.text = "$tablesLabel · $rowsLabel"
+            val context = b.root.context
+            val tablesLabel = context.resources.getQuantityString(R.plurals.generalities_section_tables, tables, tables)
+            val rowsLabel = context.resources.getQuantityString(R.plurals.generalities_section_rows, rows, rows)
+            b.txtMeta.text = context.getString(R.string.ui_join_with_dot, tablesLabel, rowsLabel)
 
             b.root.setOnClickListener { onClick(item) }
         }

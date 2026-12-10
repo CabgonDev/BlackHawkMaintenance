@@ -40,6 +40,7 @@
 
         <!-- HS TOTALES -->
         <EditText
+            android:importantForAutofill="no"
             android:id="@+id/etHsTotales"
             android:hint="@string/hs_totales"
             android:inputType="numberDecimal"
@@ -78,6 +79,8 @@
             android:layout_marginBottom="8dp" />
 
         <EditText
+            android:inputType="textPersonName|textCapWords"
+            android:importantForAutofill="no"
             android:id="@+id/etSupervisorName"
             android:hint="@string/nombre_completo"
             android:layout_width="match_parent"
@@ -85,6 +88,8 @@
             android:layout_marginBottom="8dp" />
 
         <EditText
+            android:inputType="textCapCharacters|textNoSuggestions"
+            android:importantForAutofill="no"
             android:id="@+id/etSupervisorMatricula"
             android:hint="@string/matr_cula"
             android:layout_width="match_parent"

@@ -109,9 +109,9 @@ class PdfViewerActivity : AppCompatActivity() {
             if (viewerFragment != null) {
                 lifecycleScope.launch {
                     try {
-                        localPdfFile = withContext(Dispatchers.IO) {
+                        val (manual, cached) = withContext(Dispatchers.IO) {
                             val manual = resolvedManual(assetPath)
-                            ManualCache.getVerifiedLocalIfExists(
+                            manual to ManualCache.getVerifiedLocalIfExists(
                                 this@PdfViewerActivity,
                                 manual?.id ?: sha1(assetPath),
                                 manual?.localRelativePath ?: assetPath,
@@ -119,6 +119,8 @@ class PdfViewerActivity : AppCompatActivity() {
                                 manual?.sha256
                             )
                         }
+                        showResolvedTitle(manual)
+                        localPdfFile = cached
                         if (localPdfFile == null) showCacheOpenFailure()
                     } catch (cancelled: CancellationException) {
                         throw cancelled
@@ -138,6 +140,7 @@ class PdfViewerActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 val manual = withContext(Dispatchers.IO) { resolvedManual(assetPath) }
+                showResolvedTitle(manual)
                 val resolvedId = manual?.id ?: manualId
                 val resolvedPath = manual?.localRelativePath ?: assetPath
                 val cached = withContext(Dispatchers.IO) {
@@ -423,13 +426,15 @@ class PdfViewerActivity : AppCompatActivity() {
                     manualId = manual?.id ?: manualId,
                     remotePath = assetPath,
                     localRelativePath = manual?.localRelativePath ?: assetPath,
-                    titleForUi = assetPath.substringAfterLast('/'),
+                    titleForUi = binding.toolbar.title.toString(),
                     emit = { event ->
                         if (event is ManualUpdateManager.Event.Downloading) {
                             val percent = (event.progress01 * 100f).toInt().coerceIn(0, 100)
                             progress.isIndeterminate = false
                             progress.progress = percent
-                            message.text = "${getString(R.string.descargando_manual)} $percent%"
+                            message.text = getString(
+                                R.string.pdf_viewer_download_progress, getString(R.string.descargando_manual), percent
+                            )
                         }
                     }
                 )
@@ -449,6 +454,10 @@ class PdfViewerActivity : AppCompatActivity() {
                 dialog.dismiss()
             }
         }
+    }
+
+    private fun showResolvedTitle(manual: ManualMeta?) {
+        manual?.title?.trim()?.takeIf(String::isNotBlank)?.let { binding.toolbar.title = it }
     }
 
     private fun resolvedManual(path: String): ManualMeta? =

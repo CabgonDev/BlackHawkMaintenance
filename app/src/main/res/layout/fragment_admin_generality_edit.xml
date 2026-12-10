@@ -18,6 +18,7 @@
             android:textAppearance="?attr/textAppearanceBodySmall"/>
 
         <EditText
+            android:importantForAutofill="no"
             android:id="@+id/edtTitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -26,6 +27,7 @@
             android:inputType="textCapSentences" />
 
         <EditText
+            android:importantForAutofill="no"
             android:id="@+id/edtOrder"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -34,6 +36,7 @@
             android:inputType="number" />
 
         <EditText
+            android:importantForAutofill="no"
             android:id="@+id/edtTableTitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -47,14 +50,18 @@
             android:orientation="horizontal"
             android:layout_marginTop="10dp">
 
-            <Button
+            <com.google.android.material.button.MaterialButton
+                style="@style/Widget.Material3.Button.TextButton"
+                android:minHeight="48dp"
                 android:id="@+id/btnCols2"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:text="@string/layout_2_columnas"/>
 
-            <Button
+            <com.google.android.material.button.MaterialButton
+                style="@style/Widget.Material3.Button.TextButton"
+                android:minHeight="48dp"
                 android:id="@+id/btnCols3"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
@@ -64,6 +71,8 @@
         </LinearLayout>
 
         <EditText
+            android:inputType="textCapSentences"
+            android:importantForAutofill="no"
             android:id="@+id/edtCol1"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -71,6 +80,8 @@
             android:hint="@string/layout_columna_1" />
 
         <EditText
+            android:inputType="textCapSentences"
+            android:importantForAutofill="no"
             android:id="@+id/edtCol2"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -84,6 +95,8 @@
             android:orientation="vertical">
 
             <EditText
+                android:inputType="textCapSentences"
+                android:importantForAutofill="no"
                 android:id="@+id/edtCol3"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

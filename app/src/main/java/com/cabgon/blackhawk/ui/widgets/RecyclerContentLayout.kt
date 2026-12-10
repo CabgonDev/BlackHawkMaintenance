@@ -7,6 +7,8 @@ import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import androidx.core.view.isNotEmpty
+import androidx.core.view.isVisible
 import androidx.recyclerview.widget.ConcatAdapter
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -69,7 +71,7 @@ class RecyclerContentLayout @JvmOverloads constructor(
         removeView(content)
         sourceList = list
         body = adapter
-        bodyVisible = list.visibility == View.VISIBLE
+        bodyVisible = list.isVisible
         val manager = list.layoutManager
         list.adapter = null
         list.layoutManager = null
@@ -77,7 +79,7 @@ class RecyclerContentLayout @JvmOverloads constructor(
         list.layoutParams = list.layoutParams.apply { width = 0; height = 0 }
         val concat = ConcatAdapter(StaticAdapter(content))
         if (bodyVisible) concat.addAdapter(adapter)
-        if (footer.childCount > 0) concat.addAdapter(StaticAdapter(footer))
+        if (footer.isNotEmpty()) concat.addAdapter(StaticAdapter(footer))
         combined = concat
         addView(RecyclerView(context).apply {
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)

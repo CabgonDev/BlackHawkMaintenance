@@ -1,12 +1,16 @@
 package com.cabgon.blackhawk.data
 
 import android.content.Context
-import android.content.SharedPreferences
-import android.os.Build
+import androidx.core.content.edit
+import com.cabgon.blackhawk.content.releases.ContentReleaseStore
+import com.cabgon.blackhawk.data.PackageManager.Pkg
+import com.cabgon.blackhawk.manuals.update.ManualCatalogStore
 import com.cabgon.blackhawk.util.AppLog
+import com.cabgon.blackhawk.util.DownloadedFileCommit
 import io.requery.android.database.sqlite.SQLiteDatabase
 import java.io.Closeable
 import java.io.File
+import java.util.Locale
 
 data class SikorskyPartHit(
     val manualKey: String,
@@ -17,104 +21,77 @@ data class SikorskyPartHit(
     val partNumber: String?,
     val nsn: String?,
     val description: String?,
-    val score: Double? = null
+    val score: Double? = null,
+    val manualTitle: String? = null,
+    val sourceRowId: Long? = null,
+    val figureLabel: String? = null,
+    val item: String? = null
 )
 
-class SikorskyPartsIndex(private val db: SQLiteDatabase) : Closeable {
+/** The existing search contract, with a separate bundled database for each package. */
+class SikorskyPartsIndex(
+    private val db: SQLiteDatabase,
+    private val pkg: Pkg = Pkg.SIKORSKY
+) : Closeable {
 
+    // Searches and closing share the same lock so view teardown never closes an active cursor.
+    @Synchronized
     fun search(query: String, limit: Int = 25): List<SikorskyPartHit> {
         val raw = query.trim()
-        if (raw.isBlank()) return emptyList()
-
-        // ✅ Regla establecida: mínimo 3 alfanuméricos
-        val alphaNumCount = raw.count { it.isLetterOrDigit() }
-        if (alphaNumCount < 3) return emptyList()
+        if (raw.count { it.isLetterOrDigit() } < 3 || limit <= 0) return emptyList()
 
         val norm = normalizePn(raw)
-        val upper = raw.uppercase()
-
+        val upper = raw.uppercase(Locale.ROOT)
         if (norm.isNotBlank()) {
-            val exact = queryExact(norm, limit)
-            if (exact.isNotEmpty()) return exact
+            queryExact(norm, limit).takeIf { it.isNotEmpty() }?.let { return it }
         }
-
-        val like = queryLike(norm, upper, limit)
-        if (like.isNotEmpty()) return like
-
+        queryLike(norm, upper, limit).takeIf { it.isNotEmpty() }?.let { return it }
         return queryFts(raw, norm, limit)
     }
 
-    private fun queryExact(pnNorm: String, limit: Int): List<SikorskyPartHit> {
-        val sql = """
-            SELECT manual, page, fig, cagec, pn_raw, nsn, desc
-            FROM parts
-            WHERE pn_norm = ?
-            ORDER BY manual, page
-            LIMIT ?
-        """.trimIndent()
-
-        val hits = mutableListOf<SikorskyPartHit>()
-        db.rawQuery(sql, arrayOf(pnNorm, limit.toString())).use { c ->
-            while (c.moveToNext()) {
-                val manualKey = c.getString(0)
-                val asset = manualKeyToAssetPath(manualKey) ?: continue
-                hits += SikorskyPartHit(
-                    manualKey = manualKey,
-                    assetPath = asset,
-                    page = c.getInt(1),
-                    fig = c.getIntOrNull(2),
-                    cagec = c.getStringOrNull(3),
-                    partNumber = c.getStringOrNull(4),
-                    nsn = c.getStringOrNull(5),
-                    description = c.getStringOrNull(6),
-                    score = null
-                )
-            }
-        }
-        return hits
+    private fun projection(score: String = "NULL"): String = buildString {
+        append("p.manual, p.page, p.fig, p.cagec, p.pn_raw, p.nsn, p.desc, $score AS sc, p.id")
+        append(if (pkg == Pkg.IADS) {
+            ", m.wp, m.title, m.pages, p.fig_label, p.item"
+        } else {
+            ", NULL, NULL, NULL, NULL, NULL"
+        })
     }
 
-    private fun queryLike(pnNorm: String, rawUpper: String, limit: Int): List<SikorskyPartHit> {
-        val (sql, args) = if (pnNorm.isNotBlank()) {
-            """
-                SELECT manual, page, fig, cagec, pn_raw, nsn, desc
-                FROM parts
-                WHERE (pn_norm LIKE '%' || ? || '%')
-                   OR (pn_raw  LIKE '%' || ? || '%')
-                   OR (nsn     LIKE '%' || ? || '%')
-                ORDER BY manual, page
-                LIMIT ?
-            """.trimIndent() to arrayOf(pnNorm, rawUpper, rawUpper, limit.toString())
-        } else {
-            """
-                SELECT manual, page, fig, cagec, pn_raw, nsn, desc
-                FROM parts
-                WHERE (pn_raw  LIKE '%' || ? || '%')
-                   OR (nsn     LIKE '%' || ? || '%')
-                ORDER BY manual, page
-                LIMIT ?
-            """.trimIndent() to arrayOf(rawUpper, rawUpper, limit.toString())
-        }
+    private fun manualJoin(): String =
+        if (pkg == Pkg.IADS) "JOIN manuals m ON m.manual = p.manual" else ""
 
-        val hits = mutableListOf<SikorskyPartHit>()
-        db.rawQuery(sql, args).use { c ->
-            while (c.moveToNext()) {
-                val manualKey = c.getString(0)
-                val asset = manualKeyToAssetPath(manualKey) ?: continue
-                hits += SikorskyPartHit(
-                    manualKey = manualKey,
-                    assetPath = asset,
-                    page = c.getInt(1),
-                    fig = c.getIntOrNull(2),
-                    cagec = c.getStringOrNull(3),
-                    partNumber = c.getStringOrNull(4),
-                    nsn = c.getStringOrNull(5),
-                    description = c.getStringOrNull(6),
-                    score = null
-                )
-            }
+    private fun queryExact(pnNorm: String, limit: Int): List<SikorskyPartHit> = queryHits(
+        """
+            SELECT ${projection()}
+            FROM parts p ${manualJoin()}
+            WHERE p.pn_norm = ?
+            ORDER BY p.manual, p.page, p.id
+            LIMIT ?
+        """.trimIndent(),
+        arrayOf(pnNorm, limit.toString())
+    )
+
+    private fun queryLike(pnNorm: String, rawUpper: String, limit: Int): List<SikorskyPartHit> {
+        val conditions = if (pnNorm.isNotBlank()) {
+            "(p.pn_norm LIKE '%' || ? || '%') OR (p.pn_raw LIKE '%' || ? || '%') OR (p.nsn LIKE '%' || ? || '%')"
+        } else {
+            "(p.pn_raw LIKE '%' || ? || '%') OR (p.nsn LIKE '%' || ? || '%')"
         }
-        return hits
+        val args = if (pnNorm.isNotBlank()) {
+            arrayOf(pnNorm, rawUpper, rawUpper, limit.toString())
+        } else {
+            arrayOf(rawUpper, rawUpper, limit.toString())
+        }
+        return queryHits(
+            """
+                SELECT ${projection()}
+                FROM parts p ${manualJoin()}
+                WHERE $conditions
+                ORDER BY p.manual, p.page, p.id
+                LIMIT ?
+            """.trimIndent(), args
+        )
     }
 
     private fun queryFts(raw: String, norm: String, limit: Int): List<SikorskyPartHit> {
@@ -124,149 +101,158 @@ class SikorskyPartsIndex(private val db: SQLiteDatabase) : Closeable {
             .trim()
         if (safeRaw.isBlank()) return emptyList()
 
-        val tokens = safeRaw
-            .split(Regex("[\\s/\\\\:_-]+"))
-            .map { it.trim() }
-            .filter { it.isNotBlank() }
-            .take(8)
-
-        val esc = { s: String -> s.replace("\"", "\"\"") }
-
-        val queries = mutableListOf<String>()
-        if (norm.isNotBlank()) queries += "\"${esc(norm)}\""
-        if (tokens.isNotEmpty()) queries += tokens.take(6).joinToString(" AND ") { "\"${esc(it)}\"" }
-
+        val tokens = safeRaw.split(Regex("[\\s/\\\\:_-]+"))
+            .map(String::trim).filter(String::isNotBlank).take(6)
+        val quote = { value: String -> "\"${value.replace("\"", "\"\"")}\"" }
+        val queries = buildList {
+            if (norm.isNotBlank()) add(quote(norm))
+            if (tokens.isNotEmpty()) add(tokens.joinToString(" AND ", transform = quote))
+        }
         val sql = """
-            SELECT p.manual,
-                   p.page,
-                   p.fig,
-                   p.cagec,
-                   p.pn_raw,
-                   p.nsn,
-                   p.desc,
-                   bm25(parts_fts) AS sc
+            SELECT ${projection("bm25(parts_fts)")}
             FROM parts_fts
             JOIN parts p ON p.id = parts_fts.rowid
+            ${manualJoin()}
             WHERE parts_fts MATCH ?
-            ORDER BY sc
+            ORDER BY sc, p.manual, p.page, p.id
             LIMIT ?
         """.trimIndent()
-
-        for (q in queries.distinct()) {
-            val hits = mutableListOf<SikorskyPartHit>()
-            try {
-                db.rawQuery(sql, arrayOf(q, limit.toString())).use { c ->
-                    while (c.moveToNext()) {
-                        val manualKey = c.getString(0)
-                        val asset = manualKeyToAssetPath(manualKey) ?: continue
-                        hits += SikorskyPartHit(
-                            manualKey = manualKey,
-                            assetPath = asset,
-                            page = c.getInt(1),
-                            fig = c.getIntOrNull(2),
-                            cagec = c.getStringOrNull(3),
-                            partNumber = c.getStringOrNull(4),
-                            nsn = c.getStringOrNull(5),
-                            description = c.getStringOrNull(6),
-                            score = c.getDoubleOrNull(7)
-                        )
-                    }
-                }
-            } catch (error: Exception) {
-                AppLog.d(TAG, "Sikorsky part query failed", error)
-            }
-            if (hits.isNotEmpty()) return hits
+        for (query in queries.distinct()) {
+            queryHits(sql, arrayOf(query, limit.toString())).takeIf { it.isNotEmpty() }?.let { return it }
         }
-
         return emptyList()
     }
 
+    private fun queryHits(sql: String, args: Array<String>): List<SikorskyPartHit> = buildList {
+        db.rawQuery(sql, args).use { cursor ->
+            while (cursor.moveToNext()) {
+                val manualKey = cursor.getString(0)
+                val page = cursor.getInt(1)
+                val path = when (pkg) {
+                    Pkg.SIKORSKY -> manualKeyToAssetPath(manualKey)
+                    Pkg.IADS -> manualKey.takeIf {
+                        safeManualLogicalPath(Pkg.IADS, it) && page in 1..cursor.getInt(11)
+                    }
+                } ?: continue
+                val wp = cursor.getStringOrNull(9)?.trim().orEmpty()
+                val title = cursor.getStringOrNull(10)?.trim().orEmpty()
+                val label = if (pkg == Pkg.IADS) {
+                    listOfNotNull(wp.takeIf(String::isNotBlank)?.let { "WP $it" }, title.takeIf(String::isNotBlank))
+                        .joinToString(" · ").ifBlank { null }
+                } else null
+                add(SikorskyPartHit(
+                    manualKey = manualKey,
+                    assetPath = path,
+                    page = page,
+                    fig = cursor.getIntOrNull(2),
+                    cagec = cursor.getStringOrNull(3),
+                    partNumber = cursor.getStringOrNull(4),
+                    nsn = cursor.getStringOrNull(5),
+                    description = cursor.getStringOrNull(6),
+                    score = cursor.getDoubleOrNull(7),
+                    sourceRowId = cursor.getLong(8),
+                    manualTitle = label,
+                    figureLabel = cursor.getStringOrNull(12),
+                    item = cursor.getStringOrNull(13)
+                ))
+            }
+        }
+    }
+
+    @Synchronized
     override fun close() {
-        runCatching { db.close() }
+        db.close()
     }
 
     companion object {
         private const val TAG = "SikorskyPartsIndex"
-        private const val ASSET_DB_PATH = "sikorsky/index/sikorsky_parts_index.db"
-        private const val TARGET_FILE_NAME = "sikorsky_parts_index.db"
-
-        private const val PREFS_NAME = "sikorsky_parts_index_prefs"
         private const val KEY_LAST_VERSION_CODE = "last_version_code"
         private const val KEY_LAST_INDEX_REVISION = "last_index_revision"
-        private const val INDEX_REVISION = 2L
 
-        fun openFromAssets(ctx: Context): SikorskyPartsIndex {
-            val target = File(ctx.filesDir, TARGET_FILE_NAME)
+        @Synchronized
+        fun openFromAssets(ctx: Context, pkg: Pkg = Pkg.SIKORSKY): SikorskyPartsIndex {
+            ContentReleaseStore(ctx.filesDir).active(pkg)?.let { release ->
+                return openValidated(release.partsIndex, pkg)
+            }
+            val packageName = pkg.name.lowercase(Locale.ROOT)
+            val fileName = "${packageName}_parts_index.db"
+            val target = File(ctx.filesDir, fileName)
+            val prefs = ctx.getSharedPreferences("${packageName}_parts_index_prefs", Context.MODE_PRIVATE)
+            val versionCode = getVersionCode(ctx)
+            val revision = if (pkg == Pkg.SIKORSKY) 2L else 1L
+            val shouldRefresh = prefs.getLong(KEY_LAST_VERSION_CODE, -1L) != versionCode ||
+                prefs.getLong(KEY_LAST_INDEX_REVISION, -1L) != revision
 
-            val prefs: SharedPreferences =
-                ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-
-            val currentVersionCode = getVersionCode(ctx)
-            val lastVersionCode = prefs.getLong(KEY_LAST_VERSION_CODE, -1L)
-            val lastIndexRevision = prefs.getLong(KEY_LAST_INDEX_REVISION, -1L)
-
-            val shouldRefresh =
-                lastVersionCode != currentVersionCode || lastIndexRevision != INDEX_REVISION
-
-            if (!target.exists() || shouldRefresh) {
-                runCatching { target.delete() }
-                ctx.assets.open(ASSET_DB_PATH).use { input ->
-                    target.outputStream().use { output -> input.copyTo(output) }
+            DownloadedFileCommit.recover(target)
+            if (target.isFile && !shouldRefresh) {
+                try {
+                    return openValidated(target, pkg)
+                } catch (error: Exception) {
+                    AppLog.w(TAG, "Retained parts index is unavailable; restoring bundled content", error)
                 }
-                prefs.edit()
-                    .putLong(KEY_LAST_VERSION_CODE, currentVersionCode)
-                    .putLong(KEY_LAST_INDEX_REVISION, INDEX_REVISION)
-                    .apply()
             }
 
-            val db = SQLiteDatabase.openDatabase(
-                target.absolutePath,
-                null,
-                SQLiteDatabase.OPEN_READONLY
-            )
-            return SikorskyPartsIndex(db)
+            val part = File.createTempFile("$fileName.", ".part", ctx.filesDir)
+            try {
+                ctx.assets.open("$packageName/index/$fileName").use { input ->
+                    part.outputStream().use { output -> input.copyTo(output) }
+                }
+                openValidated(part, pkg).close()
+                DownloadedFileCommit.commit(part, target)
+                prefs.edit {
+                    putLong(KEY_LAST_VERSION_CODE, versionCode)
+                    putLong(KEY_LAST_INDEX_REVISION, revision)
+                }
+            } finally {
+                part.delete()
+            }
+            return openValidated(target, pkg)
         }
 
-        fun normalizePn(input: String): String {
-            val t = input.trim().uppercase()
-            val sb = StringBuilder(t.length)
-            for (ch in t) {
-                if (ch in 'A'..'Z' || ch in '0'..'9') sb.append(ch)
+        private fun openValidated(file: File, pkg: Pkg): SikorskyPartsIndex {
+            val db = SQLiteDatabase.openDatabase(file.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
+            try {
+                val index = SikorskyPartsIndex(db, pkg)
+                // Prepare actual queries so incompatible columns or FTS implementations fail at open time.
+                db.rawQuery("SELECT ${index.projection()} FROM parts p ${index.manualJoin()} LIMIT 1", null)
+                    .use { it.moveToFirst() }
+                db.rawQuery(
+                    "SELECT p.id, bm25(parts_fts) FROM parts_fts JOIN parts p ON p.id = parts_fts.rowid WHERE parts_fts MATCH ? LIMIT 1",
+                    arrayOf("\"indexvalidation\"")
+                ).use { it.moveToFirst() }
+                return index
+            } catch (error: Exception) {
+                db.close()
+                throw error
             }
-            return sb.toString()
+        }
+
+        fun normalizePn(input: String): String = buildString {
+            input.trim().uppercase(Locale.ROOT).forEach { ch ->
+                if (ch in 'A'..'Z' || ch in '0'..'9') append(ch)
+            }
         }
 
         private fun manualKeyToAssetPath(key: String): String? {
-            return when (key.lowercase()) {
-                "maintenance_repair_parts_and_special" ->
-                    "sikorsky/manuals/MAINTENANCE REPAIR PARTS AND SPECIAL.pdf"
-                "avionics_repair_parts_and_special" ->
-                    "sikorsky/manuals/AVIONICS REPAIR PARTS AND SPECIAL.pdf"
-                "tm55_2835_208_23p" ->
-                    "sikorsky/manuals/tm55-2835-208-23p.pdf"
-                else -> null
+            return when (key.lowercase(Locale.ROOT)) {
+                "maintenance_repair_parts_and_special" -> "sikorsky/manuals/MAINTENANCE REPAIR PARTS AND SPECIAL.pdf"
+                "avionics_repair_parts_and_special" -> "sikorsky/manuals/AVIONICS REPAIR PARTS AND SPECIAL.pdf"
+                "tm55_2835_208_23p" -> "sikorsky/manuals/tm55-2835-208-23p.pdf"
+                else -> key.takeIf { safeManualLogicalPath(Pkg.SIKORSKY, it) }
             }
         }
 
+        private fun safeManualLogicalPath(pkg: Pkg, path: String): Boolean =
+            path.endsWith(".pdf", ignoreCase = true) &&
+                runCatching { ManualCatalogStore.packageFor(path) == pkg }.getOrDefault(false)
+
         private fun getVersionCode(ctx: Context): Long {
-            val pm = ctx.packageManager
-            val pkg = ctx.packageName
-            val pi = pm.getPackageInfo(pkg, 0)
-            return if (Build.VERSION.SDK_INT >= 28) {
-                pi.longVersionCode
-            } else {
-                @Suppress("DEPRECATION")
-                pi.versionCode.toLong()
-            }
+            val info = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
+            return info.longVersionCode
         }
     }
 }
 
-private fun android.database.Cursor.getStringOrNull(i: Int): String? =
-    if (isNull(i)) null else getString(i)
-
-private fun android.database.Cursor.getIntOrNull(i: Int): Int? =
-    if (isNull(i)) null else getInt(i)
-
-private fun android.database.Cursor.getDoubleOrNull(i: Int): Double? =
-    if (isNull(i)) null else getDouble(i)
+private fun android.database.Cursor.getStringOrNull(i: Int): String? = if (isNull(i)) null else getString(i)
+private fun android.database.Cursor.getIntOrNull(i: Int): Int? = if (isNull(i)) null else getInt(i)
+private fun android.database.Cursor.getDoubleOrNull(i: Int): Double? = if (isNull(i)) null else getDouble(i)

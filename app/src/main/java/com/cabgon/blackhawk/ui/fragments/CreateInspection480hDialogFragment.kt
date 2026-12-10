@@ -2,7 +2,6 @@ package com.cabgon.blackhawk.ui.fragments
 
 import android.app.Dialog
 import android.os.Bundle
-import android.view.LayoutInflater
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
@@ -30,8 +29,7 @@ class CreateInspection480hDialogFragment : DialogFragment() {
     private var createdAt: Long = 0L
 
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
-        val inflater = LayoutInflater.from(requireContext())
-        val view = inflater.inflate(R.layout.dialog_create_inspection_480h, null, false)
+        val view = layoutInflater.inflate(R.layout.dialog_create_inspection_480h, null, false)
 
         // Vistas
         tvDateTime = view.findViewById(R.id.tvDateTime)

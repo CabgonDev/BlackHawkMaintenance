@@ -5,8 +5,10 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.core.widget.doAfterTextChanged
 import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.cabgon.blackhawk.data.PackageManager
@@ -15,6 +17,12 @@ import com.cabgon.blackhawk.databinding.ItemManualBinding
 import com.cabgon.blackhawk.manuals.update.ManualCatalogStore
 import com.cabgon.blackhawk.ui.pdf.PdfViewerActivity
 import com.cabgon.blackhawk.util.Prefs
+import com.cabgon.blackhawk.util.AppLog
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class ManualsFragment : Fragment() {
 
@@ -23,6 +31,8 @@ class ManualsFragment : Fragment() {
 
     private lateinit var manualsAdapter: ManualsAdapter
     private var manuals: List<PackageManager.ManualMeta> = emptyList()
+    private var visibleManuals: List<PackageManager.ManualMeta> = emptyList()
+    private var catalogJob: Job? = null
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -44,27 +54,45 @@ class ManualsFragment : Fragment() {
             setHasFixedSize(true)
         }
 
-        renderHeader(currentPackage())
+        b.edtManualFilter.doAfterTextChanged { editable ->
+            applyFilter(editable?.toString().orEmpty())
+        }
         reloadManuals()
     }
 
     override fun onResume() {
         super.onResume()
         if (::manualsAdapter.isInitialized) {
-            renderHeader(currentPackage())
             reloadManuals()
         }
     }
 
     private fun reloadManuals() {
         if (_b == null) return
+        catalogJob?.cancel()
         val pkgEnum = currentPackage()
-        // Android can restore this fragment before MainActivity replaces an
-        // unavailable section. Do not load the full WP catalogue into its UI.
-        manuals = if (pkgEnum == PackageManager.Pkg.IADS) emptyList()
-            else ManualCatalogStore.resolveManuals(requireContext(), pkgEnum)
+        val viewBinding = b
+        val fragmentContext = requireContext()
+        catalogJob = viewLifecycleOwner.lifecycleScope.launch {
+            val loaded = try {
+                withContext(Dispatchers.IO) { ManualCatalogStore.resolveManuals(fragmentContext, pkgEnum) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                AppLog.w("Manuals", "The installed manual catalog is unavailable", error)
+                emptyList()
+            }
+            if (_b !== viewBinding || currentPackage() != pkgEnum) return@launch
+            manuals = loaded
+            applyFilter(viewBinding.edtManualFilter.text?.toString().orEmpty())
+        }
+    }
+
+    private fun applyFilter(query: String) {
+        if (_b == null || !::manualsAdapter.isInitialized) return
+        visibleManuals = ManualsFilter.filter(manuals, query)
         manualsAdapter.notifyDataSetChanged()
-        renderHeader(pkgEnum)
+        renderHeader(currentPackage())
         renderEmptyState()
     }
 
@@ -85,17 +113,38 @@ class ManualsFragment : Fragment() {
         b.txtManualsTitle.text = title
         b.txtManualsPackage.text = badge
         b.txtManualsSubtitle.text = subtitle
-        b.txtManualsCount.text = resources.getQuantityString(
-            com.cabgon.blackhawk.R.plurals.manuals_count,
-            manuals.size,
-            manuals.size
-        )
+        val query = b.edtManualFilter.text?.toString().orEmpty()
+        b.txtManualsCount.text = if (query.isBlank()) {
+            resources.getQuantityString(
+                com.cabgon.blackhawk.R.plurals.manuals_count,
+                visibleManuals.size,
+                visibleManuals.size
+            )
+        } else {
+            resources.getQuantityString(
+                com.cabgon.blackhawk.R.plurals.manuals_filtered_count,
+                manuals.size,
+                visibleManuals.size,
+                manuals.size
+            )
+        }
     }
 
     private fun renderEmptyState() {
-        val isEmpty = manuals.isEmpty()
+        val isEmpty = visibleManuals.isEmpty()
         b.cardManualsEmpty.isVisible = isEmpty
         b.rvManuals.isVisible = !isEmpty
+        if (isEmpty) {
+            val noMatches = manuals.isNotEmpty()
+            b.txtManualsEmptyTitle.setText(
+                if (noMatches) com.cabgon.blackhawk.R.string.manuals_filter_no_matches
+                else com.cabgon.blackhawk.R.string.layout_no_hay_manuales_disponibles
+            )
+            b.txtManualsEmptyBody.setText(
+                if (noMatches) com.cabgon.blackhawk.R.string.manuals_filter_no_matches_body
+                else com.cabgon.blackhawk.R.string.layout_manuals_revisa_el_paquete_seleccionado_o_sincroniza_el
+            )
+        }
     }
 
     private fun currentPackage(): PackageManager.Pkg {
@@ -117,7 +166,7 @@ class ManualsFragment : Fragment() {
         }
 
         override fun onBindViewHolder(holder: ManualVH, position: Int) {
-            val meta = manuals[position]
+            val meta = visibleManuals[position]
             val ctx = holder.b.root.context
 
             val manualKey = meta.id
@@ -139,13 +188,17 @@ class ManualsFragment : Fragment() {
             }
         }
 
-        override fun getItemCount(): Int = manuals.size
+        override fun getItemCount(): Int = visibleManuals.size
     }
 
     class ManualVH(val b: ItemManualBinding) : RecyclerView.ViewHolder(b.root)
 
     override fun onDestroyView() {
+        catalogJob?.cancel()
+        catalogJob = null
         super.onDestroyView()
+        manuals = emptyList()
+        visibleManuals = emptyList()
         _b = null
     }
 }

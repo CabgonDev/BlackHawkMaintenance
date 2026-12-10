@@ -2,41 +2,35 @@
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/drawerLayout"
-    android:background="@color/primary"
+    android:background="@color/bhm_header_start"
     app:drawerLayoutStyle="@style/Widget.Material3.DrawerLayout"
     android:layout_width="match_parent" android:layout_height="match_parent">
 
     <LinearLayout
         android:id="@+id/mainContent"
-        android:background="@color/primary"
+        android:background="@color/bhm_header_start"
         android:orientation="vertical"
         android:layout_width="match_parent" android:layout_height="match_parent">
 
         <androidx.appcompat.widget.Toolbar
             android:id="@+id/toolbar"
             android:layout_width="match_parent" android:layout_height="?attr/actionBarSize"
-            android:background="?attr/colorPrimary"
+            android:background="@color/bhm_header_start"
             android:theme="@style/ThemeOverlay.Material3.ActionBar"/>
 
         <FrameLayout
             android:id="@+id/fragmentContainer"
-            android:background="?attr/colorSurface"
+            android:background="@color/bhm_surface"
             android:layout_width="match_parent" android:layout_height="0dp"
             android:layout_weight="1"/>
     </LinearLayout>
 
-    <FrameLayout
-        android:id="@+id/drawerContent"
-        android:layout_width="320dp"
+    <com.google.android.material.navigation.NavigationView
+        android:id="@+id/navView"
+        style="@style/Widget.BlackHawk.Drawer"
+        android:layout_width="@dimen/bhm_drawer_width"
         android:layout_height="match_parent"
-        android:layout_gravity="start">
-
-        <com.google.android.material.navigation.NavigationView
-            android:id="@+id/navView"
-            style="@style/Widget.BlackHawk.Drawer"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            app:headerLayout="@layout/drawer_header_premium"
-            app:menu="@menu/drawer_menu" />
-    </FrameLayout>
+        android:layout_gravity="start"
+        app:headerLayout="@layout/drawer_header_premium"
+        app:menu="@menu/drawer_menu" />
 </androidx.drawerlayout.widget.DrawerLayout>

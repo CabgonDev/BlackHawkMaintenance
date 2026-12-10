@@ -1,9 +1,10 @@
 package com.cabgon.blackhawk.ui
 
+import android.Manifest
 import android.animation.ValueAnimator
 import android.content.Context
 import android.content.Intent
-import android.graphics.Matrix
+import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
@@ -11,19 +12,25 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
 import android.view.animation.AccelerateDecelerateInterpolator
-import android.widget.ImageView
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
-import androidx.core.view.doOnPreDraw
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.withResumed
 import com.cabgon.blackhawk.R
+import com.cabgon.blackhawk.ui.widgets.BackgroundSlideshow
 import com.cabgon.blackhawk.ai.await
 import com.cabgon.blackhawk.ai.update.AiUpdateManager
 import com.cabgon.blackhawk.ai.update.AppUpdateManager
+import com.cabgon.blackhawk.content.OfflineInventory
+import com.cabgon.blackhawk.content.releases.ContentReleaseStore
+import com.cabgon.blackhawk.content.releases.ContentReleaseUpdater
 import com.cabgon.blackhawk.data.PackageManager
-import com.cabgon.blackhawk.data.RAGIndex
 import com.cabgon.blackhawk.data.network.StartupNetworkReader
 import com.cabgon.blackhawk.data.network.StartupNetworkState
 import com.cabgon.blackhawk.data.network.StartupNetworkStatus
@@ -35,8 +42,6 @@ import com.cabgon.blackhawk.data.user.AuthMigrationCoordinator
 import com.cabgon.blackhawk.data.user.LoginFlowPolicy
 import com.cabgon.blackhawk.databinding.ActivityStartupBinding
 import com.cabgon.blackhawk.manuals.update.ManualUpdateManager
-import com.cabgon.blackhawk.manuals.update.ManualCatalogStore
-import com.cabgon.blackhawk.util.ManualCache
 import com.cabgon.blackhawk.util.Prefs
 import com.cabgon.blackhawk.util.SessionFlags
 import com.cabgon.blackhawk.util.DownloadProgressTracker
@@ -47,17 +52,17 @@ import com.google.firebase.firestore.Source
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
-import kotlin.math.roundToLong
-import kotlin.random.Random
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.coroutines.resume
 
@@ -67,6 +72,10 @@ class StartupActivity : AppCompatActivity() {
 
     private var readyToEnter = false
     private val downloadProgress = DownloadProgressTracker()
+    private var manualTransfer: ManualTransfer? = null
+    private val requestDownloadNotifications = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { minimizeWithDownload() }
     private var updateJob: Job? = null
     private var startupNetworkJob: Job? = null
     private var updateGeneration = 0
@@ -77,40 +86,12 @@ class StartupActivity : AppCompatActivity() {
     private var splashReleaseJob: Job? = null
     private var forceUpdateVerification = false
 
-    // Slideshow
-    private var slideJob: Job? = null
-    private var showingA = true
-    private var lastEffect: SlideEffect? = null
 
     private val db by lazy { FirebaseFirestore.getInstance() }
-
-    // Imágenes base
-    private val startupSlides = intArrayOf(
-        R.drawable.startup_01,
-        R.drawable.startup_02,
-        R.drawable.startup_03,
-        R.drawable.startup_04,
-        R.drawable.startup_05,
-        R.drawable.startup_06,
-        R.drawable.startup_07
-    )
-
-    private val recentSlideRes = mutableListOf<Int>()
-    private val recentEffectRes = mutableListOf<SlideEffect>()
-    private var lastSlideRes: Int? = null
 
     companion object {
         const val EXTRA_FORCE_SELECT_PKG = "force_select_pkg"
         const val EXTRA_FORCE_UPDATE_VERIFICATION = "force_update_verification"
-        const val SLIDE_DURATION_MS = 6500L
-        const val LEGACY_SLIDE_DURATION_MS = 3500L
-        const val FULL_PAN_MIN_DURATION_MS = 9_600L
-        const val FULL_PAN_MAX_DURATION_MS = 12_000L
-        const val FULL_PAN_TARGET_PX_PER_SECOND = 138f
-        const val FULL_PAN_MIN_TRAVEL_PX = 24f
-        const val RECENT_SLIDE_MEMORY = 2
-        const val RECENT_EFFECT_MEMORY = 2
-        const val FADE_MS = 650L
         const val MIN_SPLASH_DURATION_MS = 1150L
         const val SPLASH_CONTENT_HOLD_MS = 80L
         const val SPLASH_EXIT_ANIM_MS = 360L
@@ -121,32 +102,8 @@ class StartupActivity : AppCompatActivity() {
         const val STARTUP_NETWORK_MAX_ATTEMPTS = 3
         const val MIN_USABLE_STARTUP_DOWNLINK_KBPS = 512
         const val AI_UPDATE_TIMEOUT_MS = 120_000L
-        const val MANUAL_UPDATE_TIMEOUT_MS = 300_000L
         const val DOWNLOAD_PREFLIGHT_TIMEOUT_MS = 15_000L
-    }
-
-    private enum class SlideEffect {
-        ZOOM,
-        PAN_DIAGONAL_LR,
-        PAN_RL,
-        PAN_LR,
-        PAN_FULL_LR,
-        PAN_FULL_RL,
-        PAN_FULL_TB,
-        PAN_FULL_BT
-    }
-
-    private data class SlidePanBounds(
-        val scale: Float,
-        val minX: Float,
-        val maxX: Float,
-        val minY: Float,
-        val maxY: Float
-    ) {
-        val horizontalTravel: Float get() = maxX - minX
-        val verticalTravel: Float get() = maxY - minY
-        val centerX: Float get() = (minX + maxX) / 2f
-        val centerY: Float get() = (minY + maxY) / 2f
+        const val RELEASE_CHECK_TIMEOUT_MS = 60_000L
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -160,6 +117,10 @@ class StartupActivity : AppCompatActivity() {
 
         if (!launchingAfterAuthentication) {
             splashScreen.setOnExitAnimationListener { splashScreenViewProvider ->
+                if (!ValueAnimator.areAnimatorsEnabled()) {
+                    splashScreenViewProvider.remove()
+                    return@setOnExitAnimationListener
+                }
                 splashScreenViewProvider.view.animate()
                     .alpha(0f)
                     .scaleX(1.06f)
@@ -220,7 +181,15 @@ class StartupActivity : AppCompatActivity() {
         }
 
         val forceSelect = intent.getBooleanExtra(EXTRA_FORCE_SELECT_PKG, false)
-        if (SessionFlags.startupCompleted && !forceSelect) {
+        val transferId = savedInstanceState?.getString(ManualDownloadService.EXTRA_ID)
+            ?: intent.getStringExtra(ManualDownloadService.EXTRA_ID)
+        val selectedPackage = Prefs.getPackage(this)?.let { name ->
+            PackageManager.Pkg.entries.firstOrNull { it.name == name }
+        }
+        val existingTransfer = if (DeviceBindingStore(this).isBoundTo(currentUser.uid)) {
+            ManualDownloadService.find(currentUser.uid, selectedPackage, transferId)
+        } else null
+        if (SessionFlags.startupCompleted && !forceSelect && existingTransfer == null) {
             if (DeviceBindingStore(this).isBoundTo(currentUser.uid)) {
                 goMainDirectNoStartup()
             } else {
@@ -244,18 +213,8 @@ class StartupActivity : AppCompatActivity() {
         }
         setContentView(b.root)
         b.startupScroll.applySafeAreaPadding()
-        b.root.alpha = 0f
-
-        b.root.doOnPreDraw {
-            startBackgroundSlideshow()
-            if (b.root.alpha == 0f) {
-                b.root.animate()
-                    .alpha(1f)
-                    .setDuration(220L)
-                    .start()
-            }
-            scheduleSplashRelease()
-        }
+        lifecycle.addObserver(BackgroundSlideshow(b.imgBgA, b.imgBgB))
+        scheduleSplashRelease()
 
         showProgressUi("Validando acceso…")
 
@@ -263,7 +222,34 @@ class StartupActivity : AppCompatActivity() {
         b.btnSikorsky.isEnabled = false
         b.btnEnter.isEnabled = false
 
-        startStartupNetworkCheck(forceUpdateVerification, currentUser.uid)
+        b.btnDownloadInBackground.setOnClickListener {
+            val transfer = manualTransfer ?: return@setOnClickListener
+            if (transfer.state.value.success != null || transfer.state.value.cancelRequested) return@setOnClickListener
+            if (Build.VERSION.SDK_INT >= 33 &&
+                ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PERMISSION_GRANTED
+            ) {
+                requestDownloadNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                minimizeWithDownload()
+            }
+        }
+        b.btnCancelManualDownload.setOnClickListener {
+            val transfer = manualTransfer ?: return@setOnClickListener
+            if (FirebaseAuth.getInstance().currentUser?.uid == transfer.uid) {
+                transfer.requestCancellation()
+            }
+        }
+        if (existingTransfer != null) {
+            setEnterToMain()
+            updateJob = lifecycleScope.launch { observeManualTransfer(existingTransfer) }
+        } else {
+            startStartupNetworkCheck(forceUpdateVerification, currentUser.uid)
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        manualTransfer?.let { outState.putString(ManualDownloadService.EXTRA_ID, it.id) }
+        super.onSaveInstanceState(outState)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -397,10 +383,7 @@ class StartupActivity : AppCompatActivity() {
     private fun continueApprovedFlow(
         forceUpdateVerification: Boolean = false
     ) {
-        b.btnEnter.setOnClickListener {
-            if (!readyToEnter) return@setOnClickListener
-            goMain()
-        }
+        setEnterToMain()
 
         val forceSelect = intent.getBooleanExtra(EXTRA_FORCE_SELECT_PKG, false)
         val savedPkgName = Prefs.getPackage(this)
@@ -525,20 +508,15 @@ class StartupActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        slideJob?.cancel()
-        if (::b.isInitialized) {
-            cancelImageMatrixAnimator(b.imgBgA)
-            cancelImageMatrixAnimator(b.imgBgB)
-        }
         splashReleaseJob?.cancel()
         updateJob?.cancel()
         startupNetworkJob?.cancel()
         downloadProblemDialog?.dismiss()
     }
 
-    private fun goMain() {
+    private fun goMain(restorePdf: Boolean = true) {
         SessionFlags.startupCompleted = true
-        val restoreLastPdf = Prefs.getLastPdfState(this) != null
+        val restoreLastPdf = restorePdf && Prefs.getLastPdfState(this) != null
 
         val intent = Intent(this@StartupActivity, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
@@ -606,32 +584,17 @@ class StartupActivity : AppCompatActivity() {
         b.btnEnter.isEnabled = true
         b.btnEnter.text = getString(R.string.entrar)
 
-        b.txtBrandTitle.alpha = 0f
-        b.btnEnter.alpha = 0f
-
-        b.txtBrandTitle.animate().alpha(1f).setDuration(220).start()
-        b.btnEnter.animate().alpha(1f).setDuration(260).start()
-    }
-
-    private fun updateManualDownloadProgress(event: ManualUpdateManager.Event.Downloading) {
-        val itemCount = event.itemCount.coerceAtLeast(1)
-        val itemIndex = event.itemIndex.coerceIn(1, itemCount)
-        val itemProgress = event.progress01.coerceIn(0f, 1f)
-        val itemPercent = (itemProgress * 100f).roundToInt()
-        downloadProgress.updateManual(itemIndex, itemCount, itemProgress, event.bytesTransferred)
-
-        b.manualProgressBlock.visibility = View.VISIBLE
-        b.txtManualTotalProgress.text = getString(
-            R.string.startup_manual_total_progress,
-            combinedDownloadPercent()
-        )
-        b.txtManualItemProgress.text = getString(
-            R.string.startup_manual_item_progress,
-            event.what,
-            itemPercent
-        )
-        b.progressManualTotal.setProgressCompat(combinedDownloadPercent(), true)
-        b.progressManualItem.setProgressCompat(itemPercent, true)
+        if (ValueAnimator.areAnimatorsEnabled()) {
+            b.txtBrandTitle.alpha = 0f
+            b.btnEnter.alpha = 0f
+            b.txtBrandTitle.animate().alpha(1f).setDuration(220).start()
+            b.btnEnter.animate().alpha(1f).setDuration(260).start()
+        } else {
+            b.txtBrandTitle.animate().cancel()
+            b.btnEnter.animate().cancel()
+            b.txtBrandTitle.alpha = 1f
+            b.btnEnter.alpha = 1f
+        }
     }
 
     private fun updateAiDownloadProgress(event: AiUpdateManager.Event.Downloading) {
@@ -671,7 +634,10 @@ class StartupActivity : AppCompatActivity() {
     private fun hideManualDownloadProgress() {
         if (!::b.isInitialized) return
         b.manualProgressBlock.visibility = View.GONE
+        b.btnDownloadInBackground.visibility = View.GONE
+        b.btnCancelManualDownload.visibility = View.GONE
         b.progressManualTotal.progress = 0
+        b.progressManualItem.visibility = View.VISIBLE
         b.progressManualItem.progress = 0
     }
 
@@ -701,7 +667,7 @@ class StartupActivity : AppCompatActivity() {
 
         updateJob = lifecycleScope.launch {
             val hadCompletePackage = withContext(Dispatchers.IO) {
-                hasCompleteLocalPackage(applicationContext, pkg)
+                OfflineInventory.isComplete(applicationContext, pkg)
             }
             try {
                 if (!hasInternet(applicationContext)) {
@@ -731,10 +697,124 @@ class StartupActivity : AppCompatActivity() {
                     return@launch
                 }
 
+                // A release snapshot owns one coherent manual catalog and both search indexes.
+                // Never run the independent legacy updaters on top of an active snapshot.
+                val releaseStore = ContentReleaseStore(applicationContext.filesDir)
+                val activeRelease = withContext(Dispatchers.IO) {
+                    // Payload damage must not prevent the coordinator from repairing the
+                    // same immutable release. Readers continue to reject an invalid snapshot.
+                    runCatching { releaseStore.active(pkg) }.getOrNull()
+                }
+                val releaseOffer = try {
+                    withTimeout(RELEASE_CHECK_TIMEOUT_MS) {
+                        ContentReleaseUpdater.offer(applicationContext, pkg)
+                    }
+                } catch (_: TimeoutCancellationException) {
+                    if (activeRelease != null) {
+                        showEnterUi("No se pudo comprobar contenido nuevo; se conserva la versión instalada.")
+                    } else {
+                        showDownloadProblem(pkg, getString(R.string.startup_download_timeout))
+                    }
+                    return@launch
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    if (activeRelease != null) {
+                        showEnterUi("No se pudo comprobar contenido nuevo; se conserva la versión instalada.")
+                    } else {
+                        showDownloadProblem(pkg, getString(R.string.startup_downloads_incomplete))
+                    }
+                    return@launch
+                }
+                if (releaseOffer == null && activeRelease == null && withContext(Dispatchers.IO) {
+                        releaseStore.activeIdentity(pkg) != null
+                    }) {
+                    // An installed snapshot that needs repair cannot be replaced by a mix of
+                    // legacy artifacts when the coordinated release is unavailable remotely.
+                    showDownloadProblem(pkg, getString(R.string.startup_downloads_incomplete), allowEnter = false)
+                    return@launch
+                }
+                if (releaseOffer != null || activeRelease != null) {
+                    val offeredBytes = releaseOffer?.downloadBytes ?: 0L
+                    val releaseDownloadPlan = DownloadPlan(0L, 0L, offeredBytes)
+                    downloadProgress.reset(offeredBytes, 0L)
+                    val cellularAtConsent = isCellularConnection(applicationContext)
+                    val approved = if (pkg == PackageManager.Pkg.IADS && offeredBytes > 0L) {
+                        confirmIadsOfflineDownload(releaseDownloadPlan)
+                    } else if (cellularAtConsent && offeredBytes > 0L) {
+                        askToUseCellularData(offeredBytes)
+                    } else {
+                        true
+                    }
+                    if (!approved) {
+                        showEnterUi(getString(R.string.startup_downloads_skipped))
+                        return@launch
+                    }
+                    var cellularApproved = approved && cellularAtConsent && offeredBytes > 0L
+                    if (!cellularApproved && offeredBytes > 0L && isCellularConnection(applicationContext)) {
+                        cellularApproved = askToUseCellularData(offeredBytes)
+                        if (!cellularApproved) {
+                            showEnterUi(getString(R.string.startup_downloads_skipped))
+                            return@launch
+                        }
+                    }
+                    if (cellularApproved) releaseOffer?.approveCellularDownloads()
+                    val releasePlan = if (releaseOffer != null && offeredBytes > 0L) {
+                        try {
+                            withTimeoutOrNull(RELEASE_CHECK_TIMEOUT_MS.milliseconds) {
+                                ContentReleaseUpdater.prepare(applicationContext, releaseOffer)
+                            } ?: throw IllegalStateException("La preparación del release OTA excedió el tiempo permitido.")
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            if (activeRelease != null) {
+                                showEnterUi("No se pudo preparar el contenido nuevo; se conserva la versión instalada.")
+                            } else {
+                                showDownloadProblem(pkg, getString(R.string.startup_downloads_incomplete))
+                            }
+                            return@launch
+                        }
+                    } else null
+                    if (releasePlan != null) {
+                        // The network may have changed while the metadata was verified.
+                        if (!cellularApproved && releasePlan.pendingBytes > 0L && isCellularConnection(applicationContext)) {
+                            cellularApproved = askToUseCellularData(releasePlan.pendingBytes)
+                            if (!cellularApproved) {
+                                showEnterUi(getString(R.string.startup_downloads_skipped))
+                                return@launch
+                            }
+                        }
+                        if (cellularApproved) releaseOffer?.approveCellularDownloads()
+                        startManualTransfer(
+                            ManualDownloadWork.Release(releasePlan),
+                            keepPreviousRelease = activeRelease != null
+                        )
+                        return@launch
+                    }
+                    val completeRelease = withContext(Dispatchers.IO) {
+                        OfflineInventory.isComplete(applicationContext, pkg)
+                    }
+                    if (!completeRelease) {
+                        showDownloadProblem(pkg, getString(R.string.startup_downloads_incomplete))
+                        return@launch
+                    }
+                    downloadProgress.completeIndex()
+                    downloadProgress.completeManuals()
+                    renderTotalDownloadProgress()
+                    b.txtOtaStatus.text = getString(
+                        if (offeredBytes > 0L) R.string.startup_downloads_complete
+                        else R.string.startup_manuals_up_to_date
+                    )
+                    delay(450.milliseconds)
+                    showEnterUi()
+                    return@launch
+                }
+
                 val plan = estimateDownloadPlan(pkg)
                 downloadProgress.reset(plan.indexBytes, plan.manualBytes)
                 val iadsOfflineConfirmed = pkg == PackageManager.Pkg.IADS &&
                     (plan.totalBytes != 0L)
+                val consentOnCellular = isCellularConnection(applicationContext)
                 val approved = if (iadsOfflineConfirmed) {
                     confirmIadsOfflineDownload(plan)
                 } else {
@@ -744,7 +824,7 @@ class StartupActivity : AppCompatActivity() {
                     showEnterUi(getString(R.string.startup_downloads_skipped))
                     return@launch
                 }
-                val approvedCellular = isCellularConnection(applicationContext)
+                var approvedCellular = consentOnCellular && plan.totalBytes != 0L
 
                 val runAiUpdate: suspend () -> AiUpdateManager.Result = {
                     AiUpdateManager.checkAndUpdateForPackage(applicationContext, pkg) { event ->
@@ -775,48 +855,21 @@ class StartupActivity : AppCompatActivity() {
                 val aiFailed = aiResult.events.any { it is AiUpdateManager.Event.Error }
                 if (!aiFailed) markAiDownloadComplete()
 
-                if (!approvedCellular &&
-                    !confirmCellularDownloadIfNeeded(DownloadPlan(0L, plan.manualBytes))) {
-                    showEnterUi(getString(R.string.startup_downloads_skipped))
-                    return@launch
-                }
-
-                val runManualUpdate: suspend () -> ManualUpdateManager.Result = {
-                    ManualUpdateManager.checkAndUpdateForPackage(applicationContext, pkg) { event ->
-                        runOnUiThread {
-                            if (generation == updateGeneration && !isFinishing && !isDestroyed) {
-                                handleManualDownloadEvent(event)
-                            }
-                        }
+                if (!approvedCellular && plan.manualBytes != 0L && isCellularConnection(applicationContext)) {
+                    approvedCellular = askToUseCellularData(plan.manualBytes)
+                    if (!approvedCellular) {
+                        showEnterUi(getString(R.string.startup_downloads_skipped))
+                        return@launch
                     }
                 }
-                val manualResult = if (hadCompletePackage) {
-                    withTimeoutOrNull(MANUAL_UPDATE_TIMEOUT_MS.milliseconds) { runManualUpdate() }
-                } else {
-                    runManualUpdate()
-                }
-                if (manualResult == null) {
-                    showDownloadProblem(pkg, getString(R.string.startup_download_timeout))
-                    return@launch
-                }
-                val completeNow = withContext(Dispatchers.IO) {
-                    hasCompleteLocalPackage(applicationContext, pkg)
-                }
-                if (aiFailed || manualResult.hasErrors || !completeNow) {
-                    showDownloadProblem(pkg, getString(R.string.startup_downloads_incomplete))
-                    return@launch
-                }
-                downloadProgress.completeManuals()
-                renderTotalDownloadProgress()
 
-                b.txtOtaStatus.text = getString(
-                    if (aiResult.updatedIndex || manualResult.downloadedCount > 0)
-                        R.string.startup_downloads_complete
-                    else R.string.startup_manuals_up_to_date
-                )
-                renderTotalDownloadProgress()
-                delay(450.milliseconds)
-                showEnterUi()
+                startManualTransfer(ManualDownloadWork.Legacy(
+                    pkg = pkg,
+                    estimatedBytes = plan.manualBytes,
+                    indexesFailed = aiFailed,
+                    indexUpdated = aiResult.updatedIndex,
+                    allowCellular = approvedCellular
+                ))
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
@@ -843,32 +896,86 @@ class StartupActivity : AppCompatActivity() {
         }
     }
 
-    private fun handleManualDownloadEvent(event: ManualUpdateManager.Event) {
-        when (event) {
-            is ManualUpdateManager.Event.Downloading -> updateManualDownloadProgress(event)
-            is ManualUpdateManager.Event.Applied -> {
-                downloadProgress.updateManual(event.itemIndex, event.itemCount, 1f)
-                b.progressManualItem.setProgressCompat(100, true)
-                b.txtManualItemProgress.text = getString(R.string.startup_manual_item_progress, event.what, 100)
-                renderTotalDownloadProgress()
-            }
-            is ManualUpdateManager.Event.UpToDate -> {
-                downloadProgress.updateManual(event.itemIndex, event.itemCount, 1f)
-                renderTotalDownloadProgress()
-            }
-            else -> Unit
+    private fun setEnterToMain() {
+        b.btnEnter.setOnClickListener { if (readyToEnter) goMain() }
+    }
+
+    private fun minimizeWithDownload() {
+        val transfer = manualTransfer ?: return
+        if (transfer.state.value.success != null || transfer.state.value.cancelRequested) return
+        if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) {
+            Toast.makeText(this, R.string.manual_background_notifications_off, Toast.LENGTH_LONG).show()
         }
-        b.txtOtaStatus.text = when (event) {
-            is ManualUpdateManager.Event.Info -> event.message.trim()
-            is ManualUpdateManager.Event.Checking -> getString(R.string.startup_manual_checking)
-            is ManualUpdateManager.Event.UpToDate -> getString(R.string.startup_manual_up_to_date, event.what)
-            is ManualUpdateManager.Event.Downloading -> getString(
-                R.string.startup_downloading_manual_progress, event.what,
-                (event.progress01.coerceIn(0f, 1f) * 100f).roundToInt()
-            )
-            is ManualUpdateManager.Event.Applied -> getString(R.string.startup_manual_updated, event.what)
-            is ManualUpdateManager.Event.Error -> getString(R.string.startup_manual_error, event.what, event.message)
+        moveTaskToBack(true)
+    }
+
+    private suspend fun startManualTransfer(
+        work: ManualDownloadWork,
+        keepPreviousRelease: Boolean = false
+    ) {
+        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
+        val transfer = lifecycle.withResumed {
+            val previous = ManualDownloadService.find(uid, work.pkg)
+            previous ?: ManualDownloadService.start(applicationContext, ManualTransfer(uid, work, keepPreviousRelease))
         }
+        observeManualTransfer(transfer)
+    }
+
+    private suspend fun observeManualTransfer(transfer: ManualTransfer) {
+        manualTransfer = transfer
+        b.txtOtaStatus.visibility = View.VISIBLE
+        val terminal = transfer.state.first { state ->
+            val running = state.success == null
+            val canChoose = running && !state.cancelRequested
+            b.btnDownloadInBackground.visibility = if (canChoose) View.VISIBLE else View.GONE
+            b.btnCancelManualDownload.visibility = if (canChoose) View.VISIBLE else View.GONE
+            if (running && state.cancelRequested) {
+                b.pbOta.visibility = View.VISIBLE
+                b.manualProgressBlock.visibility = View.GONE
+                b.txtOtaStatus.setText(R.string.manual_background_cancelling)
+                return@first false
+            }
+            if (running) {
+                b.manualProgressBlock.visibility = View.VISIBLE
+                b.txtOtaStatus.text = state.title ?: getString(R.string.manual_background_preparing)
+                b.txtManualTotalProgress.text = state.percent?.let {
+                    getString(R.string.startup_manual_total_progress, it)
+                } ?: getString(R.string.manual_background_preparing)
+                b.progressManualTotal.setProgressCompat(state.percent ?: 0, true)
+                b.txtManualItemProgress.text = when {
+                    state.transferred != null && state.total != null && state.total > 0 -> getString(
+                        R.string.manual_background_bytes, state.title.orEmpty(),
+                        formatDataSize(state.transferred), formatDataSize(state.total)
+                    )
+                    state.itemPercent != null -> getString(
+                        R.string.startup_manual_item_progress, state.title.orEmpty(), state.itemPercent
+                    )
+                    else -> ""
+                }
+                b.progressManualItem.visibility = if (state.itemPercent != null) View.VISIBLE else View.GONE
+                b.progressManualItem.setProgressCompat(state.itemPercent ?: 0, true)
+            }
+            !running
+        }
+        val pkg = transfer.work.pkg
+        val complete = terminal.success == true
+        lifecycle.withResumed {
+            if (FirebaseAuth.getInstance().currentUser?.uid != transfer.uid) {
+                manualTransfer = null
+                goToLoginAfterBindingFailure()
+            } else if (terminal.cancelRequested) {
+                manualTransfer = null
+                goMain(restorePdf = false)
+            } else if (complete) {
+                showEnterUi(getString(if (terminal.updated) R.string.startup_downloads_complete
+                    else R.string.startup_manuals_up_to_date))
+            } else if (transfer.keepPreviousRelease) {
+                showEnterUi(getString(R.string.manual_background_previous_retained))
+            } else {
+                showDownloadProblem(pkg, getString(R.string.startup_downloads_incomplete))
+            }
+        }
+        manualTransfer = null
     }
 
     private fun showDownloadProblem(pkg: PackageManager.Pkg, message: String, allowEnter: Boolean = true) {
@@ -1020,9 +1127,14 @@ class StartupActivity : AppCompatActivity() {
         }.getOrDefault(false)
     }
 
-    private data class DownloadPlan(val indexBytes: Long?, val manualBytes: Long?) {
+    private data class DownloadPlan(
+        val indexBytes: Long?,
+        val manualBytes: Long?,
+        val contentReleaseBytes: Long? = 0L
+    ) {
         val totalBytes: Long?
-            get() = if (indexBytes == null || manualBytes == null) null else indexBytes + manualBytes
+            get() = if (indexBytes == null || manualBytes == null || contentReleaseBytes == null) null
+            else indexBytes + manualBytes + contentReleaseBytes
     }
 
     private suspend fun estimateDownloadPlan(pkg: PackageManager.Pkg): DownloadPlan {
@@ -1111,534 +1223,8 @@ class StartupActivity : AppCompatActivity() {
     private fun formatDataSize(bytes: Long): String =
         android.text.format.Formatter.formatFileSize(this, bytes)
 
-    private fun hasCompleteLocalPackage(
-        context: Context,
-        pkg: PackageManager.Pkg
-    ): Boolean = runCatching {
-        val indexFile = AiUpdateManager.cachedIndexFile(context, PackageManager.indexAssetPath(pkg))
-        if (!indexFile.isFile || indexFile.length() <= 0L) return@runCatching false
-        if (RAGIndex.openFromFilesOrNull(context, PackageManager.indexAssetPath(pkg))?.use { true } != true) {
-            return@runCatching false
-        }
-
-        val manuals = ManualCatalogStore.resolveManuals(context, pkg)
-        manuals.isNotEmpty() && manuals.all { manual ->
-            ManualCache.getLocalIfExists(
-                context,
-                manual.id,
-                manual.localRelativePath
-            ) != null
-        }
-    }.getOrDefault(false)
-
     private fun isPermissionDenied(e: Exception): Boolean {
         val fe = e as? FirebaseFirestoreException ?: return false
         return fe.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
     }
-
-    // ---------- Slideshow ----------
-
-    private fun nextSlideRes(): Int {
-        if (startupSlides.isEmpty()) return 0
-
-        val allSlides = startupSlides.toList()
-        var candidates = allSlides.toMutableList()
-
-        if (candidates.size > 1) {
-            lastSlideRes?.let { candidates.remove(it) }
-        }
-
-        val withoutRecent = candidates.filterNot { it in recentSlideRes }
-        if (withoutRecent.isNotEmpty()) {
-            candidates = withoutRecent.toMutableList()
-        }
-
-        if (candidates.isEmpty()) {
-            candidates = allSlides.toMutableList()
-            if (candidates.size > 1) {
-                lastSlideRes?.let { candidates.remove(it) }
-            }
-        }
-
-        val res = candidates.random()
-        rememberSlide(res)
-        lastSlideRes = res
-        return res
-    }
-
-    private fun rememberSlide(slideRes: Int) {
-        recentSlideRes.add(slideRes)
-        while (recentSlideRes.size > RECENT_SLIDE_MEMORY) {
-            recentSlideRes.removeAt(0)
-        }
-    }
-
-    private fun startBackgroundSlideshow() {
-        if (startupSlides.isEmpty()) return
-
-        val firstRes = nextSlideRes()
-        b.imgBgA.setImageResource(firstRes)
-        b.imgBgA.alpha = 1f
-        b.imgBgB.alpha = 0f
-        showingA = true
-
-        val firstEffect = pickEffect(b.imgBgA, firstRes)
-        var currentDuration = effectDurationMs(b.imgBgA, firstRes, firstEffect)
-        applyEffect(
-            v = b.imgBgA,
-            slideRes = firstRes,
-            effect = firstEffect,
-            durationMs = currentDuration
-        )
-
-        slideJob?.cancel()
-        slideJob = lifecycleScope.launch {
-            while (isActive) {
-                val delayMs = (currentDuration - FADE_MS).coerceAtLeast(FADE_MS)
-                delay(delayMs.milliseconds)
-
-                val nextRes = nextSlideRes()
-
-                val incoming = if (showingA) b.imgBgB else b.imgBgA
-                val outgoing = if (showingA) b.imgBgA else b.imgBgB
-
-                incoming.setImageResource(nextRes)
-                resetTransform(incoming)
-                incoming.alpha = 0f
-
-                val nextEffect = pickEffect(incoming, nextRes)
-                val nextDuration = effectDurationMs(incoming, nextRes, nextEffect)
-
-                applyEffect(
-                    v = incoming,
-                    slideRes = nextRes,
-                    effect = nextEffect,
-                    durationMs = nextDuration
-                )
-
-                incoming.animate()
-                    .alpha(1f)
-                    .setDuration(FADE_MS)
-                    .setInterpolator(AccelerateDecelerateInterpolator())
-                    .start()
-
-                outgoing.animate()
-                    .alpha(0f)
-                    .setDuration(FADE_MS)
-                    .setInterpolator(AccelerateDecelerateInterpolator())
-                    .start()
-
-                currentDuration = nextDuration
-                showingA = !showingA
-            }
-        }
-    }
-
-    private fun resetTransform(v: ImageView) {
-        cancelImageMatrixAnimator(v)
-        v.animate().cancel()
-        v.scaleType = ImageView.ScaleType.CENTER_CROP
-        v.imageMatrix = Matrix()
-        v.pivotX = v.width / 2f
-        v.pivotY = v.height / 2f
-        v.scaleX = 1f
-        v.scaleY = 1f
-        v.translationX = 0f
-        v.translationY = 0f
-        v.rotation = 0f
-    }
-
-    private fun isFullPanSlide(slideRes: Int): Boolean {
-        return slideRes == R.drawable.startup_01 ||
-                slideRes == R.drawable.startup_03 ||
-                slideRes == R.drawable.startup_05 ||
-                slideRes == R.drawable.startup_06 ||
-                slideRes == R.drawable.startup_07
-    }
-
-    private fun pickEffect(v: ImageView, slideRes: Int): SlideEffect {
-        val bounds = if (isFullPanSlide(slideRes)) calculatePanBounds(v) else null
-        val baseOptions = if (isFullPanSlide(slideRes)) {
-            buildFullPanEffectOptions(bounds)
-        } else {
-            mutableListOf(
-                SlideEffect.ZOOM,
-                SlideEffect.PAN_DIAGONAL_LR,
-                SlideEffect.PAN_RL,
-                SlideEffect.PAN_LR
-            )
-        }
-
-        val available = filteredEffectOptions(baseOptions)
-
-        val pool = mutableListOf<SlideEffect>()
-        for (effect in available) {
-            val weight = effectWeight(effect, bounds)
-            repeat(weight) { pool.add(effect) }
-        }
-
-        val chosen = pool.ifEmpty { available }.random()
-        rememberEffect(chosen)
-        lastEffect = chosen
-        return chosen
-    }
-
-    private fun buildFullPanEffectOptions(bounds: SlidePanBounds?): MutableList<SlideEffect> {
-        if (bounds == null) {
-            return mutableListOf(
-                SlideEffect.PAN_FULL_LR,
-                SlideEffect.PAN_FULL_RL,
-                SlideEffect.PAN_FULL_TB,
-                SlideEffect.PAN_FULL_BT
-            )
-        }
-
-        val options = mutableListOf<SlideEffect>()
-        if (bounds.horizontalTravel >= FULL_PAN_MIN_TRAVEL_PX) {
-            options.add(SlideEffect.PAN_FULL_LR)
-            options.add(SlideEffect.PAN_FULL_RL)
-        }
-        if (bounds.verticalTravel >= FULL_PAN_MIN_TRAVEL_PX) {
-            options.add(SlideEffect.PAN_FULL_TB)
-            options.add(SlideEffect.PAN_FULL_BT)
-        }
-
-        if (options.isEmpty()) {
-            options.add(SlideEffect.PAN_FULL_LR)
-            options.add(SlideEffect.PAN_FULL_RL)
-        }
-
-        return options
-    }
-
-    private fun filteredEffectOptions(baseOptions: MutableList<SlideEffect>): MutableList<SlideEffect> {
-        var available = baseOptions.filterNot { it in recentEffectRes }.toMutableList()
-        if (available.isEmpty()) available = baseOptions.toMutableList()
-
-        if (available.size > 1) {
-            lastEffect?.let { available.remove(it) }
-        }
-
-        if (available.isEmpty()) available = baseOptions.toMutableList()
-        return available
-    }
-
-    private fun effectWeight(effect: SlideEffect, bounds: SlidePanBounds?): Int {
-        return when (effect) {
-            SlideEffect.ZOOM -> 2
-            SlideEffect.PAN_DIAGONAL_LR -> 2
-            SlideEffect.PAN_RL,
-            SlideEffect.PAN_LR -> 2
-
-            SlideEffect.PAN_FULL_LR,
-            SlideEffect.PAN_FULL_RL -> {
-                if (bounds == null || bounds.horizontalTravel >= bounds.verticalTravel) 2 else 1
-            }
-
-            SlideEffect.PAN_FULL_TB,
-            SlideEffect.PAN_FULL_BT -> {
-                if (bounds != null && bounds.verticalTravel > bounds.horizontalTravel) 2 else 1
-            }
-        }
-    }
-
-    private fun rememberEffect(effect: SlideEffect) {
-        recentEffectRes.add(effect)
-        while (recentEffectRes.size > RECENT_EFFECT_MEMORY) {
-            recentEffectRes.removeAt(0)
-        }
-    }
-
-    private fun effectDurationMs(v: ImageView, slideRes: Int, effect: SlideEffect): Long {
-        if (!isFullPanSlide(slideRes)) {
-            val factor = Random.nextDouble(0.82, 1.32)
-            return (LEGACY_SLIDE_DURATION_MS * factor).roundToLong()
-        }
-
-        val bounds = calculatePanBounds(v)
-        val travelPx = fullPanTravelPx(bounds, effect)
-
-        val baseDuration = if (travelPx >= FULL_PAN_MIN_TRAVEL_PX) {
-            ((travelPx / FULL_PAN_TARGET_PX_PER_SECOND) * 1000f)
-                .roundToLong()
-                .coerceIn(FULL_PAN_MIN_DURATION_MS, FULL_PAN_MAX_DURATION_MS)
-        } else {
-            SLIDE_DURATION_MS.coerceIn(FULL_PAN_MIN_DURATION_MS, FULL_PAN_MAX_DURATION_MS)
-        }
-
-        val subtleVariation = Random.nextDouble(0.97, 1.04)
-        return (baseDuration * subtleVariation)
-            .roundToLong()
-            .coerceIn(FULL_PAN_MIN_DURATION_MS, FULL_PAN_MAX_DURATION_MS)
-    }
-
-    private fun fullPanTravelPx(bounds: SlidePanBounds?, effect: SlideEffect): Float {
-        if (bounds == null) return 0f
-
-        return when (effect) {
-            SlideEffect.PAN_FULL_LR,
-            SlideEffect.PAN_FULL_RL -> bounds.horizontalTravel
-
-            SlideEffect.PAN_FULL_TB,
-            SlideEffect.PAN_FULL_BT -> bounds.verticalTravel
-
-            SlideEffect.ZOOM,
-            SlideEffect.PAN_DIAGONAL_LR,
-            SlideEffect.PAN_RL,
-            SlideEffect.PAN_LR -> 0f
-        }.coerceAtLeast(0f)
-    }
-
-    private fun applyEffect(v: ImageView, slideRes: Int, effect: SlideEffect, durationMs: Long) {
-        if (isFullPanSlide(slideRes)) {
-            applyFullPanEffect(v, effect, durationMs)
-        } else {
-            applyLegacyEffect(v, effect, durationMs)
-        }
-    }
-
-    private fun applyLegacyEffect(v: ImageView, effect: SlideEffect, durationMs: Long) {
-        cancelImageMatrixAnimator(v)
-        v.scaleType = ImageView.ScaleType.CENTER_CROP
-        v.imageMatrix = Matrix()
-
-        val w = (v.width.takeIf { it > 0 } ?: 1080)
-        val h = (v.height.takeIf { it > 0 } ?: 1920)
-
-        val dxMax = (w * Random.nextDouble(0.03, 0.06)).roundToInt().toFloat()
-        val dyMax = (h * Random.nextDouble(0.02, 0.05)).roundToInt().toFloat()
-
-        val interp = AccelerateDecelerateInterpolator()
-
-        when (effect) {
-            SlideEffect.ZOOM -> {
-                val zoomIn = Random.nextBoolean()
-                val startScale = if (zoomIn) 1.06f else 1.22f
-                val endScale = if (zoomIn) 1.22f else 1.06f
-
-                val dx = dxMax * 0.35f * (if (Random.nextBoolean()) 1f else -1f)
-                val dy = dyMax * 0.35f * (if (Random.nextBoolean()) 1f else -1f)
-
-                v.pivotX = w / 2f
-                v.pivotY = h / 2f
-
-                v.scaleX = startScale
-                v.scaleY = startScale
-                v.translationX = -dx
-                v.translationY = -dy
-
-                v.animate()
-                    .scaleX(endScale)
-                    .scaleY(endScale)
-                    .translationX(dx)
-                    .translationY(dy)
-                    .setDuration(durationMs)
-                    .setInterpolator(interp)
-                    .start()
-            }
-
-            SlideEffect.PAN_DIAGONAL_LR -> {
-                val dyDir = if (Random.nextBoolean()) 1f else -1f
-                val startX = -dxMax
-                val startY = -dyMax * dyDir
-                val endY = dyMax * dyDir
-
-                v.pivotX = w / 2f
-                v.pivotY = h / 2f
-
-                v.scaleX = 1.16f
-                v.scaleY = 1.16f
-                v.translationX = startX
-                v.translationY = startY
-
-                v.animate()
-                    .translationX(dxMax)
-                    .translationY(endY)
-                    .setDuration(durationMs)
-                    .setInterpolator(interp)
-                    .start()
-            }
-
-            SlideEffect.PAN_RL -> {
-                v.pivotX = w / 2f
-                v.pivotY = h / 2f
-
-                v.scaleX = 1.14f
-                v.scaleY = 1.14f
-                v.translationX = dxMax
-                v.translationY = 0f
-
-                v.animate()
-                    .translationX(-dxMax)
-                    .setDuration(durationMs)
-                    .setInterpolator(interp)
-                    .start()
-            }
-
-            SlideEffect.PAN_LR -> {
-                v.pivotX = w / 2f
-                v.pivotY = h / 2f
-
-                v.scaleX = 1.14f
-                v.scaleY = 1.14f
-                v.translationX = -dxMax
-                v.translationY = 0f
-
-                v.animate()
-                    .translationX(dxMax)
-                    .setDuration(durationMs)
-                    .setInterpolator(interp)
-                    .start()
-            }
-
-            SlideEffect.PAN_FULL_LR,
-            SlideEffect.PAN_FULL_RL,
-            SlideEffect.PAN_FULL_TB,
-            SlideEffect.PAN_FULL_BT -> Unit
-        }
-    }
-
-    private fun applyFullPanEffect(v: ImageView, effect: SlideEffect, durationMs: Long) {
-        val bounds = calculatePanBounds(v) ?: return
-
-        val startX: Float
-        val endX: Float
-        val startY: Float
-        val endY: Float
-
-        when (effect) {
-            SlideEffect.PAN_FULL_LR -> {
-                startX = bounds.minX
-                endX = bounds.maxX
-                startY = bounds.centerY
-                endY = bounds.centerY
-            }
-
-            SlideEffect.PAN_FULL_RL -> {
-                startX = bounds.maxX
-                endX = bounds.minX
-                startY = bounds.centerY
-                endY = bounds.centerY
-            }
-
-            SlideEffect.PAN_FULL_TB -> {
-                startX = bounds.centerX
-                endX = bounds.centerX
-                startY = bounds.minY
-                endY = bounds.maxY
-            }
-
-            SlideEffect.PAN_FULL_BT -> {
-                startX = bounds.centerX
-                endX = bounds.centerX
-                startY = bounds.maxY
-                endY = bounds.minY
-            }
-
-            SlideEffect.ZOOM,
-            SlideEffect.PAN_DIAGONAL_LR,
-            SlideEffect.PAN_RL,
-            SlideEffect.PAN_LR -> return
-        }
-
-        animateImagePan(
-            image = v,
-            bounds = bounds,
-            startX = startX,
-            startY = startY,
-            endX = endX,
-            endY = endY,
-            durationMs = durationMs
-        )
-    }
-
-    private fun calculatePanBounds(v: ImageView): SlidePanBounds? {
-        val drawable = v.drawable ?: return null
-        val drawableWidth = drawable.intrinsicWidth.takeIf { it > 0 } ?: return null
-        val drawableHeight = drawable.intrinsicHeight.takeIf { it > 0 } ?: return null
-        val viewWidth = v.width.takeIf { it > 0 } ?: return null
-        val viewHeight = v.height.takeIf { it > 0 } ?: return null
-
-        val scale = maxOf(
-            viewWidth.toFloat() / drawableWidth.toFloat(),
-            viewHeight.toFloat() / drawableHeight.toFloat()
-        )
-        val scaledWidth = drawableWidth * scale
-        val scaledHeight = drawableHeight * scale
-
-        return SlidePanBounds(
-            scale = scale,
-            minX = viewWidth - scaledWidth,
-            maxX = 0f,
-            minY = viewHeight - scaledHeight,
-            maxY = 0f
-        )
-    }
-
-    private fun animateImagePan(
-        image: ImageView,
-        bounds: SlidePanBounds,
-        startX: Float,
-        startY: Float,
-        endX: Float,
-        endY: Float,
-        durationMs: Long
-    ) {
-        cancelImageMatrixAnimator(image)
-        image.scaleType = ImageView.ScaleType.MATRIX
-        applyImageMatrix(image, bounds, startX, startY)
-
-        val animator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = durationMs
-            interpolator = AccelerateDecelerateInterpolator()
-            addUpdateListener { animation ->
-                val t = animation.animatedValue as Float
-                val x = startX + ((endX - startX) * t)
-                val y = startY + ((endY - startY) * t)
-                applyImageMatrix(image, bounds, x, y)
-            }
-        }
-
-        setImageMatrixAnimator(image, animator)
-        animator.start()
-    }
-
-    private fun applyImageMatrix(
-        image: ImageView,
-        bounds: SlidePanBounds,
-        x: Float = bounds.centerX,
-        y: Float = bounds.centerY
-    ) {
-        val matrix = Matrix().apply {
-            postScale(bounds.scale, bounds.scale)
-            postTranslate(x, y)
-        }
-        image.imageMatrix = matrix
-    }
-
-    private fun cancelImageMatrixAnimator(image: ImageView) {
-        if (!::b.isInitialized) return
-
-        when (image) {
-            b.imgBgA -> {
-                val animator = image.getTag(R.id.imgBgA) as? ValueAnimator
-                animator?.cancel()
-                image.setTag(R.id.imgBgA, null)
-            }
-
-            b.imgBgB -> {
-                val animator = image.getTag(R.id.imgBgB) as? ValueAnimator
-                animator?.cancel()
-                image.setTag(R.id.imgBgB, null)
-            }
-        }
-    }
-
-    private fun setImageMatrixAnimator(image: ImageView, animator: ValueAnimator) {
-        when (image) {
-            b.imgBgA -> image.setTag(R.id.imgBgA, animator)
-            b.imgBgB -> image.setTag(R.id.imgBgB, animator)
-        }
-    }
-
 }

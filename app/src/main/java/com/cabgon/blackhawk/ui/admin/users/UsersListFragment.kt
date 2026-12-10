@@ -14,6 +14,7 @@ import android.widget.RadioGroup
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
+import androidx.core.graphics.toColorInt
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -160,10 +161,10 @@ class UsersListFragment : Fragment() {
         val isNight = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
                 Configuration.UI_MODE_NIGHT_YES
 
-        val bg = if (isNight) Color.parseColor("#1E1E1E") else Color.WHITE
+        val bg = if (isNight) "#1E1E1E".toColorInt() else Color.WHITE
         val fg = if (isNight) Color.WHITE else Color.BLACK
-        val btnAccent = if (isNight) Color.parseColor("#90CAF9") else Color.parseColor("#1565C0")
-        val btnDanger = if (isNight) Color.parseColor("#FF8A80") else Color.parseColor("#C62828")
+        val btnAccent = if (isNight) "#90CAF9".toColorInt() else "#1565C0".toColorInt()
+        val btnDanger = if (isNight) "#FF8A80".toColorInt() else "#C62828".toColorInt()
 
         val v = layoutInflater.inflate(R.layout.dialog_role_picker, null, false)
 
@@ -250,7 +251,7 @@ class UsersListFragment : Fragment() {
             .create()
 
         dlg.setOnShowListener {
-            dlg.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(Color.parseColor("#C62828"))
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor("#C62828".toColorInt())
         }
 
         showViewDialog(dlg)
@@ -293,7 +294,7 @@ class UsersListFragment : Fragment() {
             .create()
 
         dlg.setOnShowListener {
-            dlg.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(Color.parseColor("#C62828"))
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor("#C62828".toColorInt())
         }
 
         showViewDialog(dlg)

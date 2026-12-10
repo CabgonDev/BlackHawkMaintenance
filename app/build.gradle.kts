@@ -67,8 +67,8 @@ android {
         targetSdk = 37
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        versionCode = 5100
-        versionName = "5.10.0 (Hawk)"
+        versionCode = 6000
+        versionName = "6.00.0"
 
         vectorDrawables.useSupportLibrary = true
 

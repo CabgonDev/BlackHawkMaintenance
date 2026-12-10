@@ -28,11 +28,17 @@
     <string name="ui_inspection_row_progress">Avance: %1$d%%  (%2$d / %3$d) · %4$s</string>
     <string name="ui_inspection_row_supervisor">Sup.: %1$s</string>
     <string name="ui_preflight_aircraft_title">Inspección · %1$s</string>
-    <string name="ui_preflight_checklist_progress">Avance: %1$d%% · %2$d / %3$d pasos</string>
+    <plurals name="ui_preflight_checklist_progress">
+        <item quantity="one">Avance: %1$d%% · %2$d / %3$d paso</item>
+        <item quantity="other">Avance: %1$d%% · %2$d / %3$d pasos</item>
+    </plurals>
     <string name="ui_preflight_inspection">Inspección Pre-vuelo</string>
     <string name="ui_preflight_ready">Lista</string>
     <string name="ui_preflight_registered_at">Se registrará: %1$s · %2$s</string>
-    <string name="ui_preflight_row_progress">Avance %1$d%% · %2$d / %3$d pasos</string>
+    <plurals name="ui_preflight_row_progress">
+        <item quantity="one">Avance %1$d%% · %2$d / %3$d paso</item>
+        <item quantity="other">Avance %1$d%% · %2$d / %3$d pasos</item>
+    </plurals>
     <string name="ui_query_checking_index">Comprobando el índice local…</string>
     <string name="ui_query_experimental_message">Esta búsqueda es asistida por IA local y puede priorizar referencias, pero no sustituye la verificación directa en manuales oficiales.</string>
     <string name="ui_query_experimental_title">Función experimental</string>
@@ -41,7 +47,10 @@
     <string name="ui_query_no_more_results">No hay más resultados</string>
     <string name="ui_query_reference_page">%1$s, pág. %2$d</string>
     <string name="ui_query_reference_without_snippet">Referencia relevante encontrada.</string>
-    <string name="ui_query_references_found">%1$d referencias encontradas</string>
+    <plurals name="ui_query_references_found">
+        <item quantity="one">%1$d referencia encontrada</item>
+        <item quantity="other">%1$d referencias encontradas</item>
+    </plurals>
     <string name="ui_query_search_failed">No se pudo consultar el índice local. Reintenta la búsqueda.</string>
     <string name="ui_query_search_in_progress">Consultando…</string>
     <string name="ui_query_searching_references">Buscando referencias…</string>

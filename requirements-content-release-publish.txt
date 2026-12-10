@@ -1,0 +1,3 @@
+# Runtime cloud adapters used only by `tools/content_release.py publish --apply` / watch --apply.
+google-cloud-storage>=2.18.0,<4
+google-cloud-firestore>=2.19.0,<3

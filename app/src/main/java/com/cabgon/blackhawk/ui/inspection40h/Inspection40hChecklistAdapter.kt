@@ -119,7 +119,7 @@ class Inspection40hChecklistAdapter(
         val pct = if (row.total == 0) 0 else (row.done * 100 / row.total)
 
         holder.b.tvSectionTitle.text = row.sectionTitle
-        holder.b.tvSectionCount.text = "${row.done} / ${row.total}"
+        holder.b.tvSectionCount.text = ctx.getString(R.string.inspection_section_progress, row.done, row.total)
         holder.b.tvChevron.text = if (row.expanded) "▼" else "▶"
         holder.b.progressSection.max = 100
         holder.b.progressSection.progress = pct
@@ -195,7 +195,6 @@ class Inspection40hChecklistAdapter(
         val isInfo = spec?.info == true
         val detailText = spec?.text?.takeIf { it.isNotBlank() } ?: item.longText
         val hasChildren = meta?.hasChildren == true
-        val codePrefix = item.code.takeIf { it.isNotBlank() }?.let { "$it · " } ?: ""
 
         val indentPx = (((meta?.depth ?: 0) * 20) * ctx.resources.displayMetrics.density).toInt()
         holder.b.viewIndent.layoutParams = holder.b.viewIndent.layoutParams.apply {
@@ -221,7 +220,8 @@ class Inspection40hChecklistAdapter(
         )
 
         holder.b.check.setOnCheckedChangeListener(null)
-        holder.b.check.text = codePrefix + baseLabel
+        holder.b.check.text = item.code.takeIf { it.isNotBlank() }
+            ?.let { ctx.getString(R.string.ui_join_with_dot, it, baseLabel) } ?: baseLabel
         holder.b.check.isChecked = effectiveChecked
         holder.b.check.paintFlags = if (!isApplicable) {
             holder.b.check.paintFlags or Paint.STRIKE_THRU_TEXT_FLAG

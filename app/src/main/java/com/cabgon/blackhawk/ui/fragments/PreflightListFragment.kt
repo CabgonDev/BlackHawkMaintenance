@@ -9,6 +9,7 @@ import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
+import com.cabgon.blackhawk.R
 import com.cabgon.blackhawk.data.preflight.ChecklistStore
 import com.cabgon.blackhawk.data.preflight.PreflightRemoteSync
 import com.cabgon.blackhawk.data.preflight.PreflightRepository
@@ -134,9 +135,9 @@ class PreflightListFragment : Fragment() {
             done in 1 until inspection.items.size
         }
 
-        b.tvTotalCount.text = total.toString()
-        b.tvCompleteCount.text = completed.toString()
-        b.tvProcessCount.text = inProgress.toString()
+        b.tvTotalCount.text = getString(R.string.ui_count, total)
+        b.tvCompleteCount.text = getString(R.string.ui_count, completed)
+        b.tvProcessCount.text = getString(R.string.ui_count, inProgress)
 
         val hasItems = total > 0
         b.emptyState.isVisible = !hasItems

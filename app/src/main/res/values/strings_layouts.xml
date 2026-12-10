@@ -50,9 +50,7 @@
     <string name="layout_datos_generales">Datos generales</string>
     <string name="layout_delete_inspection">Eliminar inspección</string>
     <string name="layout_documentacion_tecnica_procedimientos_e_informacion_operativa">Documentación técnica, procedimientos e información operativa.</string>
-    <string name="layout_editar">Editar</string>
     <string name="layout_eliminar">Eliminar</string>
-    <string name="layout_emer">EMER</string>
     <string name="layout_emergency">Emergency</string>
     <string name="layout_en_curso">En curso</string>
     <string name="layout_en_proceso">En proceso</string>
@@ -140,7 +138,6 @@
     <string name="layout_reportes">Reportes</string>
     <string name="layout_reportes_y_observaciones">Reportes y observaciones</string>
     <string name="layout_requerido">Requerido</string>
-    <string name="layout_resultado">Resultado</string>
     <string name="layout_rol">Rol: —</string>
     <string name="layout_rol_2">Rol</string>
     <string name="layout_rollback">Rollback</string>
@@ -162,7 +159,7 @@
     <string name="layout_sync">SYNC</string>
     <string name="layout_tecnico">Técnico</string>
     <string name="layout_tipo_de_operacion">Tipo de operación</string>
-    <string name="layout_tipo_twr_gnd_app_vor_dme">Tipo (TWR/GND/APP/VOR/DME...)</string>
+    <string name="layout_tipo_twr_gnd_app_vor_dme">Tipo (TWR/GND/APP/VOR/DME…)</string>
     <string name="layout_titulo_de_seccion">Título de sección</string>
     <string name="layout_todavia_no_hay_inspecciones_120h">Todavía no hay inspecciones 120H</string>
     <string name="layout_todavia_no_hay_inspecciones_40h">Todavía no hay inspecciones 40H</string>

@@ -6,6 +6,7 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.cabgon.blackhawk.R
 import com.cabgon.blackhawk.databinding.DialogPdfProgressBinding
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.launch
@@ -38,14 +39,16 @@ internal fun Fragment.observeInspectionPdfExport(viewModel: InspectionPdfExportV
                             }
                             val percent = state.percent
                             val message = when {
-                                percent < 20 -> "Preparando encabezado…"
-                                percent < 50 -> "Generando checklist…"
-                                percent < 80 -> "Aplicando firma…"
-                                percent < 98 -> "Guardando en Documentos…"
-                                else -> "Completando…"
+                                percent < 20 -> getString(R.string.pdf_export_preparing_header)
+                                percent < 50 -> getString(R.string.pdf_export_generating_checklist)
+                                percent < 80 -> getString(R.string.pdf_export_applying_signature)
+                                percent < 98 -> getString(R.string.pdf_export_saving_document)
+                                else -> getString(R.string.pdf_export_finishing)
                             }
                             progressBinding.progressLinear.progress = percent
-                            progressBinding.txtMsg.text = "$message\n$percent%"
+                            progressBinding.txtMsg.text = getString(
+                                R.string.pdf_export_progress_message, message, percent
+                            )
                         }
                         is InspectionPdfExportViewModel.State.Complete -> {
                             dismissProgress()

@@ -43,7 +43,9 @@ class PreflightAdapter(
             val h = row.header
 
             txtTitle.text = h.matAeronave.ifBlank { "Sin matrícula" }
-            txtSubtitle.text = "${formatDate(h.fechaEpochMillis)} · ${h.hora24.ifBlank { "--:--" }}"
+            txtSubtitle.text = itemView.context.getString(
+                R.string.ui_join_with_dot, formatDate(h.fechaEpochMillis), h.hora24.ifBlank { "--:--" }
+            )
 
             val tecnico = listOf(h.tecnicoGrado, h.tecnicoEspecialidad, h.tecnicoNombre)
                 .filter { it.isNotBlank() }
@@ -57,7 +59,9 @@ class PreflightAdapter(
 
             progressMini.max = 100
             progressMini.progress = pct
-            txtProgress.text = itemView.context.getString(R.string.ui_preflight_row_progress, pct, done, total)
+            txtProgress.text = itemView.resources.getQuantityString(
+                R.plurals.ui_preflight_row_progress, total, pct, done, total
+            )
 
             when {
                 pct == 100 && total > 0 -> {

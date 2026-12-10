@@ -1,9 +1,7 @@
 package com.cabgon.blackhawk.ui
 
-import android.animation.ValueAnimator
 import android.content.Intent
 import android.graphics.Color
-import android.graphics.Matrix
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Bundle
@@ -17,7 +15,6 @@ import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
-import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
@@ -28,11 +25,11 @@ import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.DrawableCompat
 import androidx.core.view.WindowCompat
-import androidx.core.view.doOnPreDraw
 import androidx.core.view.isVisible
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import com.cabgon.blackhawk.R
+import com.cabgon.blackhawk.ui.widgets.BackgroundSlideshow
 import com.cabgon.blackhawk.data.user.AuthStateCleaner
 import com.cabgon.blackhawk.data.user.BiometricCredentialStore
 import com.cabgon.blackhawk.data.user.CorruptBiometricCredentialsException
@@ -59,9 +56,6 @@ import com.google.firebase.functions.FirebaseFunctionsException
 import java.security.UnrecoverableKeyException
 import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
-import kotlin.math.roundToInt
-import kotlin.math.roundToLong
-import kotlin.random.Random
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
@@ -105,67 +99,12 @@ class LoginActivity : AppCompatActivity() {
     private var emailLockNotice: Snackbar? = null
     private var passwordVisible = false
 
-    // ---------- Slideshow ----------
-    private var slideJob: Job? = null
-    private var showingA = true
-    private var lastEffect: SlideEffect? = null
-    private lateinit var imgBgA: ImageView
-    private lateinit var imgBgB: ImageView
-
-    private val startupSlides = intArrayOf(
-        R.drawable.startup_01,
-        R.drawable.startup_02,
-        R.drawable.startup_03,
-        R.drawable.startup_04,
-        R.drawable.startup_05,
-        R.drawable.startup_06,
-        R.drawable.startup_07
-    )
-
-    private val recentSlideRes = mutableListOf<Int>()
-    private val recentEffectRes = mutableListOf<SlideEffect>()
-    private var lastSlideRes: Int? = null
-
     companion object {
-        const val SLIDE_DURATION_MS = 6500L
-        const val LEGACY_SLIDE_DURATION_MS = 3500L
-        const val FULL_PAN_MIN_DURATION_MS = 9_600L
-        const val FULL_PAN_MAX_DURATION_MS = 12_000L
-        const val FULL_PAN_TARGET_PX_PER_SECOND = 138f
-        const val FULL_PAN_MIN_TRAVEL_PX = 24f
-        const val RECENT_SLIDE_MEMORY = 2
-        const val RECENT_EFFECT_MEMORY = 2
-        const val FADE_MS = 650L
         const val STATUS_STAGE_MIN_MS = 1500L
         const val EXTRA_PROCESS_BIOMETRIC_LOCK = "process_biometric_lock"
         const val EXTRA_REQUIRE_CREDENTIALS = "require_credentials"
     }
 
-    private enum class SlideEffect {
-        ZOOM,
-        PAN_DIAGONAL_LR,
-        PAN_RL,
-        PAN_LR,
-        PAN_FULL_LR,
-        PAN_FULL_RL,
-        PAN_FULL_TB,
-        PAN_FULL_BT
-    }
-
-    private data class SlidePanBounds(
-        val scale: Float,
-        val minX: Float,
-        val maxX: Float,
-        val minY: Float,
-        val maxY: Float
-    ) {
-        val horizontalTravel: Float get() = maxX - minX
-        val verticalTravel: Float get() = maxY - minY
-        val centerX: Float get() = (minX + maxX) / 2f
-        val centerY: Float get() = (minY + maxY) / 2f
-    }
-
-    @Suppress("UNUSED_PARAMETER")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
@@ -194,13 +133,9 @@ class LoginActivity : AppCompatActivity() {
             AuthStateCleaner.clear(this, clearSavedEmail = false, clearBiometrics = false)
         }
 
-        imgBgA = findViewById(R.id.slideA)
-        imgBgB = findViewById(R.id.slideB)
-
-        // ✅ Arrancar slideshow cuando ya hay medidas reales
-        findViewById<ImageView>(R.id.slideA).rootView.doOnPreDraw {
-            startBackgroundSlideshow()
-        }
+        lifecycle.addObserver(
+            BackgroundSlideshow(findViewById(R.id.slideA), findViewById(R.id.slideB))
+        )
 
         val currentUser = auth.currentUser
 
@@ -937,9 +872,6 @@ class LoginActivity : AppCompatActivity() {
     override fun onDestroy() {
         super.onDestroy()
         emailLockNotice?.dismiss()
-        slideJob?.cancel()
-        if (::imgBgA.isInitialized) cancelImageMatrixAnimator(imgBgA)
-        if (::imgBgB.isInitialized) cancelImageMatrixAnimator(imgBgB)
         statusTransitionJob?.cancel()
         profileStatusStageJob?.cancel()
         profileStatusStageReady?.cancel()
@@ -1120,514 +1052,6 @@ class LoginActivity : AppCompatActivity() {
         statusTransitionJob = lifecycleScope.launch {
             delay(remaining.milliseconds)
             if (isActive) action()
-        }
-    }
-
-    // ---------------- Slideshow helpers ----------------
-
-    private fun nextSlideRes(): Int {
-        if (startupSlides.isEmpty()) return 0
-
-        val allSlides = startupSlides.toList()
-        var candidates = allSlides.toMutableList()
-
-        if (candidates.size > 1) {
-            lastSlideRes?.let { candidates.remove(it) }
-        }
-
-        val withoutRecent = candidates.filterNot { it in recentSlideRes }
-        if (withoutRecent.isNotEmpty()) {
-            candidates = withoutRecent.toMutableList()
-        }
-
-        if (candidates.isEmpty()) {
-            candidates = allSlides.toMutableList()
-            if (candidates.size > 1) {
-                lastSlideRes?.let { candidates.remove(it) }
-            }
-        }
-
-        val res = candidates.random()
-        rememberSlide(res)
-        lastSlideRes = res
-        return res
-    }
-
-    private fun rememberSlide(slideRes: Int) {
-        recentSlideRes.add(slideRes)
-        while (recentSlideRes.size > RECENT_SLIDE_MEMORY) {
-            recentSlideRes.removeAt(0)
-        }
-    }
-
-    private fun startBackgroundSlideshow() {
-        if (startupSlides.isEmpty()) return
-
-        if (imgBgA.width == 0 || imgBgA.height == 0) {
-            imgBgA.post { startBackgroundSlideshow() }
-            return
-        }
-
-        val firstRes = nextSlideRes()
-        imgBgA.setImageResource(firstRes)
-        imgBgA.alpha = 1f
-        imgBgB.alpha = 0f
-        showingA = true
-
-        val firstEffect = pickEffect(imgBgA, firstRes)
-        var currentDuration = effectDurationMs(imgBgA, firstRes, firstEffect)
-        applyEffect(
-            v = imgBgA,
-            slideRes = firstRes,
-            effect = firstEffect,
-            durationMs = currentDuration
-        )
-
-        slideJob?.cancel()
-        slideJob = lifecycleScope.launch {
-            while (isActive) {
-                val delayMs = (currentDuration - FADE_MS).coerceAtLeast(FADE_MS)
-                delay(delayMs.milliseconds)
-
-                val nextRes = nextSlideRes()
-
-                val incoming = if (showingA) imgBgB else imgBgA
-                val outgoing = if (showingA) imgBgA else imgBgB
-
-                incoming.setImageResource(nextRes)
-                resetTransform(incoming)
-                incoming.alpha = 0f
-
-                val nextEffect = pickEffect(incoming, nextRes)
-                val nextDuration = effectDurationMs(incoming, nextRes, nextEffect)
-
-                applyEffect(
-                    v = incoming,
-                    slideRes = nextRes,
-                    effect = nextEffect,
-                    durationMs = nextDuration
-                )
-
-                incoming.animate()
-                    .alpha(1f)
-                    .setDuration(FADE_MS)
-                    .setInterpolator(AccelerateDecelerateInterpolator())
-                    .start()
-
-                outgoing.animate()
-                    .alpha(0f)
-                    .setDuration(FADE_MS)
-                    .setInterpolator(AccelerateDecelerateInterpolator())
-                    .start()
-
-                currentDuration = nextDuration
-                showingA = !showingA
-            }
-        }
-    }
-
-    private fun resetTransform(v: ImageView) {
-        cancelImageMatrixAnimator(v)
-        v.animate().cancel()
-        v.scaleType = ImageView.ScaleType.CENTER_CROP
-        v.imageMatrix = Matrix()
-        v.pivotX = v.width / 2f
-        v.pivotY = v.height / 2f
-        v.scaleX = 1f
-        v.scaleY = 1f
-        v.translationX = 0f
-        v.translationY = 0f
-        v.rotation = 0f
-    }
-
-    private fun isFullPanSlide(slideRes: Int): Boolean {
-        return slideRes == R.drawable.startup_01 ||
-                slideRes == R.drawable.startup_03 ||
-                slideRes == R.drawable.startup_05 ||
-                slideRes == R.drawable.startup_06 ||
-                slideRes == R.drawable.startup_07
-    }
-
-    private fun pickEffect(v: ImageView, slideRes: Int): SlideEffect {
-        val bounds = if (isFullPanSlide(slideRes)) calculatePanBounds(v) else null
-        val baseOptions = if (isFullPanSlide(slideRes)) {
-            buildFullPanEffectOptions(bounds)
-        } else {
-            mutableListOf(
-                SlideEffect.ZOOM,
-                SlideEffect.PAN_DIAGONAL_LR,
-                SlideEffect.PAN_RL,
-                SlideEffect.PAN_LR
-            )
-        }
-
-        val available = filteredEffectOptions(baseOptions)
-
-        val pool = mutableListOf<SlideEffect>()
-        for (effect in available) {
-            val weight = effectWeight(effect, bounds)
-            repeat(weight) { pool.add(effect) }
-        }
-
-        val chosen = pool.ifEmpty { available }.random()
-        rememberEffect(chosen)
-        lastEffect = chosen
-        return chosen
-    }
-
-    private fun buildFullPanEffectOptions(bounds: SlidePanBounds?): MutableList<SlideEffect> {
-        if (bounds == null) {
-            return mutableListOf(
-                SlideEffect.PAN_FULL_LR,
-                SlideEffect.PAN_FULL_RL,
-                SlideEffect.PAN_FULL_TB,
-                SlideEffect.PAN_FULL_BT
-            )
-        }
-
-        val options = mutableListOf<SlideEffect>()
-        if (bounds.horizontalTravel >= FULL_PAN_MIN_TRAVEL_PX) {
-            options.add(SlideEffect.PAN_FULL_LR)
-            options.add(SlideEffect.PAN_FULL_RL)
-        }
-        if (bounds.verticalTravel >= FULL_PAN_MIN_TRAVEL_PX) {
-            options.add(SlideEffect.PAN_FULL_TB)
-            options.add(SlideEffect.PAN_FULL_BT)
-        }
-
-        if (options.isEmpty()) {
-            options.add(SlideEffect.PAN_FULL_LR)
-            options.add(SlideEffect.PAN_FULL_RL)
-        }
-
-        return options
-    }
-
-    private fun filteredEffectOptions(baseOptions: MutableList<SlideEffect>): MutableList<SlideEffect> {
-        var available = baseOptions.filterNot { it in recentEffectRes }.toMutableList()
-        if (available.isEmpty()) available = baseOptions.toMutableList()
-
-        if (available.size > 1) {
-            lastEffect?.let { available.remove(it) }
-        }
-
-        if (available.isEmpty()) available = baseOptions.toMutableList()
-        return available
-    }
-
-    private fun effectWeight(effect: SlideEffect, bounds: SlidePanBounds?): Int {
-        return when (effect) {
-            SlideEffect.ZOOM -> 2
-            SlideEffect.PAN_DIAGONAL_LR -> 2
-            SlideEffect.PAN_RL,
-            SlideEffect.PAN_LR -> 2
-
-            SlideEffect.PAN_FULL_LR,
-            SlideEffect.PAN_FULL_RL -> {
-                if (bounds == null || bounds.horizontalTravel >= bounds.verticalTravel) 2 else 1
-            }
-
-            SlideEffect.PAN_FULL_TB,
-            SlideEffect.PAN_FULL_BT -> {
-                if (bounds != null && bounds.verticalTravel > bounds.horizontalTravel) 2 else 1
-            }
-        }
-    }
-
-    private fun rememberEffect(effect: SlideEffect) {
-        recentEffectRes.add(effect)
-        while (recentEffectRes.size > RECENT_EFFECT_MEMORY) {
-            recentEffectRes.removeAt(0)
-        }
-    }
-
-    private fun effectDurationMs(v: ImageView, slideRes: Int, effect: SlideEffect): Long {
-        if (!isFullPanSlide(slideRes)) {
-            val factor = Random.nextDouble(0.82, 1.32)
-            return (LEGACY_SLIDE_DURATION_MS * factor).roundToLong()
-        }
-
-        val bounds = calculatePanBounds(v)
-        val travelPx = fullPanTravelPx(bounds, effect)
-
-        val baseDuration = if (travelPx >= FULL_PAN_MIN_TRAVEL_PX) {
-            ((travelPx / FULL_PAN_TARGET_PX_PER_SECOND) * 1000f)
-                .roundToLong()
-                .coerceIn(FULL_PAN_MIN_DURATION_MS, FULL_PAN_MAX_DURATION_MS)
-        } else {
-            SLIDE_DURATION_MS.coerceIn(FULL_PAN_MIN_DURATION_MS, FULL_PAN_MAX_DURATION_MS)
-        }
-
-        val subtleVariation = Random.nextDouble(0.97, 1.04)
-        return (baseDuration * subtleVariation)
-            .roundToLong()
-            .coerceIn(FULL_PAN_MIN_DURATION_MS, FULL_PAN_MAX_DURATION_MS)
-    }
-
-    private fun fullPanTravelPx(bounds: SlidePanBounds?, effect: SlideEffect): Float {
-        if (bounds == null) return 0f
-
-        return when (effect) {
-            SlideEffect.PAN_FULL_LR,
-            SlideEffect.PAN_FULL_RL -> bounds.horizontalTravel
-
-            SlideEffect.PAN_FULL_TB,
-            SlideEffect.PAN_FULL_BT -> bounds.verticalTravel
-
-            SlideEffect.ZOOM,
-            SlideEffect.PAN_DIAGONAL_LR,
-            SlideEffect.PAN_RL,
-            SlideEffect.PAN_LR -> 0f
-        }.coerceAtLeast(0f)
-    }
-
-    private fun applyEffect(v: ImageView, slideRes: Int, effect: SlideEffect, durationMs: Long) {
-        if (isFullPanSlide(slideRes)) {
-            applyFullPanEffect(v, effect, durationMs)
-        } else {
-            applyLegacyEffect(v, effect, durationMs)
-        }
-    }
-
-    private fun applyLegacyEffect(v: ImageView, effect: SlideEffect, durationMs: Long) {
-        cancelImageMatrixAnimator(v)
-        v.scaleType = ImageView.ScaleType.CENTER_CROP
-        v.imageMatrix = Matrix()
-
-        val w = (v.width.takeIf { it > 0 } ?: 1080)
-        val h = (v.height.takeIf { it > 0 } ?: 1920)
-
-        val dxMax = (w * Random.nextDouble(0.03, 0.06)).roundToInt().toFloat()
-        val dyMax = (h * Random.nextDouble(0.02, 0.05)).roundToInt().toFloat()
-
-        val interp = AccelerateDecelerateInterpolator()
-
-        when (effect) {
-            SlideEffect.ZOOM -> {
-                val zoomIn = Random.nextBoolean()
-                val startScale = if (zoomIn) 1.06f else 1.22f
-                val endScale = if (zoomIn) 1.22f else 1.06f
-
-                val dx = dxMax * 0.35f * (if (Random.nextBoolean()) 1f else -1f)
-                val dy = dyMax * 0.35f * (if (Random.nextBoolean()) 1f else -1f)
-
-                v.pivotX = w / 2f
-                v.pivotY = h / 2f
-
-                v.scaleX = startScale
-                v.scaleY = startScale
-                v.translationX = -dx
-                v.translationY = -dy
-
-                v.animate()
-                    .scaleX(endScale)
-                    .scaleY(endScale)
-                    .translationX(dx)
-                    .translationY(dy)
-                    .setDuration(durationMs)
-                    .setInterpolator(interp)
-                    .start()
-            }
-
-            SlideEffect.PAN_DIAGONAL_LR -> {
-                val dyDir = if (Random.nextBoolean()) 1f else -1f
-                val startX = -dxMax
-                val startY = -dyMax * dyDir
-                val endY = dyMax * dyDir
-
-                v.pivotX = w / 2f
-                v.pivotY = h / 2f
-
-                v.scaleX = 1.16f
-                v.scaleY = 1.16f
-                v.translationX = startX
-                v.translationY = startY
-
-                v.animate()
-                    .translationX(dxMax)
-                    .translationY(endY)
-                    .setDuration(durationMs)
-                    .setInterpolator(interp)
-                    .start()
-            }
-
-            SlideEffect.PAN_RL -> {
-                v.pivotX = w / 2f
-                v.pivotY = h / 2f
-
-                v.scaleX = 1.14f
-                v.scaleY = 1.14f
-                v.translationX = dxMax
-                v.translationY = 0f
-
-                v.animate()
-                    .translationX(-dxMax)
-                    .setDuration(durationMs)
-                    .setInterpolator(interp)
-                    .start()
-            }
-
-            SlideEffect.PAN_LR -> {
-                v.pivotX = w / 2f
-                v.pivotY = h / 2f
-
-                v.scaleX = 1.14f
-                v.scaleY = 1.14f
-                v.translationX = -dxMax
-                v.translationY = 0f
-
-                v.animate()
-                    .translationX(dxMax)
-                    .setDuration(durationMs)
-                    .setInterpolator(interp)
-                    .start()
-            }
-
-            SlideEffect.PAN_FULL_LR,
-            SlideEffect.PAN_FULL_RL,
-            SlideEffect.PAN_FULL_TB,
-            SlideEffect.PAN_FULL_BT -> Unit
-        }
-    }
-
-    private fun applyFullPanEffect(v: ImageView, effect: SlideEffect, durationMs: Long) {
-        val bounds = calculatePanBounds(v) ?: return
-
-        val startX: Float
-        val endX: Float
-        val startY: Float
-        val endY: Float
-
-        when (effect) {
-            SlideEffect.PAN_FULL_LR -> {
-                startX = bounds.minX
-                endX = bounds.maxX
-                startY = bounds.centerY
-                endY = bounds.centerY
-            }
-
-            SlideEffect.PAN_FULL_RL -> {
-                startX = bounds.maxX
-                endX = bounds.minX
-                startY = bounds.centerY
-                endY = bounds.centerY
-            }
-
-            SlideEffect.PAN_FULL_TB -> {
-                startX = bounds.centerX
-                endX = bounds.centerX
-                startY = bounds.minY
-                endY = bounds.maxY
-            }
-
-            SlideEffect.PAN_FULL_BT -> {
-                startX = bounds.centerX
-                endX = bounds.centerX
-                startY = bounds.maxY
-                endY = bounds.minY
-            }
-
-            SlideEffect.ZOOM,
-            SlideEffect.PAN_DIAGONAL_LR,
-            SlideEffect.PAN_RL,
-            SlideEffect.PAN_LR -> return
-        }
-
-        animateImagePan(
-            image = v,
-            bounds = bounds,
-            startX = startX,
-            startY = startY,
-            endX = endX,
-            endY = endY,
-            durationMs = durationMs
-        )
-    }
-
-    private fun calculatePanBounds(v: ImageView): SlidePanBounds? {
-        val drawable = v.drawable ?: return null
-        val drawableWidth = drawable.intrinsicWidth.takeIf { it > 0 } ?: return null
-        val drawableHeight = drawable.intrinsicHeight.takeIf { it > 0 } ?: return null
-        val viewWidth = v.width.takeIf { it > 0 } ?: return null
-        val viewHeight = v.height.takeIf { it > 0 } ?: return null
-
-        val scale = maxOf(
-            viewWidth.toFloat() / drawableWidth.toFloat(),
-            viewHeight.toFloat() / drawableHeight.toFloat()
-        )
-        val scaledWidth = drawableWidth * scale
-        val scaledHeight = drawableHeight * scale
-
-        return SlidePanBounds(
-            scale = scale,
-            minX = viewWidth - scaledWidth,
-            maxX = 0f,
-            minY = viewHeight - scaledHeight,
-            maxY = 0f
-        )
-    }
-
-    private fun animateImagePan(
-        image: ImageView,
-        bounds: SlidePanBounds,
-        startX: Float,
-        startY: Float,
-        endX: Float,
-        endY: Float,
-        durationMs: Long
-    ) {
-        cancelImageMatrixAnimator(image)
-        image.scaleType = ImageView.ScaleType.MATRIX
-        applyImageMatrix(image, bounds, startX, startY)
-
-        val animator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = durationMs
-            interpolator = AccelerateDecelerateInterpolator()
-            addUpdateListener { animation ->
-                val t = animation.animatedValue as Float
-                val x = startX + ((endX - startX) * t)
-                val y = startY + ((endY - startY) * t)
-                applyImageMatrix(image, bounds, x, y)
-            }
-        }
-
-        setImageMatrixAnimator(image, animator)
-        animator.start()
-    }
-
-    private fun applyImageMatrix(
-        image: ImageView,
-        bounds: SlidePanBounds,
-        x: Float = bounds.centerX,
-        y: Float = bounds.centerY
-    ) {
-        val matrix = Matrix().apply {
-            postScale(bounds.scale, bounds.scale)
-            postTranslate(x, y)
-        }
-        image.imageMatrix = matrix
-    }
-
-    private fun cancelImageMatrixAnimator(image: ImageView) {
-        when (image) {
-            imgBgA -> {
-                val animator = image.getTag(R.id.imgBgA) as? ValueAnimator
-                animator?.cancel()
-                image.setTag(R.id.imgBgA, null)
-            }
-
-            imgBgB -> {
-                val animator = image.getTag(R.id.imgBgB) as? ValueAnimator
-                animator?.cancel()
-                image.setTag(R.id.imgBgB, null)
-            }
-        }
-    }
-
-    private fun setImageMatrixAnimator(image: ImageView, animator: ValueAnimator) {
-        when (image) {
-            imgBgA -> image.setTag(R.id.imgBgA, animator)
-            imgBgB -> image.setTag(R.id.imgBgB, animator)
         }
     }
 }

@@ -5,9 +5,18 @@ import android.view.ViewGroup
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
+import com.cabgon.blackhawk.R
 import com.cabgon.blackhawk.data.SikorskyPartHit
 import com.cabgon.blackhawk.databinding.ItemManualHeaderBinding
 import com.cabgon.blackhawk.databinding.ItemPartHitBinding
+
+internal fun addCatalogManualTitles(
+    hits: List<SikorskyPartHit>,
+    manualTitles: Map<String, String>
+): List<SikorskyPartHit> = hits.map { hit ->
+    if (!hit.manualTitle.isNullOrBlank()) hit
+    else hit.copy(manualTitle = manualTitles[hit.assetPath]?.takeIf(String::isNotBlank))
+}
 
 class SikorskyPartHitAdapter(
     private val onClick: (SikorskyPartHit) -> Unit
@@ -33,11 +42,12 @@ class SikorskyPartHitAdapter(
         abstract val stableId: Long
 
         data class Header(
+            val manualPath: String,
             val manualShort: String,
             val count: Int,
             val expanded: Boolean
         ) : Row() {
-            override val stableId: Long = stableIdFor("H:$manualShort")
+            override val stableId: Long = stableIdFor("H:$manualPath")
         }
 
         data class HitRow(
@@ -45,7 +55,8 @@ class SikorskyPartHitAdapter(
             val hit: SikorskyPartHit
         ) : Row() {
             override val stableId: Long =
-                stableIdFor("R:$manualShort:${hit.assetPath}:${hit.page}:${hit.partNumber ?: ""}:${hit.nsn ?: ""}:${hit.fig ?: -1}")
+                stableIdFor(hit.sourceRowId?.let { "R:${hit.assetPath}:$it" }
+                    ?: "R:${hit.assetPath}:${hit.page}:${hit.partNumber ?: ""}:${hit.nsn ?: ""}:${hit.fig ?: -1}")
         }
     }
 
@@ -56,16 +67,19 @@ class SikorskyPartHitAdapter(
     }
 
     private data class ManualGroup(
+        val manualPath: String,
         val manualShort: String,
         val hits: List<SikorskyPartHit>,
         val expanded: Boolean
     )
 
     private fun buildGroups(list: List<SikorskyPartHit>): List<ManualGroup> {
-        val grouped = list.groupBy { hit -> displayManualName(hit.assetPath) }
+        val grouped = list.groupBy { hit -> hit.assetPath }
 
-        return grouped.toSortedMap().map { (manualShort, hitsForManual) ->
-            val expanded = expandedState[manualShort] ?: false
+        return grouped.map { (manualPath, hitsForManual) ->
+            val manualShort = hitsForManual.first().manualTitle?.takeIf(String::isNotBlank)
+                ?: displayManualName(manualPath)
+            val expanded = expandedState[manualPath] ?: false
 
             val sortedHits = hitsForManual.sortedWith(
                 compareBy<SikorskyPartHit> { it.page }
@@ -73,17 +87,18 @@ class SikorskyPartHitAdapter(
             )
 
             ManualGroup(
+                manualPath = manualPath,
                 manualShort = manualShort,
                 hits = sortedHits,
                 expanded = expanded
             )
-        }
+        }.sortedBy { it.manualShort }
     }
 
     private fun buildRows(groups: List<ManualGroup>): List<Row> {
         val rows = ArrayList<Row>(groups.size * 2)
         for (g in groups) {
-            rows.add(Row.Header(g.manualShort, g.hits.size, g.expanded))
+            rows.add(Row.Header(g.manualPath, g.manualShort, g.hits.size, g.expanded))
             if (g.expanded) {
                 for (hit in g.hits) {
                     rows.add(Row.HitRow(g.manualShort, hit))
@@ -137,9 +152,9 @@ class SikorskyPartHitAdapter(
 
         fun bind(header: Row.Header) {
             b.txtManualTitle.text = header.manualShort
-            b.txtManualCount.text = "(${header.count})"
+            b.txtManualCount.text = b.root.context.getString(R.string.manual_result_count, header.count)
             b.txtManualArrow.text = if (header.expanded) "▼" else "▶"
-            b.root.setOnClickListener { onHeaderClick(header.manualShort) }
+            b.root.setOnClickListener { onHeaderClick(header.manualPath) }
         }
     }
 
@@ -150,7 +165,7 @@ class SikorskyPartHitAdapter(
 
         fun bind(h: SikorskyPartHit, manualShort: String) {
             val pn = h.partNumber ?: "-"
-            val fig = h.fig?.toString() ?: "-"
+            val fig = h.figureLabel?.takeIf(String::isNotBlank) ?: h.fig?.toString() ?: "-"
             val nsn = h.nsn ?: "-"
 
             b.txtLine1.text = pn
@@ -161,6 +176,7 @@ class SikorskyPartHitAdapter(
                     append("  |  NSN $nsn")
                 }
                 append("  |  FIG $fig")
+                h.item?.takeIf(String::isNotBlank)?.let { append("  |  ITEM $it") }
                 append("  |  $manualShort")
             }
 

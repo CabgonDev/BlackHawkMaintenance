@@ -144,9 +144,9 @@ class Inspection480hListFragment : Fragment() {
                     row.header.state != "closed"
                 }
 
-                b.tvMetricTotal.text = rows.size.toString()
-                b.tvMetricOpen.text = inProgress.toString()
-                b.tvMetricDone.text = completed.toString()
+                b.tvMetricTotal.text = getString(R.string.ui_count, rows.size)
+                b.tvMetricOpen.text = getString(R.string.ui_count, inProgress)
+                b.tvMetricDone.text = getString(R.string.ui_count, completed)
                 b.cardEmpty.isVisible = rows.isEmpty()
                 b.recycler.isVisible = rows.isNotEmpty()
             }

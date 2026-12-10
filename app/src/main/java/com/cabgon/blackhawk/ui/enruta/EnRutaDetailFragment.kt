@@ -311,12 +311,14 @@ class EnRutaDetailFragment : Fragment() {
                 val fecha = state.lastEditDate.ifBlank { "--/--/----" }
                 binding.txtFechaDetalle.text = fecha
 
-                binding.txtMatriculaDetalle.text = "UH-60L Mat. ${state.matAeronave}"
+                binding.txtMatriculaDetalle.text = getString(R.string.ui_enruta_aircraft, state.matAeronave)
                 binding.txtCategoriaDetalle.text =
-                    "Categoría: ${state.categoria.ifBlank { "—" }}"
+                    getString(R.string.ui_enruta_category, state.categoria.ifBlank { "—" })
 
                 binding.txtUbicacionDetalle.text =
-                    "Ubicación: ${state.ubicacion.ifBlank { "Sin ubicación" }}"
+                    getString(
+                        R.string.ui_enruta_location, state.ubicacion.ifBlank { getString(R.string.en_ruta_unknown_location) }
+                    )
 
                 // ----- HORAS -----
                 val hv = state.horasVuelo.replace(",", ".").toDoubleOrNull() ?: 0.0
@@ -328,11 +330,9 @@ class EnRutaDetailFragment : Fragment() {
                 val hdStr = String.format(Locale.US, "%.1f", hd)
 
                 binding.txtHorasDetalle.text =
-                    "Horas de vuelo: $hvStr hs\n" +
-                            "Horas totales: $htStr hs\n" +
-                            "Horas disponibles: $hdStr hs"
+                    getString(R.string.en_ruta_hours_summary, hvStr, htStr, hdStr)
 
-                binding.txtTipoOpsDetalle.text = "Horas disponibles: $hdStr hs"
+                binding.txtTipoOpsDetalle.text = getString(R.string.en_ruta_available_hours, hdStr)
 
                 val proxLabel = when (state.proxInspeccion.toIntOrNull()) {
                     40 -> "40 hrs"
@@ -341,7 +341,7 @@ class EnRutaDetailFragment : Fragment() {
                     480 -> "480 hrs"
                     else -> "${state.proxInspeccion} hrs"
                 }
-                binding.txtProxInspeccionDetalle.text = "Para inspección: $proxLabel"
+                binding.txtProxInspeccionDetalle.text = getString(R.string.en_ruta_next_inspection, proxLabel)
 
                 // ----- MOTOR 1 -----
                 val m1Lcf1 = state.motor1Lcf1.toIntOrNull() ?: 0
@@ -386,7 +386,7 @@ class EnRutaDetailFragment : Fragment() {
 
                 // ----- RECARGAS (VISUALIZAR) -----
                 if (state.recargas.isEmpty()) {
-                    binding.txtRecargasDetalle.text = "Sin recargas"
+                    binding.txtRecargasDetalle.text = getString(R.string.layout_sin_recargas)
                 } else {
                     val recargasTexto = state.recargas.joinToString(separator = "\n\n") { r ->
                         val folio = r.folio.ifBlank { "—" }
@@ -412,13 +412,13 @@ class EnRutaDetailFragment : Fragment() {
                     lastSaveSuccess = null
 
                     binding.btnGuardarCambios.isEnabled = false
-                    binding.btnGuardarCambios.text = "Guardando..."
+                    binding.btnGuardarCambios.text = getString(R.string.en_ruta_saving)
                 }
 
                 // Transición: terminó de guardar
                 if (lastIsSaving && !state.isSaving) {
                     binding.btnGuardarCambios.isEnabled = true
-                    binding.btnGuardarCambios.text = "Guardar cambios"
+                    binding.btnGuardarCambios.text = getString(R.string.layout_guardar_cambios)
 
                     if (state.saveSuccess == true && lastSaveSuccess != true) {
                         // Mostrar Lottie y luego preguntar si quieres compartir

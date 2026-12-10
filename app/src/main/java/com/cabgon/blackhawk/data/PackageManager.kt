@@ -12,7 +12,11 @@ object PackageManager {
         val id: String = stableId(remotePath),
         val localRelativePath: String = remotePath, // por defecto igual (manual_cache/<remotePath>)
         val bytes: Long? = null,
-        val sha256: String? = null
+        val sha256: String? = null,
+        /** Immutable Storage object for release catalogs; remotePath remains the logical identity. */
+        val storagePath: String? = null,
+        /** Physical page count from the PDF snapshot, when published. */
+        val pages: Int? = null
     )
 
     fun manuals(pkg: Pkg): List<ManualMeta> = when (pkg) {

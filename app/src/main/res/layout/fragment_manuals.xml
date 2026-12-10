@@ -3,7 +3,6 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/manuals_surface"
     android:orientation="vertical"
     xmlns:tools="http://schemas.android.com/tools">
 
@@ -26,6 +25,7 @@
             android:padding="20dp">
 
             <LinearLayout
+                android:baselineAligned="false"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center_vertical"
@@ -106,6 +106,27 @@
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
+    <com.google.android.material.textfield.TextInputLayout
+        android:id="@+id/tilManualFilter"
+        style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="16dp"
+        android:layout_marginTop="12dp"
+        android:layout_marginEnd="16dp"
+        android:hint="@string/manuals_filter_hint"
+        app:startIconDrawable="@drawable/ic_search_24">
+
+        <com.google.android.material.textfield.TextInputEditText
+            android:id="@+id/edtManualFilter"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:imeOptions="actionSearch"
+            android:inputType="text"
+            android:maxLines="1"
+            android:singleLine="true" />
+    </com.google.android.material.textfield.TextInputLayout>
+
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/rvManuals"
         android:layout_width="match_parent"
@@ -156,6 +177,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
                 android:gravity="center"
+                android:id="@+id/txtManualsEmptyTitle"
                 android:text="@string/layout_no_hay_manuales_disponibles"
                 android:textColor="@color/manuals_text_primary"
                 android:textSize="18sp"
@@ -166,6 +188,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:gravity="center"
+                android:id="@+id/txtManualsEmptyBody"
                 android:text="@string/layout_manuals_revisa_el_paquete_seleccionado_o_sincroniza_el"
                 android:textColor="@color/manuals_text_secondary"
                 android:textSize="14sp" />

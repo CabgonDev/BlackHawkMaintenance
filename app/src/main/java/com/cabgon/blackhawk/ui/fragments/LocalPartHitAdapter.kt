@@ -29,7 +29,7 @@ class LocalPartHitAdapter(
     override fun onBindViewHolder(holder: VH, position: Int) {
         val hit = items[position]
         val manualName = hit.manual.substringAfterLast('/').substringBeforeLast('.')
-        holder.txtTitle.text = "$manualName — Página ${hit.page}"
+        holder.txtTitle.text = holder.itemView.context.getString(R.string.manual_page_title, manualName, hit.page)
         holder.txtSnippet.text = hit.snippet.ifBlank { "(sin snippet)" }
 
         holder.itemView.setOnClickListener { onClick(hit) }

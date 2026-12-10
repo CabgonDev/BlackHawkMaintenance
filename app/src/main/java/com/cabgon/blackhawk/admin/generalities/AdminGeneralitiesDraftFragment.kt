@@ -8,6 +8,7 @@ import android.widget.Toast
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
+import com.cabgon.blackhawk.R
 import com.cabgon.blackhawk.data.user.UserSessionStore
 import com.cabgon.blackhawk.databinding.FragmentAdminGeneralitiesDraftBinding
 import com.cabgon.blackhawk.util.AppLog
@@ -41,8 +42,8 @@ class AdminGeneralitiesDraftFragment : Fragment() {
         role = Roles.normalize(UserSessionStore(requireContext()).getProfile()?.role)
         AppLog.d(TAG, "Opened Generalidades admin draft")
 
-        b.txtRole.text = "Rol: $role"
-        b.txtStatus.text = "Cargando estado OTA…"
+        b.txtRole.text = getString(R.string.admin_role, role)
+        b.txtStatus.text = getString(R.string.admin_generalities_status_loading)
 
         adapter = AdminGeneralitiesDraftAdapter(
             canEdit = canEdit,
@@ -102,7 +103,9 @@ class AdminGeneralitiesDraftFragment : Fragment() {
         repo.observeDraft { list ->
             val binding = _b ?: return@observeDraft
             adapter.submitList(list)
-            binding.txtCount.text = "Secciones: ${list.count { !it.isDeleted }} · (Incluye eliminadas: ${list.size})"
+            binding.txtCount.text = getString(
+                R.string.admin_generalities_section_count, list.count { !it.isDeleted }, list.size
+            )
         }
 
         // Cargar estado OTA del canal stable
@@ -140,10 +143,10 @@ class AdminGeneralitiesDraftFragment : Fragment() {
             val status = statusService.getStableStatus()
             val binding = _b ?: return@launch
             if (status == null) {
-                binding.txtStatus.text = "OTA: Sin spec (stable.generalities no configurado)"
+                binding.txtStatus.text = getString(R.string.admin_generalities_ota_missing)
                 return@launch
             }
-            binding.txtStatus.text = "OTA: stable · v${status.version} · ${status.storagePath}"
+            binding.txtStatus.text = getString(R.string.admin_generalities_ota_status, status.version, status.storagePath)
         }
     }
 

@@ -40,12 +40,14 @@ class AdminEnRutaAdapter(
         private val btnDelete = itemView.findViewById<Button>(R.id.btnDelete)
 
         fun bind(it: AdminEnRutaItem) {
-            txtMat.text = "${it.matAeronave} · Cat ${it.categoria.ifBlank { "—" }}"
+            txtMat.text = txtMat.context.getString(
+                R.string.admin_en_ruta_aircraft, it.matAeronave, it.categoria.ifBlank { "—" }
+            )
             val ts = if (it.lastEditTimestamp > 0L)
                 DateFormat.format("yyyy-MM-dd HH:mm", Date(it.lastEditTimestamp)).toString()
             else "—"
 
-            txtSub.text = "Ubicación: ${it.ubicacion.ifBlank { "—" }} · Última edición: $ts"
+            txtSub.text = txtSub.context.getString(R.string.admin_en_ruta_row_detail, it.ubicacion.ifBlank { "—" }, ts)
 
             btnOpen.setOnClickListener { _ -> onOpen(it.matAeronave) }
 

@@ -48,6 +48,11 @@ object AiUpdateManager {
     private const val RC_OTA_FORCE = "ota_force"
     private const val RC_CHANNEL_DEFAULT = "ai_channel_default"
 
+    internal fun installedVersion(context: Context, pkg: PackageManager.Pkg): Long =
+        sp(context).getLong(
+            if (pkg == PackageManager.Pkg.IADS) KEY_IADS_VERSION else KEY_SIKORSKY_VERSION, 0L
+        )
+
     sealed class Event {
         data object Checking : Event()
         data class ChannelSelected(val channel: String) : Event()

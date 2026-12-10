@@ -2,6 +2,7 @@ package com.cabgon.blackhawk.ui.admin.users
 
 import android.view.LayoutInflater
 import android.view.ViewGroup
+import com.cabgon.blackhawk.R
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -47,7 +48,7 @@ class UsersAdapter(
 
         fun bind(u: AdminUserItem) {
             b.txtName.text = u.nombre
-            b.txtSub.text = "${u.role} · ${u.email}"
+            b.txtSub.text = b.root.context.getString(R.string.ui_join_with_dot, u.role, u.email)
             val version = if (u.appVersionCode != null || u.appVersionName.isNotBlank()) {
                 val name = u.appVersionName.ifBlank { "sin nombre" }
                 "Versión: $name (${u.appVersionCode ?: "sin código"})"
@@ -56,7 +57,7 @@ class UsersAdapter(
             }
             val appSeen = u.appLastSeenAt?.toDate()?.let(::formatDate) ?: "sin registro"
             val deviceSeen = u.deviceLastSeenAt?.toDate()?.let(::formatDate) ?: "sin registro"
-            b.txtMeta.text = "$version\nÚltima actividad: $appSeen\nÚltimo dispositivo: $deviceSeen"
+            b.txtMeta.text = b.root.context.getString(R.string.admin_user_activity, version, appSeen, deviceSeen)
             b.root.setOnClickListener { onClick(u) }
         }
 

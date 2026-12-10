@@ -2,9 +2,28 @@
     <style name="Theme.BlackHawk" parent="Theme.Material3.Light.NoActionBar">
         <item name="colorPrimary">@color/primary</item>
         <item name="colorSecondary">@color/secondary</item>
+        <item name="colorOnPrimary">@color/onPrimary</item>
+        <item name="colorPrimaryContainer">@color/bhm_selected</item>
+        <item name="colorOnPrimaryContainer">@color/bhm_on_selected</item>
+        <item name="colorOnSecondary">@color/onPrimary</item>
+        <item name="colorSecondaryContainer">@color/bhm_secondary_container</item>
+        <item name="colorOnSecondaryContainer">@color/bhm_on_secondary_container</item>
+        <item name="colorSurface">@color/bhm_panel</item>
+        <item name="colorOnSurface">@color/bhm_text</item>
+        <item name="colorSurfaceVariant">@color/bhm_surface_muted</item>
+        <item name="colorOnSurfaceVariant">@color/bhm_text_secondary</item>
+        <item name="colorSurfaceContainer">@color/bhm_surface</item>
+        <item name="colorSurfaceContainerLow">@color/bhm_panel_soft</item>
+        <item name="colorSurfaceContainerHigh">@color/bhm_surface_muted</item>
+        <item name="colorOutline">@color/bhm_outline</item>
+        <item name="colorOutlineVariant">@color/bhm_border</item>
+        <item name="android:colorBackground">@color/bhm_surface</item>
+        <item name="android:textColorPrimary">@color/bhm_text</item>
+        <item name="android:textColorSecondary">@color/bhm_text_secondary</item>
+        <item name="materialButtonStyle">@style/Widget.BlackHawk.Button</item>
         <item name="android:statusBarColor">?attr/colorPrimary</item>
         <item name="android:navigationBarColor">?attr/colorPrimary</item>
-        <item name="android:windowBackground">@color/primary</item>
+        <item name="android:windowBackground">@color/bhm_surface</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
     </style>

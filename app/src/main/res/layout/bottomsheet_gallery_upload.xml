@@ -56,8 +56,8 @@
 
             <ImageButton
                 android:id="@+id/btnCloseSheet"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/galeria_upload_close"
                 android:padding="10dp"

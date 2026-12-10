@@ -12,6 +12,7 @@ import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
+import com.cabgon.blackhawk.R
 import com.cabgon.blackhawk.data.user.UserSessionStore
 import com.cabgon.blackhawk.databinding.FragmentAdminEnrutaBinding
 import com.cabgon.blackhawk.ui.enruta.EnRutaDetailFragment
@@ -43,7 +44,7 @@ class AdminEnRutaFragment : Fragment() {
         role = Roles.normalize(currentProfile?.role)
         canCreateDelete = Roles.isAtLeast(role, Roles.MODERATOR)
 
-        b.txtRole.text = "Rol: $role"
+        b.txtRole.text = getString(R.string.admin_role, role)
         b.btnCreate.isVisible = canCreateDelete
 
         repo = AdminEnRutaRepository()
@@ -63,12 +64,12 @@ class AdminEnRutaFragment : Fragment() {
         b.btnCreate.setOnClickListener { showCreateDialog() }
 
         b.progress.isVisible = true
-        b.txtStatus.text = "Cargando…"
+        b.txtStatus.text = getString(R.string.ui_loading)
 
         repo.observe { list ->
             val binding = _b ?: return@observe
             binding.progress.isVisible = false
-            binding.txtStatus.text = "Registros: ${list.size}"
+            binding.txtStatus.text = getString(R.string.admin_en_ruta_count, list.size)
             adapter.submit(list)
         }
     }

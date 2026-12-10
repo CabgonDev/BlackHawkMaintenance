@@ -10,6 +10,7 @@ import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
+import com.cabgon.blackhawk.R
 import com.cabgon.blackhawk.data.inspection40h.Inspection40hRepository
 import com.cabgon.blackhawk.databinding.FragmentInspection40hListBinding
 import com.cabgon.blackhawk.ui.adapters.Inspection40hListAdapter
@@ -136,9 +137,9 @@ class Inspection40hListFragment : Fragment() {
                     row.header.state != "closed"
                 }
 
-                b.tvMetricTotal.text = rows.size.toString()
-                b.tvMetricOpen.text = inProgress.toString()
-                b.tvMetricDone.text = completed.toString()
+                b.tvMetricTotal.text = getString(R.string.ui_count, rows.size)
+                b.tvMetricOpen.text = getString(R.string.ui_count, inProgress)
+                b.tvMetricDone.text = getString(R.string.ui_count, completed)
                 b.cardEmpty.isVisible = rows.isEmpty()
                 b.recycler.isVisible = rows.isNotEmpty()
             }

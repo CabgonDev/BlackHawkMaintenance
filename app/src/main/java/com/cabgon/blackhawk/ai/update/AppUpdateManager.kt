@@ -176,10 +176,13 @@ object AppUpdateManager {
                 val previous = prefs.all
                 DownloadedFileCommit.commitInstalledMetadata(
                     write = {
-                        prefs.edit().putString(KEY_LAST_APK, out.name)
+                        // The rollback path needs the boolean from commit(); KTX returns Unit.
+                        @Suppress("UseKtx")
+                        val committed = prefs.edit().putString(KEY_LAST_APK, out.name)
                             .putLong(KEY_LAST_APK_VERSION, apk.versionCode)
                             .putString(KEY_LAST_APK_SHA256, expectedSha)
                             .putLong(KEY_LAST_APK_BYTES, expectedBytes).commit()
+                        committed
                     },
                     restore = {
                         prefs.edit(commit = true) {

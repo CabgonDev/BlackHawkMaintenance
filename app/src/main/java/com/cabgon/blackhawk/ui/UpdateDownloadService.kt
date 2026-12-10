@@ -103,11 +103,16 @@ class UpdateDownloadService : Service() {
         if (currentJob != null) return START_NOT_STICKY
 
         val apk = try {
+            val serviceType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            } else {
+                0 // ServiceCompat uses the untyped overload on API 28.
+            }
             ServiceCompat.startForeground(
                 this,
                 NOTIF_ID_ONGOING,
                 buildOngoingNotification(),
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                serviceType
             )
             readApkSpec(intent)
         } catch (error: RuntimeException) {

@@ -100,10 +100,10 @@ class EnRutaListFragment : Fragment() {
         val catc = list.count { it.categoria.trim().uppercase(Locale.ROOT) == "C" }
         val catd = list.count { it.categoria.trim().uppercase(Locale.ROOT) == "D" }
 
-        binding.tvCatA.text = cata.toString()
-        binding.tvCatB.text = catb.toString()
-        binding.tvCatC.text = catc.toString()
-        binding.tvCatD.text = catd.toString()
+        binding.tvCatA.text = getString(R.string.ui_count, cata)
+        binding.tvCatB.text = getString(R.string.ui_count, catb)
+        binding.tvCatC.text = getString(R.string.ui_count, catc)
+        binding.tvCatD.text = getString(R.string.ui_count, catd)
 
     }
 

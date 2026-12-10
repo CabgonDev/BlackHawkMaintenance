@@ -160,6 +160,23 @@ object FrequenciesUpdateManager {
     fun localVersion(context: Context): Long =
         sp(context).getLong(KEY_FREQ_VERSION, 0L)
 
+    internal data class LocalCatalog(val version: Long, val manifest: FrequenciesManifest)
+
+    internal suspend fun loadLocalCatalog(context: Context): LocalCatalog? = updateLock.withLock {
+        withContext(Dispatchers.IO) {
+            try {
+                val file = frequenciesFile(context)
+                if (!file.isFile || file.length() < 10) return@withContext null
+                LocalCatalog(localVersion(context), FrequenciesJson.parse(file.readText()))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                AppLog.w(TAG, "Unable to read the installed frequencies catalog", error)
+                null
+            }
+        }
+    }
+
     fun lastUpdateAtMs(context: Context): Long =
         sp(context).getLong(KEY_FREQ_LAST_UPDATE_AT, 0L)
 

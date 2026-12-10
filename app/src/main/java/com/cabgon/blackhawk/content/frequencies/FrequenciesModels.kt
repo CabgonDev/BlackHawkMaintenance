@@ -8,6 +8,35 @@ data class FrequenciesManifest(
     val items: List<FrequencyItem>
 )
 
+internal data class FrequenciesCounts(val frequencies: Int, val airports: Int)
+
+internal fun FrequenciesManifest.availableCounts(): FrequenciesCounts {
+    val available = items.filter { item ->
+        listOfNotNull(item.freqMHz, item.freqKhz).any { it.isFinite() && it > 0 }
+    }
+    val icaoCodes = mutableSetOf<String>()
+    val codedLocations = mutableSetOf<Triple<String, String, String>>()
+    val uncodedLocations = mutableSetOf<Triple<String, String, String>>()
+    for (item in available) {
+        val icao = normalizeAirportField(item.icao)
+        val airportName = normalizeAirportField(item.airportName)
+        val location = Triple(airportName, normalizeAirportField(item.city), normalizeAirportField(item.state))
+        if (icao.isNotEmpty()) {
+            icaoCodes.add(icao)
+            if (airportName.isNotEmpty()) codedLocations.add(location)
+        } else if (airportName.isNotEmpty()) {
+            uncodedLocations.add(location)
+        }
+    }
+    return FrequenciesCounts(available.size, icaoCodes.size + uncodedLocations.count { it !in codedLocations })
+}
+
+private val airportWhitespace = Regex("\\s+")
+
+private fun normalizeAirportField(value: String): String =
+    value.trim().replace(airportWhitespace, " ").uppercase(Locale.ROOT)
+        .takeUnless { it == "NULL" || it == "N/A" || it == "-" }.orEmpty()
+
 data class FrequencyItem(
     val state: String,
     val city: String,

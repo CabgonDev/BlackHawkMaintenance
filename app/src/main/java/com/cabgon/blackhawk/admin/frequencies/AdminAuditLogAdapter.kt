@@ -5,6 +5,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
+import com.cabgon.blackhawk.R
 import com.cabgon.blackhawk.databinding.ItemAdminAuditLogBinding
 import java.util.Date
 
@@ -34,8 +35,8 @@ class AdminAuditLogAdapter(
 
         fun bind(e: AdminFrequenciesRepository.AuditEntry) {
             val ts = DateFormat.format("yyyy-MM-dd HH:mm", Date(e.ts)).toString()
-            b.txtTitle.text = "${e.action} · v${e.version}"
-            b.txtSub.text = "$ts · sha=${e.shaShort} · bytes=${e.bytes}"
+            b.txtTitle.text = b.root.context.getString(R.string.admin_audit_item_title, e.action, e.version)
+            b.txtSub.text = b.root.context.getString(R.string.admin_audit_item_detail, ts, e.shaShort, e.bytes)
             b.txtPath.text = e.releasePath ?: (e.stablePath ?: "-")
 
             b.btnDetails.setOnClickListener { onDetails(e) }

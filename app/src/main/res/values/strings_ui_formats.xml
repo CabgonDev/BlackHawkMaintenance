@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="admin_yes">SI</string>
+    <string name="admin_no">NO</string>
+    <string name="admin_frequency_pending_suffix">"  ·  Pendiente de publicar"</string>
+    <string name="admin_frequency_tombstone_suffix">" [TOMBSTONE]"</string>
+    <string name="en_ruta_unknown_location">Sin ubicación</string>
+    <string name="pdf_export_preparing_header">Preparando encabezado…</string>
+    <string name="pdf_export_generating_checklist">Generando checklist…</string>
+    <string name="pdf_export_applying_signature">Aplicando firma…</string>
+    <string name="pdf_export_saving_document">Guardando en Documentos…</string>
+    <string name="pdf_export_finishing">Completando…</string>
+    <plurals name="generalities_section_tables">
+        <item quantity="one">%1$d tabla</item>
+        <item quantity="other">%1$d tablas</item>
+    </plurals>
+    <plurals name="generalities_section_rows">
+        <item quantity="one">%1$d fila</item>
+        <item quantity="other">%1$d filas</item>
+    </plurals>
+    <string name="admin_audit_item_detail">%1$s · sha=%2$s · bytes=%3$d</string>
+    <string name="admin_audit_item_title">%1$s · v%2$d</string>
+    <plurals name="admin_audit_events">
+        <item quantity="one">Audit: %1$d evento</item>
+        <item quantity="other">Audit: %1$d eventos</item>
+    </plurals>
+    <string name="admin_audit_loading">Cargando audit log…</string>
+    <string name="admin_audit_role">"Rol: %1$s  |  Rollback: %2$s"</string>
+    <string name="admin_en_ruta_row_detail">Ubicación: %1$s · Última edición: %2$s</string>
+    <string name="admin_en_ruta_aircraft">%1$s · Cat %2$s</string>
+    <string name="admin_en_ruta_count">Registros: %1$d</string>
+    <string name="ui_loading">Cargando…</string>
+    <string name="admin_role">Rol: %1$s</string>
+    <string name="admin_frequency_entry_detail">%1$s / %2$s · %3$s</string>
+    <string name="admin_frequency_entry_title">%1$s · %2$s%3$s</string>
+    <plurals name="admin_frequency_draft_count">
+        <item quantity="one">Draft: %1$d item%2$s</item>
+        <item quantity="other">Draft: %1$d items%2$s</item>
+    </plurals>
+    <string name="ui_error_detail">Error: %1$s</string>
+    <string name="admin_frequency_imported">"Importado ✅  items=%1$d  · Draft reemplazado"</string>
+    <string name="admin_frequency_importing">Importando publicado a Draft…</string>
+    <string name="admin_frequency_draft_empty">%1$s · Draft vacío</string>
+    <string name="admin_frequency_published">Publicado ✅ v%1$d · total=%2$d · tombstones=%3$d · sha=%4$s · bytes=%5$d · drafts limpiados=%6$d</string>
+    <string name="admin_frequency_missing_actor">Error: actorUid vacío (perfil sin uid).</string>
+    <string name="admin_frequency_publishing">Publicando OTA (lock)…</string>
+    <string name="admin_frequency_draft_loading">Cargando draft…</string>
+    <string name="admin_frequency_preparing">Preparando publicación…</string>
+    <string name="admin_frequency_lock_free">Lock: libre</string>
+    <string name="admin_frequency_lock_active">Lock: ACTIVO · by=%1$s · until=%2$s</string>
+    <string name="admin_frequency_role">"Rol: %1$s  |  Editar: %2$s"</string>
+    <string name="admin_generalities_row_meta">Order: %1$d · Cols: %2$d · Filas: %3$d</string>
+    <string name="admin_generalities_ota_status">OTA: stable · v%1$d · %2$s</string>
+    <string name="admin_generalities_ota_missing">OTA: Sin spec (stable.generalities no configurado)</string>
+    <string name="admin_generalities_section_count">Secciones: %1$d · (Incluye eliminadas: %2$d)</string>
+    <string name="admin_generalities_status_loading">Cargando estado OTA…</string>
+    <string name="admin_generalities_rollback_error">No se pudo aplicar el rollback. Revisa la conexión y reintenta.</string>
+    <string name="admin_generalities_rollback_running">Aplicando rollback a v%1$d…</string>
+    <string name="admin_generalities_publication_error">No se pudieron cargar las publicaciones. Reintenta.</string>
+    <string name="admin_generalities_publication_count">Publicaciones encontradas: %1$d</string>
+    <string name="admin_generalities_audit_loading">Cargando audit logs…</string>
+    <string name="manual_citation">"%1$s  ·  pág. %2$d"</string>
+    <string name="en_ruta_saving">Guardando…</string>
+    <string name="en_ruta_next_inspection">Para inspección: %1$s</string>
+    <string name="en_ruta_available_hours">Horas disponibles: %1$s hs</string>
+    <string name="en_ruta_hours_summary">Horas de vuelo: %1$s hs\nHoras totales: %2$s hs\nHoras disponibles: %3$s hs</string>
+    <string name="ui_count">%1$d</string>
+    <string name="en_ruta_refill_title">Recarga %1$d</string>
+    <string name="ui_join_with_dot">%1$s · %2$s</string>
+    <string name="inspection_section_progress">%1$d / %2$d</string>
+    <string name="pdf_export_progress_message">%1$s\n%2$d%%</string>
+    <string name="manual_page_title">%1$s — Página %2$d</string>
+    <plurals name="part_numbers_local_rows">
+        <item quantity="one">Toca una fila para abrir el manual. Mostrando %1$d fila.</item>
+        <item quantity="other">Toca una fila para abrir el manual. Mostrando %1$d filas.</item>
+    </plurals>
+    <string name="part_numbers_local_detail">Part Number: %1$s\nNSN: %2$s\nDesc: %3$s</string>
+    <plurals name="part_numbers_local_matches">
+        <item quantity="one">Local (%1$d coincidencia)</item>
+        <item quantity="other">Local (%1$d coincidencias)</item>
+    </plurals>
+    <string name="part_numbers_no_local_matches">Sin coincidencias locales.</string>
+    <string name="part_numbers_remote_detail">Part Number: %1$s\nNSN: %2$s\nDescription: %3$s</string>
+    <string name="part_numbers_searching">Buscando…</string>
+    <string name="part_numbers_index_waiting">El índice local aún está cargando…</string>
+    <string name="part_numbers_enter_part">Ingresa un N/P y presiona Buscar.</string>
+    <string name="part_numbers_index_loading">Cargando índice local…</string>
+    <string name="manual_occurrence_title">%1$s · Página %2$d · Ocurrencia %3$d</string>
+    <string name="pdf_viewer_download_progress">%1$s %2$d%%</string>
+    <string name="manual_result_count">(%1$d)</string>
+    <string name="admin_generalities_rollback_path">release: %1$s</string>
+    <string name="admin_generalities_rollback_summary">v%1$d · bytes=%2$d · sha=%3$s…</string>
+    <string name="admin_user_activity">%1$s\nÚltima actividad: %2$s\nÚltimo dispositivo: %3$s</string>
+</resources>

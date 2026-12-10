@@ -20,6 +20,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.transition.AutoTransition
 import androidx.transition.TransitionManager
+import com.cabgon.blackhawk.ui.inspection.formatInspectionHours
 import com.cabgon.blackhawk.R
 import com.cabgon.blackhawk.data.inspection480h.Inspection480hChecklist
 import com.cabgon.blackhawk.data.inspection480h.Inspection480hChecklistItem
@@ -436,7 +437,7 @@ class Inspection480hChecklistFragment : Fragment() {
             .ifBlank { "—" }
 
         b.tvSupervisor.text = supervisorLinea
-        b.tvHsTotales.text = h.hsTotales.toString()
+        b.tvHsTotales.text = resources.formatInspectionHours(h.hsTotales)
         b.tvMatSupervisor.text = h.supervisorMatricula.ifBlank { "—" }
         applyHeaderCardVisibility()
     }
@@ -535,9 +536,9 @@ class Inspection480hChecklistFragment : Fragment() {
         }
 
         b.tvProgress.text = getString(R.string.ui_inspection_checklist_progress, pct, done, total)
-        b.tvMetricDone.text = done.toString()
-        b.tvMetricPending.text = pending.toString()
-        b.tvMetricTotal.text = total.toString()
+        b.tvMetricDone.text = getString(R.string.ui_count, done)
+        b.tvMetricPending.text = getString(R.string.ui_count, pending)
+        b.tvMetricTotal.text = getString(R.string.ui_count, total)
 
         b.tvProgressSummary.text = when {
             isClosed -> "Inspección finalizada. El checklist quedó en solo lectura."

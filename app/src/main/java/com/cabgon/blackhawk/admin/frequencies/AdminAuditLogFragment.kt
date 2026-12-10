@@ -10,6 +10,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
+import com.cabgon.blackhawk.R
 import com.cabgon.blackhawk.data.user.UserSessionStore
 import com.cabgon.blackhawk.databinding.FragmentAdminAuditLogBinding
 import com.cabgon.blackhawk.util.Roles
@@ -38,7 +39,8 @@ class AdminAuditLogFragment : Fragment() {
         val role = UserSessionStore(requireContext()).getProfile()?.role ?: Roles.USER
         canRollback = Roles.normalize(role) == Roles.DEVELOPER
 
-        b.txtRole.text = "Rol: ${Roles.normalize(role)}  |  Rollback: ${if (canRollback) "SI" else "NO"}"
+        val rollbackLabel = getString(if (canRollback) R.string.admin_yes else R.string.admin_no)
+        b.txtRole.text = getString(R.string.admin_audit_role, Roles.normalize(role), rollbackLabel)
 
         adapter = AdminAuditLogAdapter(
             canRollback = canRollback,
@@ -50,12 +52,12 @@ class AdminAuditLogFragment : Fragment() {
         b.recycler.adapter = adapter
 
         b.progress.visibility = View.VISIBLE
-        b.txtStatus.text = "Cargando audit log…"
+        b.txtStatus.text = getString(R.string.admin_audit_loading)
 
         reg = repo.observeAuditLog(limit = 50) { list ->
             val binding = _b ?: return@observeAuditLog
             binding.progress.visibility = View.GONE
-            binding.txtStatus.text = "Audit: ${list.size} eventos"
+            binding.txtStatus.text = resources.getQuantityString(R.plurals.admin_audit_events, list.size, list.size)
             adapter.submit(list)
         }
     }

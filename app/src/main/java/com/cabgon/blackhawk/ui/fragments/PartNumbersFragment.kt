@@ -13,12 +13,15 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.cabgon.blackhawk.R
+import com.cabgon.blackhawk.data.PackageManager
 import com.cabgon.blackhawk.data.PartInfo
 import com.cabgon.blackhawk.data.PartRepo
 import com.cabgon.blackhawk.data.SikorskyPartHit
 import com.cabgon.blackhawk.data.SikorskyPartsIndex
+import com.cabgon.blackhawk.manuals.update.ManualCatalogStore
 import com.cabgon.blackhawk.databinding.FragmentPartNumbersBinding
 import com.cabgon.blackhawk.ui.adapters.SikorskyPartHitAdapter
+import com.cabgon.blackhawk.ui.adapters.addCatalogManualTitles
 import com.cabgon.blackhawk.ui.pdf.PdfViewerActivity
 import com.cabgon.blackhawk.ui.pdf.PdfViewerActivity.Companion.EXTRA_ASSET_PATH
 import com.cabgon.blackhawk.ui.pdf.PdfViewerActivity.Companion.EXTRA_HIGHLIGHT_QUERIES
@@ -27,9 +30,15 @@ import com.cabgon.blackhawk.ui.pdf.PdfViewerActivity.Companion.EXTRA_PART_DESCRI
 import com.cabgon.blackhawk.ui.pdf.PdfViewerActivity.Companion.EXTRA_PART_DESCRIPTION_NSN
 import com.cabgon.blackhawk.ui.pdf.PdfViewerActivity.Companion.EXTRA_PART_DESCRIPTION_NUMBER
 import com.cabgon.blackhawk.util.NetworkGuard
+import com.cabgon.blackhawk.util.AppLog
+import com.cabgon.blackhawk.util.Prefs
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
 
 class PartNumbersFragment : Fragment() {
@@ -41,6 +50,9 @@ class PartNumbersFragment : Fragment() {
     private lateinit var localAdapter: SikorskyPartHitAdapter
 
     private var initJob: Job? = null
+    private var searchJob: Job? = null
+    private var localIndexError: String? = null
+    private var manualTitles: Map<String, String> = emptyMap()
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -53,6 +65,8 @@ class PartNumbersFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        val viewBinding = b
+        val appContext = requireContext().applicationContext
 
         NetworkGuard.internetAllowedForPartsOnly = true
 
@@ -79,19 +93,48 @@ class PartNumbersFragment : Fragment() {
         b.layoutLocalCard.visibility = View.GONE
         b.txtLocalMeta.visibility = View.GONE
         b.txtLocalBody.visibility = View.VISIBLE
-        b.txtLocalBody.text = "Cargando índice local…"
+        b.txtLocalBody.text = getString(R.string.part_numbers_index_loading)
+        manualTitles = emptyMap()
         b.rvLocalOccurrences.visibility = View.GONE
         b.layoutSearching.isVisible = false
 
         initJob?.cancel()
         initJob = viewLifecycleOwner.lifecycleScope.launch {
-            val idx = withContext(Dispatchers.IO) {
-                SikorskyPartsIndex.openFromAssets(requireContext())
+            // Keep ownership inside this coroutine even if cancellation happens while opening on IO.
+            var opened: SikorskyPartsIndex? = null
+            try {
+                val resolvedTitles = withContext(Dispatchers.IO) {
+                    val savedPackage = Prefs.getPackage(appContext)
+                    val pkg = requireNotNull(PackageManager.Pkg.entries.firstOrNull { it.name == savedPackage }) {
+                        "No hay un paquete seleccionado para consultar partes"
+                    }
+                    val titles = ManualCatalogStore.resolveManualTitles(appContext, pkg)
+                    opened = SikorskyPartsIndex.openFromAssets(appContext, pkg)
+                    titles
+                }
+                if (_b !== viewBinding) return@launch
+                partsIndex = opened
+                manualTitles = resolvedTitles
+                localIndexError = null
+                b.btnSearchPart.isEnabled = true
+                b.txtLocalBody.text = getString(R.string.part_numbers_enter_part)
+                // View destruction cancels this owner and releases the database off the main thread.
+                awaitCancellation()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                AppLog.w("PartNumbers", "The selected package parts index could not be opened", error)
+                if (_b === viewBinding) {
+                    localIndexError = "No se pudo abrir el índice local del paquete. Puedes consultar WBParts."
+                    renderLocalError(localIndexError!!)
+                    b.btnSearchPart.isEnabled = true
+                }
+            } finally {
+                if (partsIndex === opened) partsIndex = null
+                withContext(NonCancellable + Dispatchers.IO) {
+                    opened?.close()
+                }
             }
-            if (_b == null) return@launch
-            partsIndex = idx
-            b.btnSearchPart.isEnabled = true
-            b.txtLocalBody.text = "Ingresa un N/P y presiona Buscar."
         }
 
         b.btnSearchPart.setOnClickListener {
@@ -105,8 +148,8 @@ class PartNumbersFragment : Fragment() {
                 showSearching(false)
                 b.layoutWBPartsCard.visibility = View.GONE
                 b.layoutLocalCard.visibility = View.VISIBLE
-                b.imgLocal.setImageResource(R.drawable.ic_uh60_front)
-                b.txtLocalTitle.text = "Local"
+                b.imgLocal.setImageResource(R.drawable.uh60_header)
+                b.txtLocalTitle.text = getString(R.string.local)
                 b.txtLocalMeta.visibility = View.GONE
                 b.txtLocalBody.visibility = View.VISIBLE
                 b.txtLocalBody.text = validationMsg
@@ -116,15 +159,15 @@ class PartNumbersFragment : Fragment() {
             }
 
             val idx = partsIndex
-            if (idx == null) {
+            if (idx == null && localIndexError == null) {
                 showSearching(false)
                 b.txtLocalBody.visibility = View.VISIBLE
-                b.txtLocalBody.text = "El índice local aún está cargando…"
+                b.txtLocalBody.text = getString(R.string.part_numbers_index_waiting)
                 return@setOnClickListener
             }
 
             b.btnSearchPart.isEnabled = false
-            b.btnSearchPart.text = "Buscando…"
+            b.btnSearchPart.text = getString(R.string.part_numbers_searching)
             showSearching(true)
 
             b.layoutWBPartsCard.visibility = View.GONE
@@ -135,23 +178,42 @@ class PartNumbersFragment : Fragment() {
             b.rvLocalOccurrences.visibility = View.GONE
             localAdapter.submit(emptyList())
 
-            viewLifecycleOwner.lifecycleScope.launch {
+            val indexError = localIndexError
+            searchJob?.cancel()
+            searchJob = viewLifecycleOwner.lifecycleScope.launch {
                 try {
-                    val info: PartInfo? = withContext(Dispatchers.IO) {
-                        runCatching { PartRepo.searchPartInfo(q) }.getOrNull()
+                    supervisorScope {
+                        launch {
+                            if (idx == null) {
+                                if (_b === viewBinding) renderLocalError(indexError ?: "El índice local no está disponible.")
+                                return@launch
+                            }
+                            try {
+                                val hits = withContext(Dispatchers.IO) { idx.search(q, limit = 500) }
+                                if (_b === viewBinding) renderLocal(hits, pnQuery = q)
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (error: Exception) {
+                                AppLog.w("PartNumbers", "Local parts search failed", error)
+                                if (_b === viewBinding) renderLocalError("No se pudo consultar el índice local. Intenta de nuevo.")
+                            }
+                        }
+                        launch {
+                            val info: PartInfo? = try {
+                                withContext(Dispatchers.IO) { PartRepo.searchPartInfo(q) }
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (error: Exception) {
+                                AppLog.w("PartNumbers", "WBParts search failed", error)
+                                null
+                            }
+                            if (_b === viewBinding) renderWBParts(info, fallbackQuery = q)
+                        }
                     }
-                    if (_b == null) return@launch
-                    renderWBParts(info, fallbackQuery = q)
-
-                    val localHits: List<SikorskyPartHit> = withContext(Dispatchers.IO) {
-                        runCatching { idx.search(q, limit = 500) }.getOrElse { emptyList() }
-                    }
-                    if (_b == null) return@launch
-                    renderLocal(localHits, pnQuery = q)
                 } finally {
-                    if (_b != null) {
+                    if (_b === viewBinding) {
                         b.btnSearchPart.isEnabled = true
-                        b.btnSearchPart.text = "Buscar"
+                        b.btnSearchPart.text = getString(R.string.buscar)
                         showSearching(false)
                     }
                 }
@@ -192,13 +254,13 @@ class PartNumbersFragment : Fragment() {
 
         b.layoutWBPartsCard.visibility = View.VISIBLE
         b.imgWBParts.setImageResource(R.drawable.logo_wb)
-        b.txtWBPartsTitle.text = "WBParts"
+        b.txtWBPartsTitle.text = getString(R.string.wbparts)
 
         val pn = info?.partNumber ?: fallbackQuery
         val nsn = info?.nsn ?: "-"
         val desc = info?.description ?: "-"
 
-        b.txtWBPartsBody.text = "Part Number: $pn\nNSN: $nsn\nDescription: $desc"
+        b.txtWBPartsBody.text = getString(R.string.part_numbers_remote_detail, pn, nsn, desc)
 
         val goUrl = PartRepo.allowedPageUrl(info?.pageUrl)?.toString()
             ?: PartRepo.searchPageUrl(fallbackQuery)
@@ -210,19 +272,19 @@ class PartNumbersFragment : Fragment() {
 
     private fun renderLocal(hits: List<SikorskyPartHit>, pnQuery: String) {
         b.layoutLocalCard.visibility = View.VISIBLE
-        b.imgLocal.setImageResource(R.drawable.ic_uh60_front)
+        b.imgLocal.setImageResource(R.drawable.uh60_header)
 
         if (hits.isEmpty()) {
-            b.txtLocalTitle.text = "Local"
+            b.txtLocalTitle.text = getString(R.string.local)
             b.txtLocalMeta.visibility = View.GONE
             b.txtLocalBody.visibility = View.VISIBLE
-            b.txtLocalBody.text = "Sin coincidencias locales."
+            b.txtLocalBody.text = getString(R.string.part_numbers_no_local_matches)
             b.rvLocalOccurrences.visibility = View.GONE
             return
         }
 
         val total = hits.size
-        b.txtLocalTitle.text = "Local ($total coincidencias)"
+        b.txtLocalTitle.text = resources.getQuantityString(R.plurals.part_numbers_local_matches, total, total)
 
         val first = hits.first()
         val pn = (first.partNumber ?: pnQuery).ifBlank { pnQuery }
@@ -240,13 +302,24 @@ class PartNumbersFragment : Fragment() {
         val desc = if (shortDesc.isNotBlank()) shortDesc else "-"
 
         b.txtLocalMeta.visibility = View.VISIBLE
-        b.txtLocalMeta.text = "Part Number: $pn\nNSN: $nsn\nDesc: $desc"
+        b.txtLocalMeta.text = getString(R.string.part_numbers_local_detail, pn, nsn, desc)
 
         b.txtLocalBody.visibility = View.VISIBLE
-        b.txtLocalBody.text = "Toca una fila para abrir el manual. Mostrando $total filas."
+        b.txtLocalBody.text = resources.getQuantityString(R.plurals.part_numbers_local_rows, total, total)
 
         b.rvLocalOccurrences.visibility = View.VISIBLE
-        localAdapter.submit(hits)
+        localAdapter.submit(addCatalogManualTitles(hits, manualTitles))
+    }
+
+    private fun renderLocalError(message: String) {
+        b.layoutLocalCard.visibility = View.VISIBLE
+        b.imgLocal.setImageResource(R.drawable.uh60_header)
+        b.txtLocalTitle.text = getString(R.string.local)
+        b.txtLocalMeta.visibility = View.GONE
+        b.txtLocalBody.visibility = View.VISIBLE
+        b.txtLocalBody.text = message
+        b.rvLocalOccurrences.visibility = View.GONE
+        localAdapter.submit(emptyList())
     }
 
     private fun openPdf(hit: SikorskyPartHit, queries: List<String>) {
@@ -274,9 +347,11 @@ class PartNumbersFragment : Fragment() {
         super.onDestroyView()
         initJob?.cancel()
         initJob = null
-
-        runCatching { partsIndex?.close() }
+        searchJob?.cancel()
+        searchJob = null
+        // The index owner closes after any synchronized IO search has released its cursor.
         partsIndex = null
+        localIndexError = null
 
         _b = null
     }

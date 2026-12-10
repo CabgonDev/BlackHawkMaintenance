@@ -15,6 +15,7 @@
         android:padding="10dp">
 
         <EditText
+            android:importantForAutofill="no"
             android:id="@+id/edt1"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -23,6 +24,7 @@
             android:minLines="1" />
 
         <EditText
+            android:importantForAutofill="no"
             android:id="@+id/edt2"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -32,6 +34,7 @@
             android:minLines="1" />
 
         <EditText
+            android:importantForAutofill="no"
             android:id="@+id/edt3"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

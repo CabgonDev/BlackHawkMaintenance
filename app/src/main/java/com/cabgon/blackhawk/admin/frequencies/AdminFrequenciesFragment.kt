@@ -15,6 +15,7 @@ import androidx.core.widget.addTextChangedListener
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
+import com.cabgon.blackhawk.R
 import com.cabgon.blackhawk.data.user.UserSessionStore
 import com.cabgon.blackhawk.databinding.DialogAdminFrequencyEditBinding
 import com.cabgon.blackhawk.databinding.FragmentAdminFrequenciesBinding
@@ -76,7 +77,8 @@ class AdminFrequenciesFragment : Fragment() {
         b.recycler.layoutManager = LinearLayoutManager(requireContext())
         b.recycler.adapter = adapter
 
-        b.txtRole.text = "Rol: ${Roles.normalize(role)}  |  Editar: ${if (canEdit) "SI" else "NO"}"
+        val editLabel = getString(if (canEdit) R.string.admin_yes else R.string.admin_no)
+        b.txtRole.text = getString(R.string.admin_frequency_role, Roles.normalize(role), editLabel)
         b.btnAdd.isEnabled = canEdit
         b.btnPublish.isEnabled = false
         b.btnAuditLog.isEnabled = Roles.isAtLeast(Roles.normalize(role), Roles.MODERATOR)
@@ -90,10 +92,10 @@ class AdminFrequenciesFragment : Fragment() {
             val now = System.currentTimeMillis()
             if (st.isActive(now)) {
                 val until = DateFormat.format("yyyy-MM-dd HH:mm:ss", Date(st.lockedUntil)).toString()
-                binding.txtLock.text = "Lock: ACTIVO · by=${st.lockedBy} · until=$until"
+                binding.txtLock.text = getString(R.string.admin_frequency_lock_active, st.lockedBy, until)
                 binding.btnForceUnlock.isVisible = canEdit
             } else {
-                binding.txtLock.text = "Lock: libre"
+                binding.txtLock.text = getString(R.string.admin_frequency_lock_free)
                 binding.btnForceUnlock.isVisible = false
             }
         }
@@ -119,12 +121,12 @@ class AdminFrequenciesFragment : Fragment() {
 
             viewLifecycleOwnerLiveData.value?.lifecycleScope?.launch {
                 b.progress.isVisible = true
-                b.txtStatus.text = "Preparando publicación…"
+                b.txtStatus.text = getString(R.string.admin_frequency_preparing)
 
                 val plan = runCatching { repo.prepareStablePublishPlan(requireContext().applicationContext) }
                     .getOrElse {
                         b.progress.isVisible = false
-                        b.txtStatus.text = "Error: ${it.message}"
+                        b.txtStatus.text = getString(R.string.ui_error_detail, it.message)
                         Toast.makeText(requireContext(), it.message ?: "Error", Toast.LENGTH_LONG).show()
                         return@launch
                     }
@@ -142,11 +144,14 @@ class AdminFrequenciesFragment : Fragment() {
         b.spChannel.setSelection(0)
 
         b.progress.isVisible = true
-        b.txtStatus.text = "Cargando draft…"
+        b.txtStatus.text = getString(R.string.admin_frequency_draft_loading)
         repo.observeDraft { list ->
             val binding = _b ?: return@observeDraft
             binding.progress.isVisible = false
-            binding.txtStatus.text = "Draft: ${list.size} items${if (list.isNotEmpty()) "  ·  Pendiente de publicar" else ""}"
+            val pendingLabel = if (list.isNotEmpty()) getString(R.string.admin_frequency_pending_suffix) else ""
+            binding.txtStatus.text = resources.getQuantityString(
+                R.plurals.admin_frequency_draft_count, list.size, list.size, pendingLabel
+            )
             adapter.submit(list)
             binding.btnPublish.isEnabled = canEdit && list.isNotEmpty()
         }
@@ -263,12 +268,12 @@ class AdminFrequenciesFragment : Fragment() {
     private fun doPublishWithLock() {
         viewLifecycleOwnerLiveData.value?.lifecycleScope?.launch {
             b.progress.isVisible = true
-            b.txtStatus.text = "Publicando OTA (lock)…"
+            b.txtStatus.text = getString(R.string.admin_frequency_publishing)
 
             val uid = actorUid
             if (uid.isBlank()) {
                 b.progress.isVisible = false
-                b.txtStatus.text = "Error: actorUid vacío (perfil sin uid)."
+                b.txtStatus.text = getString(R.string.admin_frequency_missing_actor)
                 Toast.makeText(requireContext(), "Falta uid en sesión. Usa FirebaseAuth.currentUser.uid o agrega uid a Profile.", Toast.LENGTH_LONG).show()
                 return@launch
             }
@@ -279,7 +284,15 @@ class AdminFrequenciesFragment : Fragment() {
 
             if (res.ok) {
                 b.txtStatus.text =
-                    "Publicado ✅ v${res.newVersion} · total=${res.totalCount} · tombstones=${res.tombstoneCount} · sha=${res.shaShort} · bytes=${res.bytes} · drafts limpiados=${res.clearedDraftCount}"
+                    getString(
+                        R.string.admin_frequency_published,
+                        res.newVersion,
+                        res.totalCount,
+                        res.tombstoneCount,
+                        res.shaShort,
+                        res.bytes,
+                        res.clearedDraftCount
+                    )
 
                 if (res.warning != null) Toast.makeText(requireContext(), res.warning, Toast.LENGTH_LONG).show()
                 else Toast.makeText(requireContext(), "Publicado OTA stable v${res.newVersion}", Toast.LENGTH_LONG).show()
@@ -287,9 +300,9 @@ class AdminFrequenciesFragment : Fragment() {
                 val list = repo.fetchDraftOnce()
                 adapter.submit(list)
                 b.btnPublish.isEnabled = canEdit && list.isNotEmpty()
-                if (list.isEmpty()) b.txtStatus.text = b.txtStatus.text.toString() + " · Draft vacío"
+                if (list.isEmpty()) b.txtStatus.text = getString(R.string.admin_frequency_draft_empty, b.txtStatus.text)
             } else {
-                b.txtStatus.text = "Error: ${res.error}"
+                b.txtStatus.text = getString(R.string.ui_error_detail, res.error)
                 Toast.makeText(requireContext(), res.error ?: "Error", Toast.LENGTH_LONG).show()
             }
         }
@@ -316,21 +329,21 @@ class AdminFrequenciesFragment : Fragment() {
     private fun doImportPublishedReplaceDraft() {
         viewLifecycleOwnerLiveData.value?.lifecycleScope?.launch {
             b.progress.isVisible = true
-            b.txtStatus.text = "Importando publicado a Draft…"
+            b.txtStatus.text = getString(R.string.admin_frequency_importing)
 
             val res = repo.importCurrentStableToDraftReplace(requireContext().applicationContext)
 
             b.progress.isVisible = false
 
             if (res.ok) {
-                b.txtStatus.text = "Importado ✅  items=${res.itemsImported}  · Draft reemplazado"
+                b.txtStatus.text = getString(R.string.admin_frequency_imported, res.itemsImported)
                 Toast.makeText(requireContext(), "Importado a Draft: ${res.itemsImported}", Toast.LENGTH_LONG).show()
 
                 val list = repo.fetchDraftOnce()
                 adapter.submit(list)
                 b.btnPublish.isEnabled = canEdit && list.isNotEmpty()
             } else {
-                b.txtStatus.text = "Error: ${res.error}"
+                b.txtStatus.text = getString(R.string.ui_error_detail, res.error)
                 Toast.makeText(requireContext(), res.error ?: "Error", Toast.LENGTH_LONG).show()
             }
         }
@@ -401,7 +414,10 @@ class AdminFrequenciesFragment : Fragment() {
                     if (!ok) Toast.makeText(requireContext(), "No se pudo guardar", Toast.LENGTH_SHORT).show()
                     adapter.submit(list)
                     b.btnPublish.isEnabled = canEdit && list.isNotEmpty()
-                    b.txtStatus.text = "Draft: ${list.size} items${if (list.isNotEmpty()) "  ·  Pendiente de publicar" else ""}"
+                    val pendingLabel = if (list.isNotEmpty()) getString(R.string.admin_frequency_pending_suffix) else ""
+                    b.txtStatus.text = resources.getQuantityString(
+                        R.plurals.admin_frequency_draft_count, list.size, list.size, pendingLabel
+                    )
                     dialog.dismiss()
                 }
             }

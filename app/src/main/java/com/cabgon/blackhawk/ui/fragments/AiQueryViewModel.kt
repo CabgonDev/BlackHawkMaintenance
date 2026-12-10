@@ -8,6 +8,7 @@ import com.cabgon.blackhawk.ai.TechnicalQueryPlanner
 import com.cabgon.blackhawk.ai.Translator
 import com.cabgon.blackhawk.data.PackageManager
 import com.cabgon.blackhawk.data.RAGIndex
+import com.cabgon.blackhawk.manuals.update.ManualCatalogStore
 import com.cabgon.blackhawk.util.AppLog
 import com.cabgon.blackhawk.util.Prefs
 import kotlin.coroutines.coroutineContext
@@ -27,7 +28,10 @@ class AiQueryViewModel(application: Application) : AndroidViewModel(application)
         data object Ready : UiState
         data object Searching : UiState
         data object SearchFailed : UiState
-        data class Results(val hits: List<RAGIndex.Hit>) : UiState
+        data class Results(
+            val hits: List<RAGIndex.Hit>,
+            val manualTitles: Map<String, String> = emptyMap()
+        ) : UiState
     }
 
     val pkg = Prefs.getPackage(application).let { saved ->
@@ -38,19 +42,30 @@ class AiQueryViewModel(application: Application) : AndroidViewModel(application)
     val state = _state.asStateFlow()
     var queryDraft: String = ""
     var expandedManuals: Set<String> = emptySet()
+    private var manualTitles: Map<String, String> = emptyMap()
 
     init {
         viewModelScope.launch {
-            val available = try {
+            val (available, titles) = try {
                 withContext(Dispatchers.IO) {
-                    RAGIndex.openFromFilesOrNull(application, indexPath)?.use { true } ?: false
+                    val resolvedTitles = try {
+                        ManualCatalogStore.resolveManualTitles(application, pkg)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        AppLog.w(TAG, "Could not resolve manual titles", error)
+                        emptyMap()
+                    }
+                    val indexAvailable = RAGIndex.openFromFilesOrNull(application, indexPath)?.use { true } ?: false
+                    indexAvailable to resolvedTitles
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 AppLog.w(TAG, "Could not open the local search index", error)
-                false
+                false to emptyMap()
             }
+            manualTitles = titles
             _state.value = if (available) UiState.Ready else UiState.IndexUnavailable
         }
     }
@@ -81,7 +96,7 @@ class AiQueryViewModel(application: Application) : AndroidViewModel(application)
             val translator = Translator(getApplication())
             try {
                 val plan = buildSearchPlan(query, translator)
-                UiState.Results(retrieveWithPlan(plan, LocalRetriever(localIndex)))
+                UiState.Results(retrieveWithPlan(plan, LocalRetriever(localIndex)), manualTitles)
             } finally {
                 translator.close()
             }

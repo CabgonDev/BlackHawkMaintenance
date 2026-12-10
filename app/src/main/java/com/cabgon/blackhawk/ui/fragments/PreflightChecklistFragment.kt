@@ -259,7 +259,7 @@ class PreflightChecklistFragment : Fragment() {
 
         val fechaStr = formatDateUi(h.fechaEpochMillis)
         b.tvMatAeronave.text = h.matAeronave
-        b.tvFechaHora.text = "$fechaStr · ${h.hora24.ifBlank { "--:--" }}"
+        b.tvFechaHora.text = getString(R.string.ui_join_with_dot, fechaStr, h.hora24.ifBlank { "--:--" })
 
         val grado = h.tecnicoGrado.ifBlank { "" }
         val esp = h.tecnicoEspecialidad.ifBlank { "" }
@@ -490,7 +490,9 @@ class PreflightChecklistFragment : Fragment() {
         val done = items.count { it.checked }
         val pct = if (total == 0) 0 else (done * 100 / total)
 
-        b.tvProgress.text = getString(R.string.ui_preflight_checklist_progress, pct, done, total)
+        b.tvProgress.text = resources.getQuantityString(
+            R.plurals.ui_preflight_checklist_progress, total, pct, done, total
+        )
 
         when {
             pct == 100 && total > 0 -> {

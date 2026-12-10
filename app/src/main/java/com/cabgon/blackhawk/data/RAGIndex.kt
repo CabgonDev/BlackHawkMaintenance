@@ -2,6 +2,7 @@ package com.cabgon.blackhawk.data
 
 import android.content.Context
 import com.cabgon.blackhawk.ai.update.AiUpdateManager
+import com.cabgon.blackhawk.content.releases.ContentReleaseStore
 import com.cabgon.blackhawk.util.AppLog
 import io.requery.android.database.sqlite.SQLiteDatabase
 import java.io.Closeable
@@ -262,7 +263,11 @@ class RAGIndex(private val db: SQLiteDatabase) : Closeable {
          *  - "sikorsky/index/blackhawk_sikorsky_fts.db" -> filesDir/"blackhawk_sikorsky_fts.db"
          */
         fun openFromFilesOrNull(ctx: Context, indexAssetPath: String): RAGIndex? {
-            val target = AiUpdateManager.cachedIndexFile(ctx, indexAssetPath)
+            val pkg = PackageManager.Pkg.entries.firstOrNull {
+                PackageManager.indexAssetPath(it) == indexAssetPath
+            }
+            val target = pkg?.let { ContentReleaseStore(ctx.filesDir).active(it)?.queryIndex }
+                ?: AiUpdateManager.cachedIndexFile(ctx, indexAssetPath)
             if (!target.exists() || target.length() <= 0L) return null
 
             var opened: SQLiteDatabase? = null

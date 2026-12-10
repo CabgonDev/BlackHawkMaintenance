@@ -17,10 +17,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.cabgon.blackhawk.R
 import com.cabgon.blackhawk.databinding.FragmentFrequenciesBinding
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.File
 
 class FrequenciesFragment : Fragment() {
 
@@ -156,8 +153,7 @@ class FrequenciesFragment : Fragment() {
                 }
             }
 
-            val f = FrequenciesUpdateManager.frequenciesFile(requireContext().applicationContext)
-            val loaded = loadLocalManifest(f)
+            val loaded = FrequenciesUpdateManager.loadLocalCatalog(requireContext().applicationContext)
 
             if (!isAdded || _b == null) return@launch
 
@@ -179,13 +175,13 @@ class FrequenciesFragment : Fragment() {
                 return@launch
             }
 
-            all = loaded.items
+            all = loaded.manifest.items
             dataLoaded = true
 
             baseStatusMessage = buildString {
                 if (usedLocalFallback) append("Usando datos locales · ")
                 append("V")
-                append(FrequenciesUpdateManager.localVersion(requireContext().applicationContext))
+                append(loaded.version)
             }
 
             setupCityDropdown(all)
@@ -200,14 +196,6 @@ class FrequenciesFragment : Fragment() {
         val caps = cm.getNetworkCapabilities(network) ?: return false
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
                 caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-    }
-
-    private suspend fun loadLocalManifest(file: File): FrequenciesManifest? = withContext(Dispatchers.IO) {
-        if (!file.exists() || file.length() < 10) return@withContext null
-        runCatching {
-            val json = file.readText()
-            FrequenciesJson.parse(json)
-        }.getOrNull()
     }
 
     private fun setupCityDropdown(items: List<FrequencyItem>) {

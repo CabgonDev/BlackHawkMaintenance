@@ -5,6 +5,7 @@ import android.view.ViewGroup
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
+import com.cabgon.blackhawk.R
 import com.cabgon.blackhawk.databinding.ItemAdminGeneralitySectionBinding
 
 class AdminGeneralitiesDraftAdapter(
@@ -24,7 +25,9 @@ class AdminGeneralitiesDraftAdapter(
     inner class VH(private val b: ItemAdminGeneralitySectionBinding) : RecyclerView.ViewHolder(b.root) {
         fun bind(item: AdminGeneralitySectionDoc) {
             b.txtTitle.text = item.title
-            b.txtMeta.text = "Order: ${item.order} · Cols: ${item.columns.size} · Filas: ${item.rows.size}"
+            b.txtMeta.text = b.root.context.getString(
+                R.string.admin_generalities_row_meta, item.order, item.columns.size, item.rows.size
+            )
             b.txtState.text = if (item.isDeleted) "ELIMINADA (tombstone)" else "ACTIVA"
 
             b.btnDelete.text = if (item.isDeleted) "Restaurar" else "Eliminar"

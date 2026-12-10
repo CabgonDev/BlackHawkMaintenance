@@ -3,6 +3,7 @@ package com.cabgon.blackhawk.admin.generalities
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
+import com.cabgon.blackhawk.R
 import com.cabgon.blackhawk.admin.generalities.AdminGeneralitiesRollbackFragment.RollbackItem
 import com.cabgon.blackhawk.databinding.ItemAdminGeneralitiesRollbackBinding
 
@@ -20,8 +21,10 @@ class RollbackAdapter(
 
     inner class VH(private val b: ItemAdminGeneralitiesRollbackBinding) : RecyclerView.ViewHolder(b.root) {
         fun bind(item: RollbackItem) {
-            b.txtMain.text = "v${item.version} · bytes=${item.bytes} · sha=${item.sha256.take(8)}…"
-            b.txtMeta.text = "release: ${item.releasePath}"
+            b.txtMain.text = b.root.context.getString(
+                R.string.admin_generalities_rollback_summary, item.version, item.bytes, item.sha256.take(8)
+            )
+            b.txtMeta.text = b.root.context.getString(R.string.admin_generalities_rollback_path, item.releasePath)
 
             // ✅ Evitar sombra de 'it' (en click listener 'it' es View)
             b.btnRollback.setOnClickListener { onRollback(item) }
