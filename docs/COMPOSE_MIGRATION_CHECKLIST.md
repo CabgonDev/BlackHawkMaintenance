@@ -1,6 +1,6 @@
 # BlackHawkMaintenance · Checklist de migración a Jetpack Compose
 
-**Checklist** `v6.1.0` · **Fecha** 12 de diciembre de 2026 (America/Mexico_City) · **App** `versionName=6.00.0`, `versionCode=6000`
+**Checklist** `v6.1.1` · **Fecha** 12 de diciembre de 2026 (America/Mexico_City) · **App al auditar** `versionName=6.00.0`, `versionCode=6000` · [Versión del proyecto](../app/version.properties)
 
 **Proyecto auditado** `C:/Users/t-he-/AndroidStudioProjects/BlackHawkMaintenance`. Inventario inicial del árbol completo en `49eb30b78a078cab809173ed7da2d82ded470cf5`. La preparación de Compose se realizó en `chore/compose-phase-0` a partir de `dd90f6b`.
 
@@ -13,6 +13,7 @@ Esta auditoría cubre el proyecto completo y parte de la línea base indicada en
 | `v6.0.0` | 2026-12-10 | Inventario inicial verificable, fases, criterios de paridad y piloto. |
 | `v6.0.1` | 2026-12-10 | Configuración y evidencias de preparación de Compose. |
 | `v6.1.0` | 2026-12-12 | Cierre de Fase 0 con confirmación en Android Studio, pruebas de márgenes y toques, capturas y línea base de QA. |
+| `v6.1.1` | 2026-12-12 | Aplicación de los criterios KMP al piloto de «Acerca de» y registro de lo pendiente por componente. |
 
 - **PATCH** (`6.0.x`) para marcar ítems, asociar PR/commits y registrar hallazgos puntuales.
 - **MINOR** (`6.x.0`) para cerrar una fase, agregar o reordenar pantallas y ajustar el despliegue.
@@ -67,10 +68,25 @@ Las pantallas implementadas suman **41** con su XML principal, repartidas en **1
 
 ## 4. Definition of Done KMP por pantalla
 
+Estos cuatro criterios se revisan para **cada** `MIG-XX`. Copiar la lista al informe del componente o pantalla. Registrar qué se verificó, qué queda pendiente y qué casos no aplican con su motivo. Marcar el ID en la fase correspondiente solo cuando la evidencia lo respalde. Las casillas siguientes quedan como plantilla reutilizable.
+
 - [ ] Separar `Screen(uiState, onEvent)` de su contenedor Android. El contenedor recopila el estado con lifecycle y entrega eventos al `ViewModel` o al controlador existente. La función de render recibe modelos y callbacks y puede previsualizarse con fixtures. Las filas exponen el mismo contrato a escala de componente.
 - [ ] `UiState` y eventos son inmutables y usan Kotlin portable. Mantener fuera `Context`, `Activity`, `Fragment`, `Uri`, `Bitmap`, `java.*`, tipos Firebase y referencias a recursos Android en modelos compartibles. Usar claves y valores de dominio. Resolver recursos, formato, archivos y adaptadores en el render o en el borde Android.
 - [ ] Navegación, permisos, intents, toasts, almacenamiento y descarga pertenecen al contenedor. Conservar selección/identidad y estado editable tras recreación. El estado de dominio durable sigue bajo su propietario existente. Procesar cada evento una vez y probar reentrada.
 - [ ] Aprobados el informe visual, `@Preview` pertinente, regresiones automatizadas y paridad manual donde aplique. Registrar PR o commit, resultado del rollout y evidencia. Conservar la estrategia KMP del repo, con estado y lógica compartibles, Compose en Android y SwiftUI en iOS.
+
+### Revisión previa del piloto · 12 de diciembre de 2026
+
+Se cotejaron los 94 IDs con sus XML y los archivos Kotlin de producción. Los 94 XML siguen presentes. El único archivo de producción que declara una función Compose es el tema. La Fase 0 acredita la preparación del proyecto. Esta revisión evalúa la pantalla actual de «Acerca de» para planear la primera conversión.
+
+| Criterio | Hallazgo en el piloto | Evidencia que permitirá cerrarlo |
+| --- | --- | --- |
+| 1. Presentación separada | [AboutFragment](../app/src/main/java/com/cabgon/blackhawk/ui/AboutFragment.kt#L41) carga los datos y [construye las tarjetas y filas](../app/src/main/java/com/cabgon/blackhawk/ui/AboutFragment.kt#L158) con ViewBinding. | `MIG-01` y `MIG-02` reciben sus datos sin leer servicios. `MIG-03` renderiza el estado recibido y emite el evento de actualizar. Una fila informativa sin acciones puede omitir el callback. |
+| 2. Datos portables | [Row](../app/src/main/java/com/cabgon/blackhawk/ui/AboutFragment.kt#L156) guarda un `@StringRes`. La tarjeta recibe un `@DrawableRes`. El fragmento formatea tamaños y plurales. | Usar claves de dominio para etiqueta e icono, números para cantidades y bytes, y valores inmutables para el estado. Probar el cálculo sin Android. Resolver traducciones, unidades e iconos al dibujar. |
+| 3. Efectos y ciclo de vida | El fragmento usa `viewLifecycleOwner.lifecycleScope` e impide otra carga mientras el botón está desactivado. Las filas y tarjetas carecen de efectos propios. | El contenedor conserva Firebase y el acceso a archivos. Probar un toque, doble toque durante la carga, reentrada y rotación. Verificar que cada solicitud se procesa una vez y que el usuario recupera la posición de lectura. |
+| 4. Paridad y pruebas | Existen [capturas de referencia](qa/2026-12-10-compose-phase-0.md) y [pruebas del XML](../app/src/androidTest/java/com/cabgon/blackhawk/ui/AboutFragmentTest.kt). Las vistas previas actuales prueban el tema. | Comparar la fila con texto largo y fuente al 200 %, la tarjeta con y sin nota y progreso, y la pantalla en carga, error y ausencia de datos. Verificar foco, lectura, márgenes y actualización manual. Adjuntar resultados, capturas y commit por ID. |
+
+**Resultado** · `MIG-01`, `MIG-02` y `MIG-03` siguen abiertos. Las comprobaciones de Android se ejecutan durante cada conversión. La creación de un módulo KMP y la implementación de iOS tienen su propio alcance.
 
 ## 5. Checklist por fases
 
