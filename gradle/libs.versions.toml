@@ -1,6 +1,7 @@
 [versions]
 agp = "9.5.2"
 coreSplashscreen = "1.2.0"
+composeBom = "2026.09.00"
 firebaseBom = "35.2.0"
 
 junit = "4.13.2"
@@ -23,6 +24,7 @@ kotlinxSerialization = "1.8.1"
 androidxTestRunner = "1.6.2"
 androidxTestRules = "1.6.1"
 androidxTestJunit = "1.2.1"
+androidxTestEspresso = "3.7.0"
 sqliteAndroid = "3.49.0"
 
 mlkitTranslate = "17.0.3"
@@ -37,6 +39,14 @@ biometric = "1.1.0"
 firebaseFirestoreKtx = "26.1.2"
 
 [libraries]
+compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
+compose-foundation = { module = "androidx.compose.foundation:foundation" }
+compose-material3 = { module = "androidx.compose.material3:material3" }
+compose-ui = { module = "androidx.compose.ui:ui" }
+compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling" }
+compose-ui-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
+compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }
+compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest" }
 core-splashscreen = { module = "androidx.core:core-splashscreen", version.ref = "coreSplashscreen" }
 firebase-bom = { module = "com.google.firebase:firebase-bom", version.ref = "firebaseBom" }
 firebase-auth-ktx = { module = "com.google.firebase:firebase-auth" }
@@ -62,6 +72,7 @@ room-testing = { module = "androidx.room:room-testing", version.ref = "room" }
 androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidxTestRunner" }
 androidx-test-rules = { module = "androidx.test:rules", version.ref = "androidxTestRules" }
 androidx-test-ext-junit = { module = "androidx.test.ext:junit", version.ref = "androidxTestJunit" }
+androidx-test-espresso-core = { module = "androidx.test.espresso:espresso-core", version.ref = "androidxTestEspresso" }
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerialization" }
 lottie = { module = "com.airbnb.android:lottie", version.ref = "lottie" }
 coreKtx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
@@ -87,5 +98,6 @@ google-firebase-firestore-ktx = { group = "com.google.firebase", name = "firebas
 [plugins]
 androidApplication = { id = "com.android.application", version.ref = "agp" }
 kotlinAndroid = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
+kotlinCompose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 ksp            = { id = "com.google.devtools.ksp",       version.ref = "ksp" }
 google-services = { id = "com.google.gms.google-services", version = "4.6.0" }

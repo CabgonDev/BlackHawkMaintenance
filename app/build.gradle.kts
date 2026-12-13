@@ -5,6 +5,15 @@ plugins {
     alias(libs.plugins.androidApplication)
     alias(libs.plugins.ksp)
     alias(libs.plugins.google.services)
+    alias(libs.plugins.kotlinCompose)
+}
+
+fun composeSurfacesLiteral(raw: String): String {
+    val surfaces = raw.split(',').map(String::trim).filter(String::isNotEmpty).distinct()
+    require(surfaces.all { it.matches(Regex("[a-z][a-z0-9_]*")) }) {
+        "Compose surface IDs must be lower snake case, separated by commas."
+    }
+    return "\"${surfaces.joinToString(",")}\""
 }
 
 val signingPropertiesPath = providers.gradleProperty("releaseSigningPropertiesFile").orNull
@@ -71,6 +80,7 @@ android {
         versionName = "6.00.0"
 
         vectorDrawables.useSupportLibrary = true
+        buildConfigField("String", "COMPOSE_SURFACES", "\"\"")
 
     }
 
@@ -80,6 +90,9 @@ android {
             dimension = "environment"
             applicationIdSuffix = ".dev"
             versionNameSuffix = "-dev"
+            buildConfigField("String", "COMPOSE_SURFACES", composeSurfacesLiteral(
+                providers.gradleProperty("bhmComposeDevSurfaces").orElse("").get()
+            ))
             buildConfigField("String", "FIREBASE_ENVIRONMENT", "\"dev\"")
             buildConfigField("String", "FIREBASE_EMULATOR_HOST", "\"${providers.gradleProperty("firebaseEmulatorHost").orElse("10.0.2.2").get()}\"")
             manifestPlaceholders["usesCleartextTraffic"] = "true"
@@ -88,6 +101,9 @@ android {
             dimension = "environment"
             applicationIdSuffix = ".staging"
             versionNameSuffix = "-staging"
+            buildConfigField("String", "COMPOSE_SURFACES", composeSurfacesLiteral(
+                providers.gradleProperty("bhmComposeStagingSurfaces").orElse("").get()
+            ))
             buildConfigField("String", "FIREBASE_ENVIRONMENT", "\"staging\"")
             buildConfigField("String", "FIREBASE_EMULATOR_HOST", "\"${providers.gradleProperty("firebaseEmulatorHost").orElse("10.0.2.2").get()}\"")
             manifestPlaceholders["usesCleartextTraffic"] = "true"
@@ -135,6 +151,7 @@ android {
     }
 
     buildFeatures {
+        compose = true
         viewBinding = true
         buildConfig = true
         resValues = true
@@ -199,6 +216,17 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
 }
 
 dependencies {
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.foundation)
+    implementation(libs.compose.material3)
+    implementation(libs.compose.ui)
+    debugImplementation(libs.compose.ui.preview)
+    debugImplementation(libs.compose.ui.tooling)
+    debugImplementation(libs.compose.ui.test.manifest)
+    androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation(libs.compose.ui.test.junit4)
+    androidTestImplementation(libs.androidx.test.espresso.core)
+
     testImplementation(libs.junit)
     androidTestImplementation(libs.junit)
     androidTestImplementation(libs.room.testing)
