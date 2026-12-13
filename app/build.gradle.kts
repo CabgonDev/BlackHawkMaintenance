@@ -54,6 +54,16 @@ if (releasePackagingRequested) {
     }
 }
 
+// The release assistant builds the candidate first and persists it only after APK verification.
+val appVersion = Properties().apply {
+    load(providers.fileContents(layout.projectDirectory.file("version.properties")).asText.get().reader())
+}
+val candidateName = providers.gradleProperty("bhmVersionName").orNull
+val candidateCode = providers.gradleProperty("bhmVersionCode").orNull
+require((candidateName == null) == (candidateCode == null)) {
+    "Supply bhmVersionName and bhmVersionCode together."
+}
+
 android {
     namespace = "com.cabgon.blackhawk"
     compileSdk = 37
@@ -76,8 +86,8 @@ android {
         targetSdk = 37
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        versionCode = 6000
-        versionName = "6.00.0"
+        versionCode = (candidateCode ?: appVersion.getProperty("versionCode")).toInt()
+        versionName = candidateName ?: appVersion.getProperty("versionName")
 
         vectorDrawables.useSupportLibrary = true
         buildConfigField("String", "COMPOSE_SURFACES", "\"\"")

@@ -1,8 +1,10 @@
-<#
+﻿<#
 .SYNOPSIS
 Verifies and publishes a signed BlackHawk APK through the existing stable OTA.
 .DESCRIPTION
-Without -Apply, validates the APK and saves the exact cloud document, object
+Use scripts/nueva-version.ps1 for the interactive flow. -LocalOnly checks
+the APK offline. -UploadAndPrompt verifies Storage before asking separately
+for activation. In the legacy publish flow, omitting -Apply saves the cloud document, object
 metadata, patch request, and rollback request under BHM Codex/backups. -Apply
 uploads only a new immutable versioned object, independently downloads it, and
 conditionally patches exactly five Firestore fields. No Firebase rules or
@@ -17,15 +19,35 @@ Functions are deployed. Rollback preserves the uploaded APK for recovery.
 [CmdletBinding(DefaultParameterSetName = 'Publish')]
 param(
     [Parameter(Mandatory = $true, ParameterSetName = 'Publish')]
+    [Parameter(Mandatory = $true, ParameterSetName = 'Local')]
+    [Parameter(Mandatory = $true, ParameterSetName = 'Interactive')]
     [ValidateRange(1, 2147483647)]
     [int] $VersionCode,
 
     [Parameter(ParameterSetName = 'Publish')]
+    [Parameter(Mandatory = $true, ParameterSetName = 'Local')]
+    [Parameter(Mandatory = $true, ParameterSetName = 'Interactive')]
     [string] $ApkPath = 'app/build/outputs/apk/prod/release/app-prod-release.apk',
+
+    [Parameter(Mandatory = $true, ParameterSetName = 'Local')]
+    [switch] $LocalOnly,
+
+    [Parameter(Mandatory = $true, ParameterSetName = 'Interactive')]
+    [switch] $UploadAndPrompt,
+
+    [Parameter(Mandatory = $true, ParameterSetName = 'Interactive')]
+    [ValidatePattern('^[a-fA-F0-9]{64}$')]
+    [string] $ExpectedSha256,
+
+    [Parameter(Mandatory = $true, ParameterSetName = 'Local')]
+    [Parameter(Mandatory = $true, ParameterSetName = 'Interactive')]
+    [string] $ExpectedVersionName,
 
     [Parameter(Mandatory = $true, ParameterSetName = 'Rollback')]
     [string] $RollbackFrom,
 
+    [Parameter(ParameterSetName = 'Publish')]
+    [Parameter(ParameterSetName = 'Rollback')]
     [switch] $Apply
 )
 
@@ -52,6 +74,22 @@ function Write-Utf8([string] $Path, [string] $Text) {
 
 function Write-Json([string] $Path, $Value) {
     Write-Utf8 $Path (ConvertTo-Json -InputObject $Value -Depth 100)
+}
+
+function ConvertFrom-ReleaseJson([string] $Json) {
+    # The Firestore precondition needs the original timestamp, including fractional seconds.
+    if ($PSVersionTable.PSVersion -ge [version]'7.5') {
+        return ConvertFrom-Json -InputObject $Json -DateKind String
+    }
+    $value = ConvertFrom-Json -InputObject $Json
+    foreach ($key in 'updateTime', 'activatedUpdateTime') {
+        if ($value.$key -is [datetime]) {
+            $raw = [System.Text.Json.JsonDocument]::Parse($Json)
+            try { $value.$key = $raw.RootElement.GetProperty($key).GetString() }
+            finally { $raw.Dispose() }
+        }
+    }
+    return $value
 }
 
 function Write-SnapshotChecksums([string] $Directory) {
@@ -104,7 +142,9 @@ function Get-SelectedFieldsJson($Document) {
 
 function Get-Document {
     $response = Invoke-WebRequest -UseBasicParsing -Method Get -Uri $script:documentUrl -Headers $script:headers
-    return [pscustomobject]@{ Raw = [string]$response.Content; Document = ConvertFrom-Json $response.Content }
+    $document = ConvertFrom-ReleaseJson $response.Content
+    if ([string]::IsNullOrWhiteSpace($document.updateTime)) { throw 'Missing Firestore updateTime.' }
+    return [pscustomobject]@{ Raw = [string]$response.Content; Document = $document }
 }
 
 function Get-ObjectMetadata([string] $ObjectName) {
@@ -137,7 +177,7 @@ function Verify-Apk([string] $Path, [int] $ExpectedVersion, [string] $EvidencePr
     $signatureOutput = & $script:apksigner verify --print-certs $Path 2>&1
     if ($LASTEXITCODE -ne 0) { throw "APK signature verification failed for $Path" }
     $signatureText = $signatureOutput -join "`n"
-    Write-Utf8 "$EvidencePrefix-signature.txt" $signatureText
+    if ($EvidencePrefix) { Write-Utf8 "$EvidencePrefix-signature.txt" $signatureText }
     $certificateDigests = [regex]::Matches($signatureText, '(?im)^Signer #\d+ certificate SHA-256 digest: ([0-9a-f]+)')
     if ($certificateDigests.Count -ne 1 -or $certificateDigests[0].Groups[1].Value -ne $script:expectedCertificate) {
         throw 'The APK does not use the expected BlackHawk release certificate.'
@@ -145,11 +185,16 @@ function Verify-Apk([string] $Path, [int] $ExpectedVersion, [string] $EvidencePr
     $badgingOutput = & $script:aapt dump badging $Path 2>&1
     if ($LASTEXITCODE -ne 0) { throw "Cannot read APK identity for $Path" }
     $badgingText = $badgingOutput -join "`n"
-    Write-Utf8 "$EvidencePrefix-badging.txt" $badgingText
+    if ($EvidencePrefix) { Write-Utf8 "$EvidencePrefix-badging.txt" $badgingText }
     if ($badgingText -notmatch "(?m)^package: name='com\.cabgon\.blackhawk' versionCode='$ExpectedVersion' ") {
         throw "APK identity must be com.cabgon.blackhawk with versionCode $ExpectedVersion."
     }
     if ($badgingText -match '(?m)^application-debuggable') { throw 'Debug APK publication is forbidden.' }
+    if ($script:ExpectedVersionName -and
+        ($badgingText -notmatch "(?m)^package: .* versionName='([^']+)'" -or
+         $Matches[1] -cne $script:ExpectedVersionName)) {
+        throw "APK versionName must be $script:ExpectedVersionName."
+    }
 }
 
 function New-SelectedFields($StableFields) {
@@ -166,16 +211,36 @@ function New-SelectedFields($StableFields) {
 }
 
 function Invoke-ConditionalPatch($Payload, [string] $ExpectedUpdateTime) {
+    if ([string]::IsNullOrWhiteSpace($ExpectedUpdateTime)) { throw 'Missing Firestore precondition.' }
     $query = @($script:fieldPaths | ForEach-Object { 'updateMask.fieldPaths=' + [Uri]::EscapeDataString($_) })
     $query += 'currentDocument.updateTime=' + [Uri]::EscapeDataString($ExpectedUpdateTime)
     $url = $script:documentUrl + '?' + ($query -join '&')
     $body = $script:utf8.GetBytes((ConvertTo-Json -InputObject $Payload -Depth 100 -Compress))
     $response = Invoke-WebRequest -UseBasicParsing -Method Patch -Uri $url -Headers $script:headers -ContentType 'application/json; charset=utf-8' -Body $body
-    return [pscustomobject]@{ Raw = [string]$response.Content; Document = ConvertFrom-Json $response.Content }
+    return [pscustomobject]@{ Raw = [string]$response.Content; Document = ConvertFrom-ReleaseJson $response.Content }
 }
 
 $actualRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..')).TrimEnd('\')
 if ($actualRoot -ne $projectRoot) { throw "Run the script from the real project: $projectRoot" }
+if ($PSCmdlet.ParameterSetName -ne 'Rollback') {
+    $resolvedApk = if ([System.IO.Path]::IsPathRooted($ApkPath)) {
+        [System.IO.Path]::GetFullPath($ApkPath)
+    } else { [System.IO.Path]::GetFullPath((Join-Path $projectRoot $ApkPath)) }
+    if (-not $resolvedApk.StartsWith($projectRoot + '\', [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'The release APK must be inside the real Android project.'
+    }
+    if (-not (Test-Path -LiteralPath $resolvedApk -PathType Leaf)) { throw "APK is missing: $resolvedApk" }
+    $apksigner = Get-SdkTool 'apksigner.bat'
+    $aapt = Get-SdkTool 'aapt.exe'
+    if ($PSCmdlet.ParameterSetName -eq 'Local') {
+        Verify-Apk $resolvedApk $VersionCode ''
+        return [pscustomobject]@{
+            Bytes = (Get-Item -LiteralPath $resolvedApk).Length
+            Sha256 = (Get-FileHash -LiteralPath $resolvedApk -Algorithm SHA256).Hash.ToLowerInvariant()
+        }
+    }
+}
+
 $gcloud = (Get-Command gcloud.cmd -ErrorAction Stop).Source
 $tokenOutput = & $gcloud auth print-access-token --project $projectId
 if ($LASTEXITCODE -ne 0) { throw 'Unable to obtain a local gcloud access token.' }
@@ -188,7 +253,7 @@ if ($PSCmdlet.ParameterSetName -eq 'Rollback') {
     if (-not $snapshot.StartsWith($backupRoot + '\', [StringComparison]::OrdinalIgnoreCase)) {
         throw 'Rollback must reference a BHM Codex recovery snapshot.'
     }
-    $receipt = Get-Content -LiteralPath (Join-Path $snapshot 'publish-receipt.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    $receipt = ConvertFrom-ReleaseJson (Get-Content -LiteralPath (Join-Path $snapshot 'publish-receipt.json') -Raw -Encoding UTF8)
     $rollbackPayload = Get-Content -LiteralPath (Join-Path $snapshot 'rollback-request.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     $current = Get-Document
     if ($current.Document.updateTime -ne $receipt.activatedUpdateTime) {
@@ -211,21 +276,15 @@ if ($PSCmdlet.ParameterSetName -eq 'Rollback') {
     exit 0
 }
 
-$resolvedApk = if ([System.IO.Path]::IsPathRooted($ApkPath)) {
-    [System.IO.Path]::GetFullPath($ApkPath)
-} else { [System.IO.Path]::GetFullPath((Join-Path $projectRoot $ApkPath)) }
-if (-not $resolvedApk.StartsWith($projectRoot + '\', [StringComparison]::OrdinalIgnoreCase)) {
-    throw 'The release APK must be inside the real Android project.'
-}
-if (-not (Test-Path -LiteralPath $resolvedApk -PathType Leaf)) { throw "APK is missing: $resolvedApk" }
-$apksigner = Get-SdkTool 'apksigner.bat'
-$aapt = Get-SdkTool 'aapt.exe'
 $snapshotName = 'pre-v{0}-ota-{1}' -f $VersionCode, [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss-fffZ')
 $snapshot = Join-Path $backupRoot $snapshotName
 New-Item -ItemType Directory -Path $snapshot -Force | Out-Null
 Verify-Apk $resolvedApk $VersionCode (Join-Path $snapshot 'local-apk')
 $apkBytes = (Get-Item -LiteralPath $resolvedApk).Length
 $apkSha256 = (Get-FileHash -LiteralPath $resolvedApk -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($UploadAndPrompt -and $apkSha256 -ne $ExpectedSha256) {
+    throw 'The APK changed since local approval. No upload was performed.'
+}
 $apkMd5 = [Convert]::ToBase64String([System.Security.Cryptography.MD5]::Create().ComputeHash([System.IO.File]::ReadAllBytes($resolvedApk)))
 $targetName = "ai/stable/apk/release$VersionCode.apk"
 $targetUrl = "gs://$bucketName/$targetName"
@@ -240,6 +299,10 @@ if ([long]$stable.minAppVersionCode.integerValue -le 0 -or
 if ([long]$stable.minAppVersionCode.integerValue -gt $VersionCode -or
     [long]$stable.config.mapValue.fields.appApkVersionCode.integerValue -gt $VersionCode) {
     throw 'The requested APK would lower the active OTA version.'
+}
+if ($UploadAndPrompt -and ([long]$stable.config.mapValue.fields.appApkVersionCode.integerValue -eq $VersionCode -or
+    [long]$stable.minAppVersionCode.integerValue -eq $VersionCode)) {
+    throw 'Este versionCode ya está en el canal estable. Usa un código superior.'
 }
 $previousName = [string]$stable.config.mapValue.fields.appApkPath.stringValue
 if (-not $previousName.StartsWith('ai/stable/apk/', [StringComparison]::Ordinal)) {
@@ -271,7 +334,7 @@ Write-Json (Join-Path $snapshot 'publication-intent.json') @{
     sha256 = $apkSha256; md5 = $apkMd5; expectedUpdateTime = $before.Document.updateTime
     fieldPaths = $fieldPaths; previousObjectGeneration = $previousObject.Metadata.generation
 }
-if (-not $Apply) {
+if (-not $Apply -and -not $UploadAndPrompt) {
     Write-SnapshotChecksums $snapshot
     Write-Output "Preflight passed: versionCode=$VersionCode bytes=$apkBytes sha256=$apkSha256"
     Write-Output "Snapshot: $snapshot"
@@ -301,6 +364,19 @@ if ((Get-FileHash -LiteralPath $downloadedApk -Algorithm SHA256).Hash.ToLowerInv
     throw 'Independent download SHA-256 mismatch; Firestore was not changed.'
 }
 Verify-Apk $downloadedApk $VersionCode (Join-Path $snapshot 'downloaded-apk')
+if ($UploadAndPrompt) {
+    Write-SnapshotChecksums $snapshot
+    Write-Host "APK verificado en Storage: $targetUrl"
+    Write-Host "Respaldo: $snapshot"
+    Write-Host "Firebase / Firestore: $projectId / ai_ota/channels / stable"
+    Write-Host "Versión $ExpectedVersionName. El mínimo obligatorio pasará de $($stable.minAppVersionCode.integerValue) a $VersionCode."
+    Write-Host "Los dispositivos con un código inferior tendrán que actualizar."
+    $answer = Read-Host "¿Actualizar Firebase y activar la OTA obligatoria? Escribe ACTIVAR $VersionCode o pulsa Enter para dejarla sin activar"
+    if ($answer -cne "ACTIVAR $VersionCode") {
+        Write-Host 'APK disponible en Storage. Firestore sigue sin cambios.'
+        return
+    }
+}
 $targetBeforeActivation = Get-ObjectMetadata $targetName
 if (-not $targetBeforeActivation.Exists -or $targetBeforeActivation.Metadata.generation -ne $targetAfter.Metadata.generation) {
     throw 'The Storage object generation changed during verification; Firestore was not changed.'
@@ -326,6 +402,7 @@ if ($verified.Document.updateTime -ne $activated.Document.updateTime -or
     throw 'The OTA document changed after activation; inspect the saved responses before retrying.'
 }
 Write-SnapshotChecksums $snapshot
+if ($UploadAndPrompt) { Write-Host "Actualización obligatoria activada y verificada en Firebase para la versión $ExpectedVersionName." }
 Write-Output "OTA activated at $($activated.Document.updateTime): versionCode=$VersionCode bytes=$apkBytes sha256=$apkSha256"
 Write-Output "Snapshot: $snapshot"
 Write-Output "Rollback: .\scripts\publish-apk-ota.ps1 -RollbackFrom '$snapshot' -Apply"

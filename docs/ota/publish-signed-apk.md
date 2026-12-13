@@ -1,5 +1,27 @@
 # Publicación reproducible de APK OTA
 
+## Asistente para Windows
+
+Abre [Nueva-version.cmd](../../Nueva-version.cmd) con doble clic desde la carpeta del proyecto. También puedes ejecutar [scripts/nueva-version.ps1](../../scripts/nueva-version.ps1) en PowerShell.
+
+1. **Elige la versión.** El asistente lee [app/version.properties](../../app/version.properties). Suma uno al último número y al código interno. Por ejemplo, a partir de `6.00.0` y `6000` ofrece `6.00.1` y `6001`. Pulsa Enter para aceptar cada sugerencia o escribe valores superiores. El número visible tiene tres partes. El código es un entero independiente.
+2. **Genera el APK.** Confirma con `s`. El asistente guarda una copia de la versión anterior, ejecuta las tareas de verificación y compilación del flujo de firma y valida el paquete, la firma, el nombre, el código y los metadatos. Solo entonces guarda la versión elegida en el proyecto. Para el ejemplo, conserva `release6001.apk`, el SHA-256, el mapping de R8 y los metadatos en `app/release/ota/6001/`. Esta carpeta es privada y está excluida de Git. Incluye el cambio de `app/version.properties` en el commit del release.
+3. **Decide si quieres subir el APK.** Pulsa Enter para terminar en local. Con `s`, el asistente usa la cuenta autorizada de `gcloud`, lee el canal estable y comprueba que el código sea superior al publicado. Sube el APK a `ai/stable/apk/release6001.apk` o verifica la copia idéntica existente. Lo descarga y comprueba su firma y hash antes de ofrecer la activación.
+4. **Decide si quieres exigir la actualización.** Pulsa Enter para conservar el archivo en Storage sin cambiar Firestore. Para desplegar, escribe exactamente `ACTIVAR 6001`, sustituyendo el número por tu código. El nuevo mínimo **obliga a actualizar a quienes tengan un código inferior**. El asistente modifica solo los cinco campos indicados abajo y verifica la lectura posterior. Guarda la ruta del respaldo para una posible reversión.
+
+Las confirmaciones de generación y subida son negativas por defecto. Si cierras la ventana después de generar el APK, al volver a abrir el asistente puedes retomar la versión guardada. Si otro proceso cambió el canal durante la confirmación, revisa el estado actual antes de reintentar. Un fallo después de enviar la activación requiere comprobar el documento y el recibo.
+
+| Objetivo | Comando desde la raíz del proyecto |
+| --- | --- |
+| Ver sugerencias y destinos sin compilar ni contactar con Firebase | `.\scripts\nueva-version.ps1 -Simular` |
+| Generar o retomar de forma interactiva | `.\scripts\nueva-version.ps1` |
+| Retomar el APK de la versión actual sin recompilar | `.\scripts\nueva-version.ps1 -Retomar` |
+| Probar el asistente con un APK ficticio y servicios simulados | `.\scripts\test-nueva-version.ps1` |
+
+Para generar necesitas el SDK de Android, el JDK y la configuración de firma de producción del proyecto. La parte local funciona sin una cuenta de Google Cloud. Para publicar necesitas acceso autorizado al bucket y al documento de Firestore.
+
+## Contrato de publicación
+
 La variante distribuible es `prodRelease`: paquete `com.cabgon.blackhawk`, sin `DEBUGGABLE`, certificado SHA-256 `024db26301133f4ac627a26f89169d11d0000ca535e631e1d9965ee3c8ec1b28`. `devDebug` y `stagingDebug` usan paquetes y proyectos Firebase distintos y conectan exclusivamente a emuladores. No existen `prodDebug`, `devRelease` ni `stagingRelease`.
 
 `scripts/publish-apk-ota.ps1` opera únicamente sobre `blackhawk-maintenance`, bucket `blackhawk-maintenance.firebasestorage.app`, prefijo `ai/stable/apk/` y documento `ai_ota/channels`. Usa las credenciales locales de `gcloud` sin imprimir el token. No despliega reglas, índices ni Functions. El build y la publicación son operaciones separadas.
@@ -15,7 +37,7 @@ Desde `C:\Users\t-he-\AndroidStudioProjects\BlackHawkMaintenance`, con la config
 
 La ruta predeterminada del script es `app/build/outputs/apk/prod/release/app-prod-release.apk`; se puede especificar con `-ApkPath`. El número debe coincidir exactamente con el APK revisado y superar las versiones instaladas a las que se quiere ofrecer. El APK es universal; el instalador OTA actual no gestiona conjuntos de APK divididos.
 
-La ejecución sin `-Apply` valida paquete, versión, firma, ausencia de `DEBUGGABLE`, tamaño y SHA-256. Lee el documento cloud y los objetos; guarda sus valores exactos, solicitudes de activación/rollback y checksums bajo `C:\Users\t-he-\OneDrive\Desktop\BHM Codex\backups\pre-v5100-ota-<UTC>`. No escribe en cloud. Esta lectura requiere identidad autorizada; no ejecutar el script como prueba de sintaxis.
+La comprobación manual con `-VersionCode` sin otros parámetros valida paquete, versión, firma, ausencia de `DEBUGGABLE`, tamaño y SHA-256. Lee el documento y los objetos con la identidad autorizada. Guarda sus valores exactos, las solicitudes de activación y reversión y los checksums bajo `C:\Users\t-he-\OneDrive\Desktop\BHM Codex\backups\pre-v5100-ota-<UTC>`. El asistente usa `-LocalOnly` para validar sin contactar con la nube y `-UploadAndPrompt` cuando se autoriza la subida.
 
 La aceptación previa comprende API 28 y API actual, actualización conservando datos, cuentas con datos pendientes, migraciones Room, login/biometría, inspecciones, sincronización, permisos del instalador, cancelación/reintento OTA y manuales previamente descargados sin red. La CI automatiza JVM/lint, migración/aislamiento/sincronización instrumentada y arranque sin sesión; no sustituye la aceptación física del flujo completo con sesión y contenido representativos. Si no existe imagen de API 37, QA usa API 36 y conserva API 37 como gate pendiente del release.
 
