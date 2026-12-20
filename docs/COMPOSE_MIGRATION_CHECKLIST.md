@@ -1,10 +1,10 @@
 # BlackHawkMaintenance · Checklist de migración a Jetpack Compose
 
-**Checklist** `v6.1.1` · **Fecha** 12 de diciembre de 2026 (America/Mexico_City) · **App al auditar** `versionName=6.00.0`, `versionCode=6000` · [Versión del proyecto](../app/version.properties)
+**Checklist** `v6.1.4` · **Revisión** 20 de diciembre de 2026 (America/Mexico_City) · **App revisada** `6.11.5` (`6115`) · [Versión del proyecto](../app/version.properties)
 
 **Proyecto auditado** `C:/Users/t-he-/AndroidStudioProjects/BlackHawkMaintenance`. Inventario inicial del árbol completo en `49eb30b78a078cab809173ed7da2d82ded470cf5`. La preparación de Compose se realizó en `chore/compose-phase-0` a partir de `dd90f6b`.
 
-Esta auditoría cubre el proyecto completo y parte de la línea base indicada en la Fase 0.
+**Avance del inventario inicial** · 2 de 94 componentes migrados en Android. Se completaron las filas y las tarjetas de «Acerca de». La pantalla completa (`MIG-03`) sigue en XML. Las fechas indican la verificación local de cada componente. El registro de publicación se mantiene por separado.
 
 ## 1. Control de versiones
 
@@ -14,6 +14,9 @@ Esta auditoría cubre el proyecto completo y parte de la línea base indicada en
 | `v6.0.1` | 2026-12-10 | Configuración y evidencias de preparación de Compose. |
 | `v6.1.0` | 2026-12-12 | Cierre de Fase 0 con confirmación en Android Studio, pruebas de márgenes y toques, capturas y línea base de QA. |
 | `v6.1.1` | 2026-12-12 | Aplicación de los criterios KMP al piloto de «Acerca de» y registro de lo pendiente por componente. |
+| `v6.1.2` | 2026-12-19 | Registro de MIG-01 y MIG-02, resultados de las pruebas e inventario actualizado de layouts. |
+| `v6.1.3` | 2026-12-20 | Vinculación de MIG-01 y MIG-02 con el commit verificado en el archivo Git local. |
+| `v6.1.4` | 2026-12-20 | Enlace permanente al commit de MIG-01 y MIG-02 y [criterio de publicación en Git](../AGENTS.md#publicación-automática-en-git). |
 
 - **PATCH** (`6.0.x`) para marcar ítems, asociar PR/commits y registrar hallazgos puntuales.
 - **MINOR** (`6.x.0`) para cerrar una fase, agregar o reordenar pantallas y ajustar el despliegue.
@@ -25,10 +28,11 @@ Esta auditoría cubre el proyecto completo y parte de la línea base indicada en
 
 | Evidencia local | Implicación |
 | --- | --- |
-| [settings.gradle.kts](../settings.gradle.kts#L38) incluye un único módulo Gradle, `:app`. [functions/](../functions) y [scripts/](../scripts) aportan backend y automatización. | Compose se incorpora en `:app`. Los flujos que consumen Firebase se prueban con los contratos y fixtures existentes. |
-| [Catálogo](../gradle/libs.versions.toml) · [Wrapper](../gradle/wrapper/gradle-wrapper.properties) · [App](../app/build.gradle.kts#L48) | AGP `9.5.2`, Kotlin integrado con versión declarada `2.4.21`, Gradle `9.9.2`, KSP `2.3.14`, Java/JVM 17 y SDK `28/37/37` (mínimo/compilación/objetivo). Variantes habilitadas `devDebug`, `stagingDebug` y `prodRelease`. |
-| [Build features](../app/build.gradle.kts#L153) · [Dependencias](../gradle/libs.versions.toml#L41) | ViewBinding y BuildConfig activos, Material Components Views `1.14.0` y navegación con Fragments. El inventario previo a la Fase 0 dio cero usos propios de Compose. La preparación incorpora el tema, las vistas previas y las pruebas sin sustituir pantallas. |
-| [Lock](../app/gradle.lockfile) · [Build raíz](../build.gradle.kts) · [Verificación](../gradle/verification-metadata.xml) | La Fase 0 incorpora el plugin `org.jetbrains.kotlin.plugin.compose` con la versión de Kotlin, `buildFeatures.compose` y el BOM `2026.09.00`. Compose UI `1.12.1` admite `compileSdk 37.0`. El tooling y el manifest de pruebas se limitan a debug. Versionar aparte las integraciones externas al BOM cuando sean necesarias. [Configuración oficial](https://developer.android.com/develop/ui/compose/setup-compose-dependencies-and-compiler) |
+| [Catálogo](../gradle/libs.versions.toml) · [Wrapper](../gradle/wrapper/gradle-wrapper.properties) · [App](../app/build.gradle.kts) | AGP `9.5.3`, Kotlin `2.5.0`, Gradle `9.9.4`, KSP `2.3.14` y JVM 17. SDK mínimo 28, compilación 37.2 y objetivo 37. Variantes habilitadas `devDebug`, `stagingDebug` y `prodRelease`. |
+| [Configuración de Compose](../app/build.gradle.kts) · [Dependencias](../gradle/libs.versions.toml) | Compose, ViewBinding y BuildConfig activos. El plugin de Compose usa la versión de Kotlin y el BOM `2026.12.00` se aplica a la app y a la instrumentación. Las herramientas de vista previa y el manifiesto de pruebas se limitan a debug. |
+| [Verificación](../gradle/verification-metadata.xml) · [ComposeSurfaceFlags](../app/src/main/java/com/cabgon/blackhawk/ui/compose/ComposeSurfaceFlags.kt) | El selector consulta `BuildConfig.COMPOSE_SURFACES`. MIG-01 y MIG-02 usan reemplazo directo. `AboutFragment` conserva ViewBinding para la pantalla. |
+| [settings.gradle.kts](../settings.gradle.kts) incluye un único módulo Gradle, `:app`. [functions/](../functions) y [scripts/](../scripts) aportan backend y automatización. | Compose se incorpora en `:app`. Los flujos que consumen Firebase se prueban con los contratos y fixtures existentes. |
+| [Lock](../app/gradle.lockfile) · [Build raíz](../build.gradle.kts) · [Verificación](../gradle/verification-metadata.xml) | Mantener sincronizadas las versiones fijadas y la verificación de dependencias. Versionar por separado las integraciones externas al BOM cuando sean necesarias. [Configuración oficial](https://developer.android.com/develop/ui/compose/setup-compose-dependencies-and-compiler) |
 
 ### Material 3 y convivencia XML
 
@@ -38,7 +42,11 @@ Esta auditoría cubre el proyecto completo y parte de la línea base indicada en
 | [styles.xml](../app/src/main/res/values/styles.xml) · [dimensiones](../app/src/main/res/values/bhm_dimensions.xml) · [w400dp](../app/src/main/res/values-w400dp/bhm_dimensions.xml) · [w600dp](../app/src/main/res/values-w600dp/bhm_dimensions.xml) | Medir texto, formas, padding, divisores y objetivos táctiles de los botones, drawer y modales actuales. Conservar tipografía y espaciado por ancho disponible, sin fijar alturas que corten texto ampliado. Los textos y plurales permanecen en recursos. |
 | [Tema API 31](../app/src/main/res/values-v31/themes.xml) · [WindowInsets.kt](../app/src/main/java/com/cabgon/blackhawk/ui/WindowInsets.kt) | Conservar el SplashScreen del sistema y comprobar que cada superficie consume barras, cutout e IME una sola vez. Comparar los iconos de sistema y la zona de gesto antes de retirar los helpers Views. |
 
-### Inventario exacto
+### Inventario de layouts
+
+Al 19 de diciembre hay **93 archivos XML** en [res/layout](../app/src/main/res/layout). De los 94 iniciales quedan 92. Se retiraron `item_about_row.xml` y `item_about_card.xml`. El archivo adicional [item_manual_folder.xml](../app/src/main/res/layout/item_manual_folder.xml) sigue en uso en [ManualsFragment](../app/src/main/java/com/cabgon/blackhawk/ui/fragments/ManualsFragment.kt) y se registra con MIG-86. [IntroAnimationScreen](../app/src/main/java/com/cabgon/blackhawk/ui/compose/IntroAnimationScreen.kt) ya se muestra desde [IntroAnimationActivity](../app/src/main/java/com/cabgon/blackhawk/ui/IntroAnimationActivity.kt) y queda fuera de los 94 IDs originales.
+
+#### Inventario original de la Fase 0
 
 Se recorrieron físicamente los directorios `res/layout*` de los source sets de `:app`, incluidos archivos locales presentes. Se analizaron los XML y se cruzaron `R.layout`, clases ViewBinding y referencias XML con los consumidores Kotlin. El único directorio con layouts es [app/src/main/res/layout](../app/src/main/res/layout). Los harnesses de `src/debug` y `src/androidTest` reutilizan código/recursos de la app o construyen Views en Kotlin.
 
@@ -53,7 +61,7 @@ Se recorrieron físicamente los directorios `res/layout*` de los source sets de 
 
 Las pantallas implementadas suman **41** con su XML principal, repartidas en **10 Activities** y **31 Fragments**. `AboutFragment` es destino del drawer. `AdminPanelFragment` tiene layout y solo apareció su propia declaración en las referencias de producción. Validar su alcanzabilidad antes de decidir su retirada. El conteo de 100 XML en la auditoría local `KMP_MIGRATION_AUDIT.md` describe otro estado del árbol. [Manifest](../app/src/main/AndroidManifest.xml) · [MainActivity](../app/src/main/java/com/cabgon/blackhawk/ui/MainActivity.kt)
 
-- Un `<include>` real en `activity_pending_approval` y un `app:headerLayout` en `activity_main`. Los dos componentes Acerca de se inflan desde Kotlin y `register_spinner_item` alimenta selectores. No se encontraron `merge` ni `ViewStub`. Los `tools:listitem` de En Ruta, Frecuencias y Part Numbers son referencias de preview y las filas también tienen un adaptador real.
+- Un `<include>` real en `activity_pending_approval` y un `app:headerLayout` en `activity_main`. Los dos componentes de «Acerca de» se inflaban desde Kotlin y `register_spinner_item` alimenta selectores. No se encontraron `merge` ni `ViewStub`. Los `tools:listitem` de En Ruta, Frecuencias y Part Numbers son referencias de preview y las filas también tienen un adaptador real.
 - La firma es una View dentro de un diálogo y se cuenta una vez en modales. `RecyclerContentLayout` aparece en Admin Home, edición de generalidades, En Ruta detalle y Part Numbers, cuyos layouts se registran con su superficie principal. El grafo de UI incluye también los tres XML de [menú](../app/src/main/res/menu) y los diálogos construidos en Kotlin, registrados en las tareas del host correspondiente.
 - `AndroidXPdfViewerFragment` se aloja desde `PdfViewerActivity` y carece de XML propio del proyecto. `PlayerView` aparece en galería y video a pantalla completa. `UsersAdminFragment` usa `ViewPager2`. No se encontró `WebView` en las fuentes ni en los layouts del proyecto. [Visor PDF](../app/src/main/java/com/cabgon/blackhawk/ui/pdf/AndroidXPdfViewerFragment.kt) · [Galería](../app/src/main/java/com/cabgon/blackhawk/ui/gallery/GalleryViewerFragment.kt) · [Pager](../app/src/main/java/com/cabgon/blackhawk/ui/admin/users/UsersAdminFragment.kt)
 
@@ -75,24 +83,28 @@ Estos cuatro criterios se revisan para **cada** `MIG-XX`. Copiar la lista al inf
 - [ ] Navegación, permisos, intents, toasts, almacenamiento y descarga pertenecen al contenedor. Conservar selección/identidad y estado editable tras recreación. El estado de dominio durable sigue bajo su propietario existente. Procesar cada evento una vez y probar reentrada.
 - [ ] Aprobados el informe visual, `@Preview` pertinente, regresiones automatizadas y paridad manual donde aplique. Registrar PR o commit, resultado del rollout y evidencia. Conservar la estrategia KMP del repo, con estado y lógica compartibles, Compose en Android y SwiftUI en iOS.
 
-### Revisión previa del piloto · 12 de diciembre de 2026
+### Estado del piloto de «Acerca de» · 19 de diciembre de 2026
 
-Se cotejaron los 94 IDs con sus XML y los archivos Kotlin de producción. Los 94 XML siguen presentes. El único archivo de producción que declara una función Compose es el tema. La Fase 0 acredita la preparación del proyecto. Esta revisión evalúa la pantalla actual de «Acerca de» para planear la primera conversión.
-
-| Criterio | Hallazgo en el piloto | Evidencia que permitirá cerrarlo |
+| Criterio | Verificado en Android | Pendiente |
 | --- | --- | --- |
-| 1. Presentación separada | [AboutFragment](../app/src/main/java/com/cabgon/blackhawk/ui/AboutFragment.kt#L41) carga los datos y [construye las tarjetas y filas](../app/src/main/java/com/cabgon/blackhawk/ui/AboutFragment.kt#L158) con ViewBinding. | `MIG-01` y `MIG-02` reciben sus datos sin leer servicios. `MIG-03` renderiza el estado recibido y emite el evento de actualizar. Una fila informativa sin acciones puede omitir el callback. |
-| 2. Datos portables | [Row](../app/src/main/java/com/cabgon/blackhawk/ui/AboutFragment.kt#L156) guarda un `@StringRes`. La tarjeta recibe un `@DrawableRes`. El fragmento formatea tamaños y plurales. | Usar claves de dominio para etiqueta e icono, números para cantidades y bytes, y valores inmutables para el estado. Probar el cálculo sin Android. Resolver traducciones, unidades e iconos al dibujar. |
-| 3. Efectos y ciclo de vida | El fragmento usa `viewLifecycleOwner.lifecycleScope` e impide otra carga mientras el botón está desactivado. Las filas y tarjetas carecen de efectos propios. | El contenedor conserva Firebase y el acceso a archivos. Probar un toque, doble toque durante la carga, reentrada y rotación. Verificar que cada solicitud se procesa una vez y que el usuario recupera la posición de lectura. |
-| 4. Paridad y pruebas | Existen [capturas de referencia](qa/2026-12-10-compose-phase-0.md) y [pruebas del XML](../app/src/androidTest/java/com/cabgon/blackhawk/ui/AboutFragmentTest.kt). Las vistas previas actuales prueban el tema. | Comparar la fila con texto largo y fuente al 200 %, la tarjeta con y sin nota y progreso, y la pantalla en carga, error y ausencia de datos. Verificar foco, lectura, márgenes y actualización manual. Adjuntar resultados, capturas y commit por ID. |
+| Presentación | [AboutInfoRows](../app/src/main/java/com/cabgon/blackhawk/ui/compose/AboutInfoRow.kt) y [AboutCard](../app/src/main/java/com/cabgon/blackhawk/ui/compose/AboutCard.kt) reciben datos y se pueden previsualizar sin servicios. Son informativos y no requieren callbacks de interacción. | Migrar la cabecera, la actualización, el estado y el contenedor en MIG-03. |
+| Datos | [AboutInfoRowUiState](../app/src/main/java/com/cabgon/blackhawk/ui/compose/AboutInfoRowUiState.kt) recibe textos. [AboutCardUiState](../app/src/main/java/com/cabgon/blackhawk/ui/compose/AboutCardUiState.kt) calcula el progreso a partir de cantidades verificadas en JVM. | El icono aún usa `@DrawableRes`. Sustituirlo por una clave de dominio antes de compartir ese modelo con KMP. |
+| Efectos y ciclo de vida | [AboutFragment](../app/src/main/java/com/cabgon/blackhawk/ui/AboutFragment.kt) conserva la carga, el formato y el desplazamiento. Se probaron la actualización repetida, la liberación de composiciones y la recreación de la vista. | Probar rotación completa y recuperación de la posición de lectura de la pantalla. |
+| Paridad | Siete pares de capturas por componente, texto al 200 %, semántica y pruebas del contenedor. Las casillas de MIG-01 y MIG-02 registran el reemplazo comprobado en Android. | Comprobación manual con TalkBack y evidencia de distribución de la versión de la app. |
 
-**Resultado** · `MIG-01`, `MIG-02` y `MIG-03` siguen abiertos. Las comprobaciones de Android se ejecutan durante cada conversión. La creación de un módulo KMP y la implementación de iOS tienen su propio alcance.
+Las evidencias de Android Studio enlazadas en este documento se conservan localmente en `migration_artifacts/`. Los archivos de implementación y pruebas están en `app/src/`.
+
+### Commit de MIG-01 y MIG-02
+
+El commit `9accefb7605ddac3fff9a7b5cacedd7f6f40f2e2` reúne las filas y tarjetas de «Acerca de» porque ambas migraciones modifican `AboutFragment` y sus pruebas. Se verificó su importación el 20 de diciembre de 2026 y se compararon los 18 archivos con la copia de trabajo. Incluye 13 archivos nuevos, 3 modificados y 2 XML retirados.
+
+El [commit de las dos migraciones en GitHub](https://github.com/CabgonDev/BlackHawkMaintenance/commit/9accefb7605ddac3fff9a7b5cacedd7f6f40f2e2) tiene como padre `270ff78457e0c621a3c02b91b7e1cef6cd0db401`. El enlace se resolverá cuando el remoto reciba esa revisión. La copia local de respaldo se conserva en [el archivo Git del piloto](../migration_artifacts/compose-about-mig-01-02.bundle). El historial de Git y la publicación de una versión de la app se verifican por separado.
 
 ## 5. Checklist por fases
 
 ### Fase 0 · Preparación
 
-**Cerrada el 12 de diciembre de 2026.** El siguiente paso es revisar el plan de «Acerca de» antes de convertir la primera fila (`MIG-01`).
+**Cerrada el 12 de diciembre de 2026.** El piloto de «Acerca de» se inició con la fila de información.
 
 - [x] **Preparar el toolchain Compose.** El BOM, el compilador Kotlin, Material 3, el tooling de debug y la instrumentación están fijados. El build con verificación estricta aprobó `devDebug`, `stagingDebug`, `prodRelease` e instrumentación. La incorporación de KMP y su matriz de Kotlin/Native se validan en su propia fase.
 - [x] **Establecer el tema Material 3.** El responsable confirmó las dos vistas previas en Android Studio. Las pruebas de `BhmTheme` verifican los colores XML, los márgenes del contenedor frente a las barras del sistema, un área táctil mínima de 48 × 48 dp y una acción por toque.
@@ -104,20 +116,27 @@ La línea base de esta fase parte de `dd90f6b5f35cee950ad21ed42951d4a79ac631be`.
 ### Fase 1 · Componentes hoja y filas
 
 
-- [ ] **`MIG-01`** | [`app/src/main/res/layout/item_about_row.xml`](../app/src/main/res/layout/item_about_row.xml) → `AboutInfoRow.kt`
-  - **Origen Kotlin** [AboutFragment](../app/src/main/java/com/cabgon/blackhawk/ui/AboutFragment.kt#L24).
+- [x] **`MIG-01`** · 16 de diciembre de 2026 · `item_about_row.xml` → [AboutInfoRow.kt](../app/src/main/java/com/cabgon/blackhawk/ui/compose/AboutInfoRow.kt)
   - **Prioridad / Riesgo** Baja / Baja | **Etiquetas** `[KMP-READY]`
-  - **Acción en Android Studio** `Migrate to Compose`.
-  - **Rollout** `Reemplazo directo`.
-  - **Criterio de aceptación** Texto largo, fuente ampliada y separación entre filas. Informe visual, `@Preview`, pruebas verdes y DoD KMP.
-  - **Trazabilidad** `Versión checklist: v6.0.0` | `PR/Commit: pendiente`
+  - **Integración** Reemplazo directo. `AboutInfoRows` conserva la etiqueta, el valor, el orden de filas duplicadas y los separadores. Desde MIG-02 se compone dentro de la tarjeta.
+  - **Verificación** Pixel 10a, API 37. Pasaron 8 pruebas funcionales y 3 de captura. Los 7 pares coincidieron al 100 % con el comparador de Studio. Se renderizaron 4 vistas previas. Se verificaron texto largo, letra al 200 % y modo nocturno.
+  - **Evidencia** [Informe](../migration_artifacts/mig01-walkthrough.artifact.md) · [Auditoría](../migration_artifacts/mig01-visual_audit_report.md) · [JUnit funcional](../migration_artifacts/verification/final-functional.xml) · [JUnit de capturas](../migration_artifacts/verification/final-screenshots.xml) · [Pruebas de filas](../app/src/androidTest/java/com/cabgon/blackhawk/ui/compose/AboutInfoRowTest.kt).
+  - **Trazabilidad** `v6.1.4` · [Commit `9accefb7605d`](https://github.com/CabgonDev/BlackHawkMaintenance/commit/9accefb7605ddac3fff9a7b5cacedd7f6f40f2e2) · [Verificación local](#commit-de-mig-01-y-mig-02).
 
-- [ ] **`MIG-02`** | [`app/src/main/res/layout/item_about_card.xml`](../app/src/main/res/layout/item_about_card.xml) → `AboutInfoCard.kt`
-  - **Origen Kotlin** [AboutFragment](../app/src/main/java/com/cabgon/blackhawk/ui/AboutFragment.kt#L23).
+- [x] **`MIG-02`** · 19 de diciembre de 2026 · `item_about_card.xml` → [AboutCard.kt](../app/src/main/java/com/cabgon/blackhawk/ui/compose/AboutCard.kt)
+  - **Prioridad / Riesgo** Baja / Baja | **Portabilidad** Pendiente sustituir `@DrawableRes`.
+  - **Integración** Reemplazo directo en [AboutFragment](../app/src/main/java/com/cabgon/blackhawk/ui/AboutFragment.kt) con un `ComposeView` por tarjeta, `BhmTheme` y las filas de MIG-01. Se retiraron el XML de tarjeta y sus referencias a ViewBinding.
+  - **Verificación** Compilaron app y pruebas en `devDebug` y `stagingDebug`. Pasaron 2 pruebas JVM por variante y 16 instrumentadas en `devDebug` (11 funcionales y 5 de capturas) en Pixel 9 administrado, API 28. Se renderizaron 3 vistas previas.
+  - **Paridad** Los 7 pares conservaron sus dimensiones a 320 dp. Coincidió entre el 99.79 % y el 99.93 % de los píxeles con ImageIO local. Se aceptó el suavizado de bordes. Se verificaron nota, filas, progreso al 0 %, 50 % y 100 %, título al 200 %, orden de lectura y paquete seleccionado.
+  - **Evidencia** [Informe](../migration_artifacts/walkthrough.artifact.md) · [Auditoría](../migration_artifacts/visual_audit_report.md) · [JUnit](../migration_artifacts/verification/about-card-final-instrumented.xml) · [Pruebas de estado](../app/src/test/java/com/cabgon/blackhawk/ui/compose/AboutCardUiStateTest.kt) · [Pruebas de tarjeta](../app/src/androidTest/java/com/cabgon/blackhawk/ui/compose/AboutCardTest.kt) · [Pruebas del fragmento](../app/src/androidTest/java/com/cabgon/blackhawk/ui/AboutFragmentTest.kt).
+  - **Trazabilidad** `v6.1.4` · [Commit `9accefb7605d`](https://github.com/CabgonDev/BlackHawkMaintenance/commit/9accefb7605ddac3fff9a7b5cacedd7f6f40f2e2) · [Verificación local](#commit-de-mig-01-y-mig-02).
+
+- [ ] **`MIG-03`** | [`app/src/main/res/layout/fragment_about.xml`](../app/src/main/res/layout/fragment_about.xml) → `AboutScreen.kt`
+  - **Avance al 19 de diciembre de 2026** [AboutFragment](../app/src/main/java/com/cabgon/blackhawk/ui/AboutFragment.kt) ya aloja las tarjetas y filas en Compose. La cabecera, el botón, los mensajes y el `NestedScrollView` siguen en XML.
   - **Prioridad / Riesgo** Baja / Baja | **Etiquetas** `[KMP-READY]`
   - **Acción en Android Studio** `Migrate to Compose`.
   - **Rollout** `Reemplazo directo`.
-  - **Criterio de aceptación** Nota opcional, filas, progreso conocido y orden de lectura. Informe visual, `@Preview`, pruebas verdes y DoD KMP.
+  - **Criterio de aceptación** Versión y código, actualización manual, carga, error y perfil/catálogo ausentes. Informe visual, `@Preview`, pruebas verdes y DoD KMP.
   - **Trazabilidad** `Versión checklist: v6.0.0` | `PR/Commit: pendiente`
 
 - [ ] **`MIG-04`** | [`app/src/main/res/layout/item_admin_audit_log.xml`](../app/src/main/res/layout/item_admin_audit_log.xml) → `AdminAuditLogRow.kt`
@@ -433,14 +452,6 @@ La línea base de esta fase parte de `dd90f6b5f35cee950ad21ed42951d4a79ac631be`.
   - **Trazabilidad** `Versión checklist: v6.0.0` | `PR/Commit: pendiente`
 
 ### Fase 2 · Pantallas y modales de complejidad baja a media
-
-- [ ] **`MIG-03`** | [`app/src/main/res/layout/fragment_about.xml`](../app/src/main/res/layout/fragment_about.xml) → `AboutScreen.kt`
-  - **Origen Kotlin** [AboutFragment](../app/src/main/java/com/cabgon/blackhawk/ui/AboutFragment.kt#L22).
-  - **Prioridad / Riesgo** Baja / Baja | **Etiquetas** `[KMP-READY]`
-  - **Acción en Android Studio** `Migrate to Compose`.
-  - **Rollout** `Reemplazo directo`.
-  - **Criterio de aceptación** Versión y código, actualización manual, carga, error y perfil/catálogo ausentes. Informe visual, `@Preview`, pruebas verdes y DoD KMP.
-  - **Trazabilidad** `Versión checklist: v6.0.0` | `PR/Commit: pendiente`
 
 - [ ] **`MIG-43`** | [`app/src/main/res/layout/bottomsheet_frequency_detail.xml`](../app/src/main/res/layout/bottomsheet_frequency_detail.xml) → `FrequencyDetailSheet.kt`
   - **Origen Kotlin** [FrequencyDetailBottomSheet](../app/src/main/java/com/cabgon/blackhawk/content/frequencies/FrequencyDetailBottomSheet.kt#L15).
@@ -789,7 +800,7 @@ La línea base de esta fase parte de `dd90f6b5f35cee950ad21ed42951d4a79ac631be`.
   - **Trazabilidad** `Versión checklist: v6.0.0` | `PR/Commit: pendiente`
 
 - [ ] **`MIG-86`** | [`app/src/main/res/layout/fragment_manuals.xml`](../app/src/main/res/layout/fragment_manuals.xml) → `ManualsScreen.kt`
-  - **Origen Kotlin** [ManualsFragment](../app/src/main/java/com/cabgon/blackhawk/ui/fragments/ManualsFragment.kt#L15).
+  - **Origen Kotlin** [ManualsFragment](../app/src/main/java/com/cabgon/blackhawk/ui/fragments/ManualsFragment.kt). Incluir la fila de carpeta [item_manual_folder.xml](../app/src/main/res/layout/item_manual_folder.xml), su expansión y la navegación del árbol IADS.
   - **Prioridad / Riesgo** Alta / Alta | **Etiquetas** `[CRITICA]` `[KMP-READY]`
   - **Acción en Android Studio** Bloque de `Migrate Project to Compose`.
   - **Rollout** `Feature Flag`.
@@ -869,11 +880,9 @@ Migrar la cabecera y el shell juntos, una vez que los destinos del drawer estén
 
 ## 6. Primer lote y cinco riesgos
 
-### Primer lote exacto
+### Primer lote de «Acerca de»
 
-1. **MIG-01** → `item_about_row.xml`. Fila informativa aislada con Preview de etiqueta y valor largos. Ejecutar `Migrate to Compose` por archivo y revisar tipografía, espaciado y semántica.
-2. **MIG-02** → `item_about_card.xml`. Integrar la fila y probar nota y barra de progreso opcionales. Registrar distribución y orden de lectura en ancho compacto.
-3. **MIG-03** → `fragment_about.xml`. Integrar ambos componentes en la ruta del drawer con los estados actuales y las pruebas de `AboutFragmentTest`. El piloto comparte un PR porque las filas y tarjetas se verifican también desde su host real. Guardar la auditoría visual del lote y retirar los tres XML juntos al acreditar paridad.
+Las filas (MIG-01) y las tarjetas (MIG-02) se integraron por separado y ambos XML ya se retiraron. El siguiente paso es MIG-03. Conservar la ruta del menú lateral, comprobar los estados de carga, error y datos ausentes, y verificar desplazamiento y recreación con [AboutFragmentTest](../app/src/androidTest/java/com/cabgon/blackhawk/ui/AboutFragmentTest.kt) antes de retirar `fragment_about.xml`.
 
 ### Riesgos prioritarios
 
