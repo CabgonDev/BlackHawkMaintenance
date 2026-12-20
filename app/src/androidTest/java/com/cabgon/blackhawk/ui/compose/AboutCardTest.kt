@@ -65,7 +65,9 @@ class AboutCardTest {
         val bounds = listOf("title", "note", "rows", "progress").map { part ->
             node(part).assertIsDisplayed().assertHasNoClickAction().fetchSemanticsNode().boundsInRoot
         }
-        bounds.zipWithNext { above, below -> assertTrue(above.bottom <= below.top) }
+        bounds.zipWithNext().forEach { pair ->
+            assertTrue(pair.first.bottom <= pair.second.top)
+        }
     }
 
     @Test

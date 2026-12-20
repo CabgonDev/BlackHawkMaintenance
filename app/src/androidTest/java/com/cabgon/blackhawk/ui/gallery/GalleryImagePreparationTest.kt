@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.os.Build
 import android.util.Base64
 import androidx.core.content.FileProvider
 import androidx.test.core.app.ApplicationProvider
@@ -22,7 +23,12 @@ class GalleryImagePreparationTest {
         val file = File.createTempFile("gallery-native-", ".webp", context.cacheDir)
         val bitmap = Bitmap.createBitmap(128, 96, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.GREEN) }
         try {
-            file.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.WEBP, 90, it)) }
+            val webpFormat = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Bitmap.CompressFormat.WEBP_LOSSY
+            } else {
+                Bitmap.CompressFormat.valueOf("WEBP")
+            }
+            file.outputStream().use { assertTrue(bitmap.compress(webpFormat, 90, it)) }
             val header = file.inputStream().use { input -> ByteArray(12).also { assertEquals(12, input.read(it)) } }
             assertEquals("RIFF", String(header, 0, 4, Charsets.US_ASCII))
             assertEquals("WEBP", String(header, 8, 4, Charsets.US_ASCII))

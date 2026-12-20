@@ -175,7 +175,6 @@ class InspectionProcessRecoveryTest {
                 save(receipt, state)
             }
         }
-        Unit
     }
 
     private fun save(file: File, value: JSONObject) {

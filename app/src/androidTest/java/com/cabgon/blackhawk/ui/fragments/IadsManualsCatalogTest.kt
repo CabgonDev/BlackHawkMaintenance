@@ -241,7 +241,7 @@ class IadsManualsCatalogTest {
 
     private class FakeSource(private val root: File) : ContentReleaseSource {
         private val objects = linkedMapOf<String, File>()
-        private lateinit var releasePointer: ReleasePointer
+        private val releasePointer: ReleasePointer
 
         init {
             val pdf = File(root, "wp2560.pdf")
@@ -291,10 +291,10 @@ class IadsManualsCatalogTest {
         }
 
         override suspend fun pointer(pkg: Pkg): ReleasePointer? = releasePointer.takeIf { pkg == Pkg.IADS }
-        override suspend fun download(storagePath: String, destination: File, progress: (Long, Long) -> Unit) {
+        override suspend fun download(storagePath: String, destination: File, onProgress: (Long, Long) -> Unit) {
             val source = requireNotNull(objects[storagePath])
             source.copyTo(destination, overwrite = true)
-            progress(source.length(), source.length())
+            onProgress(source.length(), source.length())
         }
     }
 }

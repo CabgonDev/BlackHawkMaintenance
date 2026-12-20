@@ -61,6 +61,8 @@ class HistoricalPdfPerformanceTest {
         val currentContext = object : ContextWrapper(target) {
             override fun getResources() = mdpi.resources
         }
+        // This constructor is intentional: the test emulates the historical resource implementation.
+        @Suppress("DEPRECATION")
         val legacyResources = object : Resources(mdpi.assets, mdpi.resources.displayMetrics, mdpi.resources.configuration) {
             override fun openRawResource(id: Int, value: TypedValue): InputStream {
                 if (id != R.drawable.watermark_logo) return mdpi.resources.openRawResource(id, value)

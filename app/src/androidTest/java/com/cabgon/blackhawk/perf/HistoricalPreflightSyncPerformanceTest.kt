@@ -173,7 +173,6 @@ class HistoricalPreflightSyncPerformanceTest {
             assertEquals(16, samples.length())
             report.put("completed", true)
         } finally { PerformanceMeasurements.save(target, "perf-equivalence-sync.json", report) }
-        Unit
     }
 
     private fun extras() = JSONObject().put("hora24", "12:00").put("tecnicoGrado", "TECH")

@@ -148,7 +148,6 @@ internal class EmulatorStorageFixture {
             }
         }
         firstFailure?.let { throw it }
-        Unit
     }
 
     private fun string(value: String) = JSONObject().put("stringValue", value)

@@ -248,8 +248,8 @@ class ContentReleaseInstallTest {
         val files = linkedMapOf<String, File>()
         val downloadedPaths = mutableListOf<String>()
         var cancelPath: String? = null
-        lateinit var pdfObjectPath: String
-        lateinit var pdfHash: String
+        val pdfObjectPath: String
+        val pdfHash: String
         private lateinit var published: ReleasePointer
         init {
             val pdf = File(root, "New.pdf")
@@ -301,12 +301,12 @@ class ContentReleaseInstallTest {
             published = ReleasePointer(version, path, manifest.length(), ContentOtaPolicy.sha256(manifest), uniqueObjects)
         }
         override suspend fun pointer(pkg: Pkg): ReleasePointer? = published
-        override suspend fun download(storagePath: String, destination: File, progress: (Long, Long) -> Unit) {
+        override suspend fun download(storagePath: String, destination: File, onProgress: (Long, Long) -> Unit) {
             downloadedPaths += storagePath
             if (cancelPath == storagePath) throw CancellationException("Fixture cancellation")
             val source = files.getValue(storagePath)
             source.copyTo(destination, overwrite = true)
-            progress(source.length(), source.length())
+            onProgress(source.length(), source.length())
         }
     }
 }

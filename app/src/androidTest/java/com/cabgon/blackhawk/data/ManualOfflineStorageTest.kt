@@ -108,7 +108,6 @@ class ManualOfflineStorageTest {
                 .put("verifiedAfterProcessRestart", true).put("verifiedWithoutValidatedNetwork", true)
             receipt.writeText(saved.toString(2))
         }
-        Unit
     }
 
     private fun renderAndCount(file: File): Int = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->

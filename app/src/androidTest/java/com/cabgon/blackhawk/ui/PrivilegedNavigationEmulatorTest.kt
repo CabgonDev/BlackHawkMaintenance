@@ -389,7 +389,7 @@ class PrivilegedNavigationEmulatorTest {
                     val hours = dialog.findViewById<EditText>(R.id.etHsTot)!!
                     hours.setText("1234.5")
                     assertTrue(hours.requestFocus())
-                    activity.getSystemService(InputMethodManager::class.java).showSoftInput(hours, InputMethodManager.SHOW_IMPLICIT)
+                    activity.getSystemService(InputMethodManager::class.java).showSoftInput(hours, 0)
                     assertTrue(hours.hasFocus())
                     assertTrue(dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick())
                 }
@@ -531,7 +531,7 @@ class PrivilegedNavigationEmulatorTest {
                         .itemView.findViewById<EditText>(R.id.edtFolioItem)
                     assertEquals("QA-0", field.text.toString())
                     assertTrue(field.requestFocus())
-                    activity.getSystemService(InputMethodManager::class.java).showSoftInput(field, InputMethodManager.SHOW_IMPLICIT)
+                    activity.getSystemService(InputMethodManager::class.java).showSoftInput(field, 0)
                     assertTrue(field.hasFocus())
                     field.setText("QA-EDITED-0")
                 }
@@ -658,7 +658,7 @@ class PrivilegedNavigationEmulatorTest {
                     scenario.onActivity { activity ->
                         val field = activity.findViewById<EditText>(R.id.edtPart)
                         assertTrue(field.requestFocus())
-                        activity.getSystemService(InputMethodManager::class.java).showSoftInput(field, InputMethodManager.SHOW_IMPLICIT)
+                        activity.getSystemService(InputMethodManager::class.java).showSoftInput(field, 0)
                         assertTrue(field.hasFocus())
                         field.setText("70000")
                         assertTrue(activity.findViewById<Button>(R.id.btnSearchPart).performClick())
