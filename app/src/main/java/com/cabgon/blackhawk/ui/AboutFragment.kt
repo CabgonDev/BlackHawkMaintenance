@@ -1,10 +1,15 @@
 package com.cabgon.blackhawk.ui
 
 import android.os.Bundle
+import android.os.StatFs
 import android.text.format.Formatter
 import android.view.View
+import android.view.ViewGroup
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.core.view.children
 import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
@@ -20,8 +25,10 @@ import com.cabgon.blackhawk.content.generalities.GeneralitiesUpdateManager
 import com.cabgon.blackhawk.data.PackageManager.Pkg
 import com.cabgon.blackhawk.data.user.UserSessionStore
 import com.cabgon.blackhawk.databinding.FragmentAboutBinding
-import com.cabgon.blackhawk.databinding.ItemAboutCardBinding
-import com.cabgon.blackhawk.databinding.ItemAboutRowBinding
+import com.cabgon.blackhawk.ui.compose.AboutCard
+import com.cabgon.blackhawk.ui.compose.AboutCardUiState
+import com.cabgon.blackhawk.ui.compose.AboutInfoRowUiState
+import com.cabgon.blackhawk.ui.compose.BhmTheme
 import com.cabgon.blackhawk.util.Prefs
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.CancellationException
@@ -43,6 +50,11 @@ class AboutFragment : Fragment(R.layout.fragment_about) {
         binding.aboutStatus.setText(R.string.about_fetching)
         binding.aboutStatus.isVisible = true
         binding.refreshAbout.isEnabled = false
+        for (host in binding.aboutCards.children.filterIsInstance<ComposeView>()) {
+            // Unregister the view lifecycle observer before dropping this card on refresh.
+            host.setViewCompositionStrategy(ViewCompositionStrategy.Default)
+            host.disposeComposition()
+        }
         binding.aboutCards.removeAllViews()
         val context = requireContext().applicationContext
         val uid = FirebaseAuth.getInstance().currentUser?.uid
@@ -95,7 +107,7 @@ class AboutFragment : Fragment(R.layout.fragment_about) {
                 addCard(binding, getString(R.string.frecuencias), R.drawable.ic_radiofreq,
                     rows = frequenciesRows, note = getString(R.string.about_frequencies_missing).takeIf { frequencies == null })
                 addCard(binding, getString(R.string.about_packages), android.R.drawable.ic_menu_save,
-                    rows = listOf(Row(R.string.about_free_storage, size(context.filesDir.usableSpace))))
+                    rows = listOf(Row(R.string.about_free_storage, size(StatFs(context.filesDir.absolutePath).availableBytes))))
                 for (entry in Pkg.entries.sortedBy { it.name != selected }) {
                     val pkg = withContext(Dispatchers.IO) { OfflineInventory.read(context, entry, plan) }
                     val note = getString(R.string.about_selected_package).takeIf { pkg.pkg.name == selected }
@@ -164,25 +176,23 @@ class AboutFragment : Fragment(R.layout.fragment_about) {
         available: Int = 0,
         total: Int? = null
     ) {
-        val card = ItemAboutCardBinding.inflate(layoutInflater, binding.aboutCards, false)
-        card.aboutCardIcon.setImageResource(icon)
-        card.aboutCardTitle.text = title
-        card.aboutCardNote.text = note
-        card.aboutCardNote.isVisible = note != null
-        card.aboutCardRows.isVisible = rows.isNotEmpty()
-        rows.forEachIndexed { index, row ->
-            val item = ItemAboutRowBinding.inflate(layoutInflater, card.aboutCardRows, false)
-            item.aboutRowDivider.isVisible = index > 0
-            item.aboutRowLabel.setText(row.label)
-            item.aboutRowValue.text = row.value
-            card.aboutCardRows.addView(item.root)
+        val state = AboutCardUiState(
+            title = title,
+            icon = icon,
+            note = note,
+            rows = rows.map { row -> AboutInfoRowUiState(getString(row.label), row.value) },
+            available = available,
+            total = total
+        )
+        val hostId = View.generateViewId()
+        val host = ComposeView(binding.aboutCards.context).apply {
+            id = hostId
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent {
+                BhmTheme { AboutCard(state, hostId) }
+            }
         }
-        if (total != null && total > 0) {
-            card.aboutCardProgress.max = total
-            card.aboutCardProgress.progress = available
-            card.aboutCardProgress.isVisible = true
-        }
-        binding.aboutCards.addView(card.root)
+        binding.aboutCards.addView(host, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
     }
 
     private fun size(bytes: Long) = Formatter.formatFileSize(requireContext(), bytes)

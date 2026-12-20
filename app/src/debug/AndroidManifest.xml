@@ -1,5 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
+        <activity
+            android:name="com.cabgon.blackhawk.ui.compose.AboutRowScreenshotActivity"
+            android:exported="false"
+            android:theme="@style/Theme.AboutRowScreenshot" />
         <activity android:name="com.cabgon.blackhawk.ui.widgets.RecyclerContentTestActivity" android:exported="false" />
         <activity android:name="com.cabgon.blackhawk.ui.widgets.PartsFlowTestActivity" android:exported="false" />
         <activity android:name="com.cabgon.blackhawk.ui.widgets.PdfViewerTestActivity" android:exported="false" />
