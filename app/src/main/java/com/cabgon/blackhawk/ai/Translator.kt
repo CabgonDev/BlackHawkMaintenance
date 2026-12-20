@@ -42,8 +42,14 @@ class Translator(ctx: Context) {
      * Lo dejamos seguro con runCatching.
      */
     fun close() {
-        runCatching { esEn.close() }
-        runCatching { enEs.close() }
+        try {
+            esEn.close()
+        } catch (_: Exception) {
+        }
+        try {
+            enEs.close()
+        } catch (_: Exception) {
+        }
         // appContext se mantiene por si lo quieres usar después
         @Suppress("UNUSED_VARIABLE")
         val _keep = appContext

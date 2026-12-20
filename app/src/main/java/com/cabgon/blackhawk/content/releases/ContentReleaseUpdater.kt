@@ -37,6 +37,17 @@ import kotlinx.coroutines.sync.withLock
 interface ContentReleaseSource {
     suspend fun pointer(pkg: Pkg): ReleasePointer?
     suspend fun download(storagePath: String, destination: File, onProgress: (Long, Long) -> Unit)
+
+    /**
+     * Metadata is small and is needed to calculate the real pending transfer
+     * before asking for consent. Implementations may allow this read on mobile
+     * data while keeping artifact downloads gated by the user's approval.
+     */
+    suspend fun downloadMetadata(
+        storagePath: String,
+        destination: File,
+        onProgress: (Long, Long) -> Unit
+    ) = download(storagePath, destination, onProgress)
 }
 
 /** Downloads and validates one immutable release before atomically changing its local pointer. */
@@ -216,7 +227,11 @@ object ContentReleaseUpdater {
     private suspend fun downloadSmall(context: Context, source: ContentReleaseSource, path: String, bytes: Long, hash: String): ByteArray {
         require(bytes in 1..(8L * 1024 * 1024)) { "Manifiesto o catálogo excede el límite" }
         val temp = File.createTempFile("release-meta-", ".part", context.cacheDir)
-        return try { source.download(path, temp) { _, _ -> }; verifyDownloaded(temp, bytes, hash); temp.readBytes() } finally { temp.delete() }
+        return try {
+            source.downloadMetadata(path, temp) { _, _ -> }
+            verifyDownloaded(temp, bytes, hash)
+            temp.readBytes()
+        } finally { temp.delete() }
     }
 
     private fun releaseDirectory(context: Context, pkg: Pkg, release: ContentReleaseDescriptor, hash: String): File =
@@ -298,10 +313,24 @@ object ContentReleaseUpdater {
             val pkgMap = releases[pkg.name] as? Map<*, *> ?: throw IOException("Configuración de paquete OTA inválida")
             return ContentReleasePolicy.parsePointer(pkgMap, pkg)
         }
-        override suspend fun download(storagePath: String, destination: File, onProgress: (Long, Long) -> Unit) {
-            if (cellularUnapproved()) throw IOException("La conexión cambió a datos móviles; acepta la descarga para continuar")
+        override suspend fun download(storagePath: String, destination: File, onProgress: (Long, Long) -> Unit) =
+            downloadInternal(storagePath, destination, allowCellular = false, onProgress)
+
+        override suspend fun downloadMetadata(storagePath: String, destination: File, onProgress: (Long, Long) -> Unit) =
+            downloadInternal(storagePath, destination, allowCellular = true, onProgress)
+
+        private suspend fun downloadInternal(
+            storagePath: String,
+            destination: File,
+            allowCellular: Boolean,
+            onProgress: (Long, Long) -> Unit
+        ) {
+            if (!allowCellular && cellularUnapproved()) {
+                throw IOException("La conexión cambió a datos móviles; acepta la descarga para continuar")
+            }
             val task = FirebaseStorage.getInstance().reference.child(storagePath).getFile(destination)
-            task.awaitWithProgress(context, ::cellularUnapproved, onProgress)
+            val rejectCellular = if (allowCellular) ({ false }) else (::cellularUnapproved)
+            task.awaitWithProgress(context, rejectCellular, onProgress)
         }
     }
 
@@ -314,7 +343,12 @@ object ContentReleaseUpdater {
             val listener = OnProgressListener<FileDownloadTask.TaskSnapshot> { s -> if (cont.isActive) onProgress(s.bytesTransferred, s.totalByteCount) }
             fun cleanup() {
                 removeOnProgressListener(listener)
-                if (registered.compareAndSet(true, false)) runCatching { manager.unregisterNetworkCallback(networkCallback) }
+                if (registered.compareAndSet(true, false)) {
+                    try {
+                        manager.unregisterNetworkCallback(networkCallback)
+                    } catch (_: Exception) {
+                    }
+                }
             }
             fun rejectCellular() {
                 if (unapproved() && done.compareAndSet(false, true)) {
@@ -337,7 +371,15 @@ object ContentReleaseUpdater {
             addOnSuccessListener { if (done.compareAndSet(false, true)) { cleanup(); if (cont.isActive) cont.resume(it) } }
             addOnFailureListener { if (done.compareAndSet(false, true)) { cleanup(); if (cont.isActive) cont.resumeWithException(it) } }
             addOnCanceledListener { if (done.compareAndSet(false, true)) { cleanup(); if (cont.isActive) cont.cancel(CancellationException("Descarga cancelada")) } }
-            cont.invokeOnCancellation { if (done.compareAndSet(false, true)) { cleanup(); runCatching { cancel() } } }
+            cont.invokeOnCancellation {
+                if (done.compareAndSet(false, true)) {
+                    cleanup()
+                    try {
+                        cancel()
+                    } catch (_: Exception) {
+                    }
+                }
+            }
             rejectCellular()
         }
 }

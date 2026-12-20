@@ -16,10 +16,10 @@ pluginManagement {
 }
 
 plugins {
-    id("com.android.application") version "9.5.2" apply false
+    id("com.android.application") version "9.5.3" apply false
 
-    // Kotlin 2.4.21 is paired with the repository's KSP and Room versions.
-    id("org.jetbrains.kotlin.android") version "2.4.21" apply false
+    // Kotlin 2.5.0 is paired with the repository's KSP and Room versions.
+    id("org.jetbrains.kotlin.android") version "2.5.0" apply false
 
     // Google services
     id("com.google.gms.google-services") version "4.6.0" apply false

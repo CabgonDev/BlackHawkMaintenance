@@ -67,7 +67,11 @@ internal data class ManualDownloadState(
     val success: Boolean? = null,
     val updated: Boolean = false,
     val cancelRequested: Boolean = false
-)
+) {
+    val downloading: Boolean
+        get() = success == null && !cancelRequested &&
+            (percent != null || itemPercent != null || transferred != null)
+}
 
 internal class ManualTransfer(
     val uid: String,
@@ -276,8 +280,11 @@ class ManualDownloadService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val detail = when {
             state.cancelRequested -> getString(R.string.manual_background_cancelling)
-            state.success == true -> getString(R.string.startup_downloads_complete)
+            state.success == true -> getString(
+                if (state.updated) R.string.startup_downloads_complete else R.string.startup_manuals_up_to_date
+            )
             state.success == false -> getString(R.string.manual_background_interrupted)
+            !state.downloading -> getString(R.string.startup_checking_updates)
             else -> state.title ?: getString(R.string.manual_background_preparing)
         }
         return NotificationCompat.Builder(this, CHANNEL)

@@ -7,6 +7,7 @@ import android.view.ViewGroup
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import com.cabgon.blackhawk.R
+import com.cabgon.blackhawk.ui.util.dispatchListDiff
 
 class AdminFrequenciesAdapter(
     private val onEdit: (AdminFrequencyDoc) -> Unit,
@@ -18,13 +19,15 @@ class AdminFrequenciesAdapter(
     private var query: String = ""
 
     fun submit(newList: List<AdminFrequencyDoc>) {
-        list = newList
-        notifyDataSetChanged()
+        val oldVisible = filtered()
+        list = newList.toList()
+        dispatchListDiff(this, oldVisible, filtered())
     }
 
     fun setFilter(q: String) {
+        val oldVisible = filtered()
         query = q.trim().lowercase()
-        notifyDataSetChanged()
+        dispatchListDiff(this, oldVisible, filtered())
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {

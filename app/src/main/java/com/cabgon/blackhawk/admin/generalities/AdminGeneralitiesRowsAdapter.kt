@@ -7,6 +7,7 @@ import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
 import com.cabgon.blackhawk.databinding.ItemAdminGeneralityRow2Binding
 import com.cabgon.blackhawk.databinding.ItemAdminGeneralityRow3Binding
+import com.cabgon.blackhawk.ui.util.dispatchListDiff
 
 class AdminGeneralitiesRowsAdapter(
     initialColCount: Int,
@@ -18,6 +19,8 @@ class AdminGeneralitiesRowsAdapter(
     private val rows: MutableList<MutableList<String>> = mutableListOf()
 
     fun setRows(newRows: List<List<String>>, colCount: Int) {
+        val oldRows = rows.map { it.toList() }
+        val oldColCount = this.colCount
         this.colCount = colCount.coerceIn(2, 3)
         rows.clear()
         newRows.forEach { r ->
@@ -25,7 +28,10 @@ class AdminGeneralitiesRowsAdapter(
             for (i in 0 until this.colCount) m[i] = r.getOrNull(i).orEmpty()
             rows.add(m)
         }
-        notifyDataSetChanged()
+        dispatchListDiff(this, oldRows, rows.map { it.toList() })
+        if (oldColCount != this.colCount && rows.isNotEmpty()) {
+            notifyItemRangeChanged(0, rows.size)
+        }
     }
 
     fun setColumnCount(n: Int, preserveData: Boolean, refreshRows: Boolean) {
@@ -45,7 +51,7 @@ class AdminGeneralitiesRowsAdapter(
         }
 
         colCount = newCount
-        if (refreshRows) notifyDataSetChanged()
+        if (refreshRows && rows.isNotEmpty()) notifyItemRangeChanged(0, rows.size)
     }
 
     fun addEmptyRow() {

@@ -6,6 +6,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.cabgon.blackhawk.R
 import com.cabgon.blackhawk.admin.generalities.AdminGeneralitiesRollbackFragment.RollbackItem
 import com.cabgon.blackhawk.databinding.ItemAdminGeneralitiesRollbackBinding
+import com.cabgon.blackhawk.ui.util.dispatchListDiff
 
 class RollbackAdapter(
     private val onRollback: (RollbackItem) -> Unit
@@ -14,9 +15,10 @@ class RollbackAdapter(
     private val items = mutableListOf<RollbackItem>()
 
     fun submit(list: List<RollbackItem>) {
+        val oldItems = items.toList()
         items.clear()
         items.addAll(list)
-        notifyDataSetChanged()
+        dispatchListDiff(this, oldItems, items.toList())
     }
 
     inner class VH(private val b: ItemAdminGeneralitiesRollbackBinding) : RecyclerView.ViewHolder(b.root) {

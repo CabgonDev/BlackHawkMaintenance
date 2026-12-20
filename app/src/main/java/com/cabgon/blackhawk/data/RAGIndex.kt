@@ -247,7 +247,10 @@ class RAGIndex(private val db: SQLiteDatabase) : Closeable {
     }
 
     override fun close() {
-        runCatching { db.close() }
+        try {
+            db.close()
+        } catch (_: Exception) {
+        }
     }
 
     companion object {
@@ -285,7 +288,10 @@ class RAGIndex(private val db: SQLiteDatabase) : Closeable {
                 ).use { it.moveToFirst() }
                 RAGIndex(db)
             } catch (error: Exception) {
-                runCatching { opened?.close() }
+                try {
+                    opened?.close()
+                } catch (_: Exception) {
+                }
                 AppLog.w(TAG, "Search index unavailable or incompatible", error)
                 null
             }

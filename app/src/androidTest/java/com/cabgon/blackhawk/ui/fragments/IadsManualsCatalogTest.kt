@@ -3,16 +3,19 @@ package com.cabgon.blackhawk.ui.fragments
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.pdf.PdfDocument
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.TextView
+import androidx.core.view.drawToBitmap
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.cabgon.blackhawk.R
 import com.cabgon.blackhawk.content.ContentOtaPolicy
 import com.cabgon.blackhawk.content.releases.ContentReleaseSource
@@ -33,6 +36,115 @@ import org.junit.runner.RunWith
 /** A new IADS release row is listed, searchable, and opens its logical manual route. */
 @RunWith(AndroidJUnit4::class)
 class IadsManualsCatalogTest {
+    @Test fun bundledTreeExpandsFiltersRestoresAndOpensLastPage() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val originalPackage = Prefs.getPackage(base)
+        val files = File(base.cacheDir, "tree-test-${UUID.randomUUID()}")
+        val path = "iads/manuals/G00001-1-1520-237.pdf"
+        val lastPage = Prefs.getManualLastPage1(base, path)
+        try {
+            Prefs.setPackage(base, Pkg.IADS.name)
+            Prefs.setManualLastPage1(base, path, 7)
+            val intent = Intent(base, ManualsTestActivity::class.java)
+                .putExtra(ManualsTestActivity.EXTRA_FILES_DIR, files.absolutePath)
+            ActivityScenario.launch<ManualsTestActivity>(intent).use { scenario ->
+                fun waitForRow(position: Int, title: String) {
+                    await(scenario, "Expected folder $title at $position") { activity ->
+                        val list = requireNotNull(recycler(activity))
+                        val item = list.findViewHolderForAdapterPosition(position)?.itemView
+                        if (item == null && position < requireNotNull(list.adapter).itemCount) {
+                            list.scrollToPosition(position)
+                        }
+                        item?.findViewById<TextView>(R.id.txtManualTitle)?.text?.toString() == title
+                    }
+                }
+                fun click(position: Int) {
+                    await(scenario, "Expected clickable row $position") { activity ->
+                        val list = requireNotNull(recycler(activity))
+                        val item = list.findViewHolderForAdapterPosition(position)?.itemView
+                        if (item == null) list.scrollToPosition(position)
+                        item?.performClick() == true
+                    }
+                }
+                waitForRow(3, "AVIONICS")
+                scenario.onActivity { verifyHeader(it, R.string.iads, "iads") }
+                click(2)
+                waitForRow(4, "DESCRIPTION AND DATA, THEORY OF OPERATION")
+                click(4)
+                waitForRow(5, "AIRFRAME")
+                await(scenario, "Expanded folders should finish animating") {
+                    recycler(it)?.isAnimating == false
+                }
+                scenario.onActivity { verifyHeader(it, R.string.iads, "iads-expanded") }
+                click(0)
+                scenario.onActivity { activity ->
+                    assertEquals(1, recycler(activity)?.adapter?.itemCount)
+                }
+                click(0)
+                waitForRow(5, "AIRFRAME")
+                scenario.onActivity { activity ->
+                    val list = requireNotNull(recycler(activity))
+                    val filter = activity.findViewById<EditText>(R.id.edtManualFilter)
+                    filter.setText("WP 0002")
+                    assertEquals(1, list.adapter?.itemCount)
+                    assertEquals("1 de 4610 manuales", activity.findViewById<TextView>(R.id.txtManualsCount).text.toString())
+                }
+                await(scenario, "Filtered PDF") { activity ->
+                    recycler(activity)?.findViewHolderForAdapterPosition(0)?.itemView
+                        ?.findViewById<TextView>(R.id.txtTitle)?.text?.toString() == "General"
+                }
+                click(0)
+                scenario.onActivity { activity ->
+                    assertEquals(path, activity.openedPdfIntent?.getStringExtra(PdfViewerActivity.EXTRA_ASSET_PATH))
+                    assertEquals(7, activity.openedPdfIntent?.getIntExtra(PdfViewerActivity.EXTRA_PAGE, 0))
+                    activity.findViewById<EditText>(R.id.edtManualFilter).text.clear()
+                }
+                waitForRow(5, "AIRFRAME")
+                scenario.recreate()
+                waitForRow(5, "AIRFRAME")
+                click(2)
+                waitForRow(3, "AVIONICS")
+                click(2)
+                waitForRow(5, "AIRFRAME")
+                click(3)
+                scenario.onActivity { activity ->
+                    assertEquals(path, activity.openedPdfIntent?.getStringExtra(PdfViewerActivity.EXTRA_ASSET_PATH))
+                }
+            }
+        } finally {
+            Prefs.setManualLastPage1(base, path, lastPage)
+            if (originalPackage == null) Prefs.clearPackage(base) else Prefs.setPackage(base, originalPackage)
+            files.deleteRecursively()
+        }
+    }
+
+    @Test fun sikorskyKeepsTheFlatManualList() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val originalPackage = Prefs.getPackage(base)
+        val files = File(base.cacheDir, "sikorsky-list-${UUID.randomUUID()}")
+        try {
+            Prefs.setPackage(base, Pkg.SIKORSKY.name)
+            val launch = Intent(base, ManualsTestActivity::class.java)
+                .putExtra(ManualsTestActivity.EXTRA_FILES_DIR, files.absolutePath)
+            ActivityScenario.launch<ManualsTestActivity>(launch).use { scenario ->
+                await(scenario, "First Sikorsky PDF") { activity ->
+                    recycler(activity)?.findViewHolderForAdapterPosition(0)?.itemView
+                        ?.findViewById<TextView>(R.id.txtTitle) != null
+                }
+                scenario.onActivity { activity ->
+                    val list = requireNotNull(recycler(activity))
+                    verifyHeader(activity, R.string.sikorsky, "sikorsky")
+                    assertEquals(R.layout.item_manual, list.adapter?.getItemViewType(0))
+                    activity.findViewById<EditText>(R.id.edtManualFilter).setText("Capitulo 1.pdf")
+                    assertEquals(1, list.adapter?.itemCount)
+                }
+            }
+        } finally {
+            if (originalPackage == null) Prefs.clearPackage(base) else Prefs.setPackage(base, originalPackage)
+            files.deleteRecursively()
+        }
+    }
+
     @Test fun releasedIadsManualAppearsFiltersAndOpensLogicalRoute() = withRelease { context, source ->
         runBlocking {
             val plan = requireNotNull(ContentReleaseUpdater.prepare(context, Pkg.IADS, source, 5101))
@@ -74,6 +186,24 @@ class IadsManualsCatalogTest {
         } finally {
             if (originalPackage == null) Prefs.clearPackage(base) else Prefs.setPackage(base, originalPackage)
             context.filesDir.parentFile?.deleteRecursively()
+        }
+    }
+
+    private fun verifyHeader(activity: ManualsTestActivity, packageLabel: Int, name: String) {
+        val header = activity.findViewById<View>(R.id.cardManualsHeader)
+        val search = header.findViewById<EditText>(R.id.edtManualFilter)
+        val badge = header.findViewById<TextView>(R.id.txtManualsPackage)
+        val density = activity.resources.displayMetrics.density
+        assertEquals(activity.getString(packageLabel), badge.text.toString())
+        assertTrue(search.height >= (48 * density).toInt())
+        assertTrue(search.hint.isNotBlank())
+        assertTrue(requireNotNull(recycler(activity)).top >= header.bottom)
+        if (InstrumentationRegistry.getArguments().getString("manualScreenshots") == "true") {
+            val bitmap = activity.findViewById<View>(R.id.fragmentContainer).drawToBitmap()
+            File(activity.cacheDir, "manuals-$name.png").outputStream().use {
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+            }
+            bitmap.recycle()
         }
     }
 

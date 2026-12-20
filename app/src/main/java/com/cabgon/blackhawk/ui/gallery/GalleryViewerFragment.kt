@@ -84,11 +84,12 @@ class GalleryViewerFragment : Fragment() {
                     b.playerView.isVisible = false
                     b.btnFullscreen.isVisible = true
 
-                    runCatching {
+                    try {
                         repository.loadPreviewInto(
                             imageView = b.imageView,
                             item = item.toGalleryItem()
                         )
+                    } catch (_: Exception) {
                     }
 
                     if (!isAdded || _b == null) return@launch
@@ -105,11 +106,12 @@ class GalleryViewerFragment : Fragment() {
                     b.btnFullscreen.isVisible = false
                     b.imageView.isVisible = true
 
-                    runCatching {
+                    try {
                         repository.loadPreviewInto(
                             imageView = b.imageView,
                             item = item.toGalleryItem()
                         )
+                    } catch (_: Exception) {
                     }
 
                     repository.loadViewerImageInto(

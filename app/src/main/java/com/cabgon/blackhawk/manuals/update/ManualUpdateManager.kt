@@ -31,11 +31,13 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 
 object ManualUpdateManager {
 
     private const val TAG = "MANUAL_UPDATE"
     private const val PREFS_MANIFEST = "manual_manifest_prefs"
+    private const val METADATA_TIMEOUT_MS = 60_000L
     private val updateLock = Mutex()
 
     sealed class Event {
@@ -61,35 +63,64 @@ object ManualUpdateManager {
         val hasErrors: Boolean = false
     )
 
-    suspend fun estimatePendingDownloadBytes(context: Context, pkg: Pkg): Long? =
+    suspend fun estimatePendingDownloadBytes(context: Context, pkg: Pkg): Long? = try {
+        inspect(context, pkg, commitIfCurrent = false)
+    } catch (error: CancellationException) {
+        throw error
+    } catch (_: Exception) {
+        null
+    }
+
+    /** Zero means verified, null means a confirmed missing file with no reliable total.
+     *  Verification errors propagate so they cannot authorize entry or a download. */
+    internal suspend fun verifyForStartup(context: Context, pkg: Pkg): Long? =
+        inspect(context, pkg, commitIfCurrent = true)
+
+    private suspend fun inspect(context: Context, pkg: Pkg, commitIfCurrent: Boolean): Long? =
         withContext(Dispatchers.IO) {
-            if (ContentReleaseStore(context.filesDir).active(pkg) != null) return@withContext 0L
-            if (!hasInternet(context)) return@withContext null
             updateLock.withLock {
-                try {
-                    val storage = FirebaseStorage.getInstance().reference
-                    val manifest = loadRemoteManifest(context, pkg, storage)
-                    val manuals = manualsForUpdate(context, pkg, manifest)
-                    var pendingBytes = 0L
-                    for (manual in manuals) {
-                        currentCoroutineContext().ensureActive()
-                        val ref = manualReference(storage, manual.storagePath ?: manual.remotePath, pkg)
-                        val integrity = expectedIntegrity(ref, manual)
-                        val local = ManualCache.getLocalIfExists(context, manual.id, manual.localRelativePath)
-                        if (local == null || !integrity.matches(local)) {
-                            val size = integrity.bytes ?: return@withLock null
-                            if (size > Long.MAX_VALUE - pendingBytes) return@withLock null
-                            pendingBytes += size
-                        }
-                    }
-                    pendingBytes
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (_: Exception) {
-                    null
+                if (ContentReleaseStore(context.filesDir).active(pkg) != null) return@withLock 0L
+                check(hasInternet(context)) { "Sin conexión para verificar los manuales" }
+                if (commitIfCurrent) {
+                    ManualCache.cleanupOrphanParts(context)
+                    ManualCatalogStore.cleanupOrphanParts(context, pkg)
+                }
+                val storage = FirebaseStorage.getInstance().reference
+                // Bound remote requests individually. Hashing a large local library may
+                // take longer than the network timeout even when every file is valid.
+                val manifest = withTimeout(METADATA_TIMEOUT_MS) { loadRemoteManifest(context, pkg, storage) }
+                inspectCatalog(context, pkg, manifest, commitIfCurrent) { manual ->
+                    val ref = manualReference(storage, manual.storagePath ?: manual.remotePath, pkg)
+                    withTimeout(METADATA_TIMEOUT_MS) { expectedIntegrity(ref, manual) }
                 }
             }
         }
+
+    internal suspend fun inspectCatalog(
+        context: Context,
+        pkg: Pkg,
+        manifest: ManualCatalogStore.ManifestCatalog?,
+        commitIfCurrent: Boolean,
+        integrityFor: suspend (ManualMeta) -> ManualCache.Integrity
+    ): Long? {
+        val catalog = updateCatalog(context, pkg, manifest)
+        var pending = 0L
+        for (manual in catalog.manuals) {
+            currentCoroutineContext().ensureActive()
+            val integrity = integrityFor(manual)
+            val local = ManualCache.getLocalIfExists(context, manual.id, manual.localRelativePath)
+            if (local != null && integrity.matches(local)) continue
+            val bytes = integrity.bytes ?: return null
+            if (bytes > Long.MAX_VALUE - pending) return null
+            pending += bytes
+        }
+        if (commitIfCurrent && pending == 0L && catalog.toSave != null) {
+            // A metadata-only update must still publish the catalog used by the viewer.
+            currentCoroutineContext().ensureActive()
+            ManualCatalogStore.saveCatalog(context, pkg, catalog.toSave)
+        }
+        return pending
+    }
 
     suspend fun checkAndUpdateForPackage(
         context: Context,
@@ -117,14 +148,12 @@ object ManualUpdateManager {
                 val storage = FirebaseStorage.getInstance().reference
                 emit(Event.Checking)
                 val manifest = loadRemoteManifest(context, pkg, storage)
-                val effectiveCatalog = ManualCatalogStore.resolveCatalog(context, pkg, manifest)
-                val manuals = effectiveCatalog?.manuals ?: PackageManager.manuals(pkg)
-                val result = updateManuals(context, pkg, storage, manuals, emit)
-                val catalogToSave = if (pkg == Pkg.IADS) effectiveCatalog else manifest
-                if (!result.hasErrors && catalogToSave != null) {
+                val catalog = updateCatalog(context, pkg, manifest)
+                val result = updateManuals(context, pkg, storage, catalog.manuals, emit)
+                if (!result.hasErrors && catalog.toSave != null) {
                     currentCoroutineContext().ensureActive()
                     try {
-                        ManualCatalogStore.saveCatalog(context, pkg, catalogToSave)
+                        ManualCatalogStore.saveCatalog(context, pkg, catalog.toSave)
                     } catch (error: Exception) {
                         if (error is CancellationException) throw error
                         reportManifestError(error, emit)
@@ -186,12 +215,27 @@ object ManualUpdateManager {
         return manifest
     }
 
+    private class UpdateCatalog(
+        val manuals: List<ManualMeta>,
+        val toSave: ManualCatalogStore.ManifestCatalog?
+    )
+
+    private fun updateCatalog(
+        context: Context,
+        pkg: Pkg,
+        manifest: ManualCatalogStore.ManifestCatalog?
+    ): UpdateCatalog {
+        val effective = ManualCatalogStore.resolveCatalog(context, pkg, manifest)
+        val manuals = effective?.manuals ?: PackageManager.manuals(pkg)
+        check(manuals.isNotEmpty()) { "El catálogo de manuales está vacío" }
+        return UpdateCatalog(manuals, if (pkg == Pkg.IADS) effective else manifest)
+    }
+
     internal fun manualsForUpdate(
         context: Context,
         pkg: Pkg,
         manifest: ManualCatalogStore.ManifestCatalog?
-    ): List<ManualMeta> = ManualCatalogStore.resolveCatalog(context, pkg, manifest)?.manuals
-        ?: PackageManager.manuals(pkg)
+    ): List<ManualMeta> = updateCatalog(context, pkg, manifest).manuals
 
     private suspend fun updateManuals(
         context: Context,
@@ -215,6 +259,7 @@ object ManualUpdateManager {
                     continue
                 }
                 val destination = ManualCache.localFileFor(context, manual.id, manual.localRelativePath)
+                emit(progress(manual.title, 0L, integrity.bytes ?: -1L, itemIndex, manuals.size))
                 downloadManual(ref, destination, integrity) { transferred, total ->
                     emit(progress(manual.title, transferred, total, itemIndex, manuals.size))
                 }
@@ -354,7 +399,13 @@ private suspend fun FileDownloadTask.awaitWithProgress(
         if (cont.isActive) cont.cancel(CancellationException("Descarga cancelada"))
     }
     cont.invokeOnCancellation {
-        runCatching { removeOnProgressListener(progress) }
-        runCatching { cancel() }
+        try {
+            removeOnProgressListener(progress)
+        } catch (_: Exception) {
+        }
+        try {
+            cancel()
+        } catch (_: Exception) {
+        }
     }
 }

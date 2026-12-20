@@ -29,17 +29,20 @@ import androidx.core.view.isVisible
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import com.cabgon.blackhawk.R
-import com.cabgon.blackhawk.ui.widgets.BackgroundSlideshow
 import com.cabgon.blackhawk.data.user.AuthStateCleaner
 import com.cabgon.blackhawk.data.user.BiometricCredentialStore
 import com.cabgon.blackhawk.data.user.CorruptBiometricCredentialsException
-import com.cabgon.blackhawk.data.user.DeviceRecoveryPolicy
+import com.cabgon.blackhawk.data.user.DeviceBindingFailure
 import com.cabgon.blackhawk.data.user.DeviceBindingStore
 import com.cabgon.blackhawk.data.user.DeviceBindingVerifier
+import com.cabgon.blackhawk.data.user.DeviceRecoveryPolicy
+import com.cabgon.blackhawk.data.user.DeviceResetReceipt
 import com.cabgon.blackhawk.data.user.LoginBiometricState
-import com.cabgon.blackhawk.data.user.LoginFlowPolicy
 import com.cabgon.blackhawk.data.user.LoginDestinationPolicy
+import com.cabgon.blackhawk.data.user.LoginFlowPolicy
 import com.cabgon.blackhawk.data.user.UserSessionStore
+import com.cabgon.blackhawk.ui.widgets.BackgroundSlideshow
+import com.cabgon.blackhawk.ui.widgets.PasswordEditText
 import com.cabgon.blackhawk.util.AppLog
 import com.cabgon.blackhawk.util.LogoutBus
 import com.cabgon.blackhawk.util.Prefs
@@ -52,16 +55,15 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
-import com.google.firebase.functions.FirebaseFunctionsException
-import java.security.UnrecoverableKeyException
-import javax.crypto.AEADBadTagException
-import javax.crypto.Cipher
-import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.security.UnrecoverableKeyException
+import javax.crypto.AEADBadTagException
+import javax.crypto.Cipher
+import kotlin.time.Duration.Companion.milliseconds
 
 class LoginActivity : AppCompatActivity() {
 
@@ -98,6 +100,7 @@ class LoginActivity : AppCompatActivity() {
     private var editableEmailKeyListener: KeyListener? = null
     private var emailLockNotice: Snackbar? = null
     private var passwordVisible = false
+    private var deviceDialog: AlertDialog? = null
 
     companion object {
         const val STATUS_STAGE_MIN_MS = 1500L
@@ -217,8 +220,9 @@ class LoginActivity : AppCompatActivity() {
 
         tvForgetUser.setOnClickListener { forgetSavedUser() }
 
-        if (biometricState.operation != null) {
-            when (biometricState.operation) {
+        val pendingOperation = biometricState.operation
+        if (pendingOperation != null) {
+            when (pendingOperation) {
                 LoginBiometricState.Operation.LOGIN -> authenticateBiometricLogin(startPrompt = false)
                 LoginBiometricState.Operation.ENROLL -> {
                     val email = biometricState.email
@@ -231,12 +235,15 @@ class LoginActivity : AppCompatActivity() {
                     }
                 }
                 LoginBiometricState.Operation.RELEASE -> authenticateBiometricForDeviceRelease(startPrompt = false)
-                null -> Unit
             }
             return
         }
 
-        if (biometricState.releaseInProgress) {
+        biometricState.deviceNotice?.let {
+            showDeviceNotice(it)
+            return
+        }
+        if (biometricState.releaseInProgress || biometricState.resetTask != null) {
             setLoginLoading(true)
             return
         }
@@ -274,6 +281,7 @@ class LoginActivity : AppCompatActivity() {
         super.onStart()
         biometricState.releaseSignInTask?.let(::observeReleaseSignIn)
         biometricState.releaseTask?.let(::observeDeviceRelease)
+        biometricState.resetTask?.let(::observeDeviceReset)
     }
 
     private fun goSuspended() {
@@ -342,6 +350,12 @@ class LoginActivity : AppCompatActivity() {
                         DeviceBindingVerifier.verify(
                             context = this,
                             uid = uid,
+                            resetRequestId = DeviceRecoveryPolicy.approvedResetId(
+                                doc.getString("deviceBindingReset.status"),
+                                doc.getString("deviceBindingReset.requestId"),
+                                signedInWithBiometrics,
+                                !pendingPassword.isNullOrBlank()
+                            ),
                             onSuccess = {
                                 // claimDevice is the commit point for the migration. If it
                                 // fails, the pending marker stays in place and the next
@@ -382,42 +396,120 @@ class LoginActivity : AppCompatActivity() {
     }
 
     private fun handleDeviceBindingFailure(uid: String, error: Exception) {
-        val functionsError = error as? FirebaseFunctionsException
-        val isStoredBindingConflict = DeviceRecoveryPolicy.canOfferRecovery(
-            functionsError?.code?.name, signedInWithBiometrics, !pendingPassword.isNullOrBlank()
+        val sameAccount = auth.currentUser?.uid == uid
+        val details = DeviceBindingVerifier.resetDetails(error)
+        val folio = details?.get("resetFolio") as? String
+        val resetStatus = details?.get("resetStatus") as? String
+        if (resetStatus == "pending" && !folio.isNullOrBlank()) {
+            finishDeviceAttempt(getString(R.string.device_reset_pending, folio))
+            return
+        }
+        if (resetStatus == "approved") {
+            finishDeviceAttempt(getString(R.string.device_reset_retry))
+            return
+        }
+        val message = when (resetStatus) {
+            "expired" -> getString(R.string.device_reset_expired)
+            "rejected" -> getString(R.string.device_reset_was_rejected)
+            else -> DeviceBindingVerifier.userFacingMessage(error, getString(R.string.device_validation_failed))
+        }
+        val reason = DeviceBindingVerifier.reason(error)
+        val canRecover = DeviceRecoveryPolicy.canOfferRecovery(
+            DeviceBindingVerifier.errorCode(error), signedInWithBiometrics,
+            !pendingPassword.isNullOrBlank(), reason
         )
-        if (!isStoredBindingConflict) {
-            failClosedToLogin("Este dispositivo no está autorizado.")
+        if (!sameAccount || !canRecover || error !is DeviceBindingFailure) {
+            val needsPassword = signedInWithBiometrics &&
+                DeviceRecoveryPolicy.canOfferRecovery(
+                    errorCode = DeviceBindingVerifier.errorCode(error),
+                    biometricLogin = false,
+                    hasPassword = true,
+                    failureReason = reason
+                )
+            finishDeviceAttempt(
+                if (needsPassword) "$message\n\n${getString(R.string.device_reset_use_password)}" else message
+            )
             return
         }
 
-        AlertDialog.Builder(this)
+        val canReinstall = reason == "different-device-already-bound" && error.operation == "claim"
+        val explanation = if (canReinstall) R.string.recuperar_dispositivo_mensaje else R.string.device_reset_explanation
+        val dialog = AlertDialog.Builder(this)
             .setTitle(R.string.recuperar_dispositivo_titulo)
-            .setMessage(R.string.recuperar_dispositivo_mensaje)
-            .setNegativeButton(R.string.cancelar) { _, _ ->
-                failClosedToLogin("Este dispositivo no está autorizado.")
+            .setMessage("$message\n\n${getString(explanation)}")
+            .setNegativeButton(R.string.cancelar) { _, _ -> failClosedToLogin() }
+            .setOnCancelListener { failClosedToLogin() }
+            .setPositiveButton(R.string.device_reset_action) { _, _ ->
+                if (auth.currentUser?.uid != uid) {
+                    failClosedToLogin(getString(R.string.device_reset_failed))
+                } else if (biometricState.resetTask == null) {
+                    val task = DeviceBindingVerifier.requestReset(applicationContext, uid, error.diagnosticId)
+                    biometricState.resetTask = task
+                    observeDeviceReset(task)
+                }
             }
-            .setPositiveButton(R.string.recuperar_dispositivo_action) { _, _ ->
-                setLoginLoading(true)
-                DeviceBindingVerifier.rebind(
-                    context = applicationContext,
-                    uid = uid,
-                    onSuccess = {
-                        Prefs.markAuthMigrationComplete(this, Prefs.AUTH_MIGRATION_VERSION_CODE)
-                        if (!isFinishing && !isDestroyed) showWelcomeAndContinue()
-                    },
-                    onFailure = {
-                        if (!isFinishing && !isDestroyed) {
-                            failClosedToLogin(getString(R.string.recuperar_dispositivo_error))
-                        }
-                    }
-                )
+        if (canReinstall) {
+            dialog.setNeutralButton(R.string.recuperar_dispositivo_action) { _, _ ->
+                recoverSameDevice(uid)
             }
-            .setOnCancelListener { failClosedToLogin("Este dispositivo no está autorizado.") }
+        }
+        deviceDialog = dialog.show()
+    }
+
+    private fun recoverSameDevice(uid: String) {
+        setLoginLoading(true)
+        DeviceBindingVerifier.rebind(
+            context = applicationContext,
+            uid = uid,
+            onSuccess = {
+                if (!isFinishing && !isDestroyed && auth.currentUser?.uid == uid) {
+                    Prefs.markAuthMigrationComplete(this, Prefs.AUTH_MIGRATION_VERSION_CODE)
+                    showWelcomeAndContinue()
+                }
+            },
+            onFailure = {
+                if (!isFinishing && !isDestroyed) handleDeviceBindingFailure(uid, it)
+            }
+        )
+    }
+
+    private fun observeDeviceReset(task: Task<DeviceResetReceipt>) {
+        setLoginLoading(true)
+        tvLoginStatus.text = getString(R.string.enviando_solicitud)
+        tvLoginStatusDetail.text = getString(R.string.device_validation_title)
+        task.addOnCompleteListener(this) { result ->
+            if (isFinishing || isDestroyed || biometricState.resetTask !== task) return@addOnCompleteListener
+            biometricState.resetTask = null
+            val message = if (result.isSuccessful) {
+                val receipt = result.result
+                val label = if (receipt.approved) R.string.device_reset_approved else R.string.device_reset_pending
+                getString(label, receipt.requestId.take(8).uppercase())
+            } else {
+                val fallback = getString(R.string.device_reset_failed)
+                result.exception?.let { DeviceBindingVerifier.userFacingMessage(it, fallback) } ?: fallback
+            }
+            // A receipt never grants access, even if the admin approved a simultaneous retry.
+            finishDeviceAttempt(message)
+        }
+    }
+
+    private fun finishDeviceAttempt(message: String) {
+        failClosedToLogin()
+        biometricState.deviceNotice = message
+        showDeviceNotice(message)
+    }
+
+    private fun showDeviceNotice(message: String) {
+        revealLoginContentAfterBiometric()
+        deviceDialog = AlertDialog.Builder(this)
+            .setTitle(R.string.device_validation_title)
+            .setMessage(message)
+            .setPositiveButton(android.R.string.ok, null)
+            .setOnDismissListener { biometricState.deviceNotice = null }
             .show()
     }
 
-    private fun failClosedToLogin(message: String) {
+    private fun failClosedToLogin(message: String? = null) {
         if (isFinishing || isDestroyed) return
         AuthStateCleaner.clear(this, clearBiometrics = false)
         pendingEmail = null
@@ -427,7 +519,7 @@ class LoginActivity : AppCompatActivity() {
         etPassword.text.clear()
         revealLoginContentAfterBiometric()
         setLoginLoading(false)
-        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+        if (message != null) Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     }
 
     private fun showWelcomeAndContinue() {
@@ -726,7 +818,7 @@ class LoginActivity : AppCompatActivity() {
     }
 
     private fun forgetSavedUser() {
-        androidx.appcompat.app.AlertDialog.Builder(this)
+        AlertDialog.Builder(this)
             .setTitle("Olvidar usuario")
             .setMessage("Se eliminarán los datos locales y se desvinculará este dispositivo de la cuenta.")
             .setNegativeButton("Cancelar", null)
@@ -870,6 +962,9 @@ class LoginActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        deviceDialog?.setOnDismissListener(null)
+        deviceDialog?.dismiss()
+        deviceDialog = null
         super.onDestroy()
         emailLockNotice?.dismiss()
         statusTransitionJob?.cancel()
@@ -957,21 +1052,24 @@ class LoginActivity : AppCompatActivity() {
 
     private fun configurePasswordToggle() {
         updatePasswordToggleIcon()
-        etPassword.setOnTouchListener { _, event ->
+        val passwordField = etPassword as PasswordEditText
+        passwordField.setOnTouchListener { _, event ->
             if (event.action != MotionEvent.ACTION_UP ||
-                event.x < etPassword.width - etPassword.compoundPaddingEnd
+                event.x < passwordField.width - passwordField.compoundPaddingEnd
             ) {
                 return@setOnTouchListener false
             }
 
+            passwordField.performClick()
             passwordVisible = !passwordVisible
-            val selection = etPassword.selectionStart.coerceAtLeast(0)
-            etPassword.inputType = if (passwordVisible) {
+            val selection = passwordField.selectionStart.coerceAtLeast(0)
+            passwordField.inputType = if (passwordVisible) {
                 InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
             } else {
                 InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             }
-            etPassword.setSelection(selection.coerceAtMost(etPassword.text.length))
+            val textLength = passwordField.text?.length ?: 0
+            passwordField.setSelection(selection.coerceAtMost(textLength))
             updatePasswordToggleIcon()
             true
         }

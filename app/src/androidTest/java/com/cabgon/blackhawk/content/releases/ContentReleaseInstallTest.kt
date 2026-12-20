@@ -6,6 +6,7 @@ import android.graphics.pdf.PdfDocument
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.cabgon.blackhawk.content.ContentOtaPolicy
+import com.cabgon.blackhawk.content.OfflineInventory
 import com.cabgon.blackhawk.data.PackageManager.Pkg
 import com.cabgon.blackhawk.data.PackageManager
 import com.cabgon.blackhawk.data.RAGIndex
@@ -137,7 +138,13 @@ class ContentReleaseInstallTest {
             val metadataOffer = requireNotNull(ContentReleaseUpdater.offer(f.context, Pkg.SIKORSKY, f.source, 5101))
             val metadataRepair = requireNotNull(ContentReleaseUpdater.prepare(f.context, metadataOffer))
             assertEquals(0L, metadataRepair.pendingBytes)
-            assertEquals(installed.releaseId, ContentReleaseUpdater.install(f.context, metadataRepair).releaseId)
+            f.source.downloadedPaths.clear()
+            val restored = ContentReleaseUpdater.install(f.context, metadataRepair) { _, _, _ ->
+                fail("A metadata repair should not report download progress")
+            }
+            assertEquals(installed.releaseId, restored.releaseId)
+            assertTrue(f.source.downloadedPaths.isEmpty())
+            assertTrue(OfflineInventory.isComplete(f.context, Pkg.SIKORSKY))
         }
     }
 

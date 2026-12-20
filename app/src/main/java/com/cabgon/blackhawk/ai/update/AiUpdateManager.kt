@@ -69,11 +69,15 @@ object AiUpdateManager {
         data class Error(val what: String, val message: String) : Event()
     }
 
+    /** A validated index is missing or stale, even when the publisher omitted its size. */
+    data class PendingIndex(val bytes: Long?)
+
     data class Result(
         val updatedIndex: Boolean,
         val forceBlocked: Boolean,
         val channelUsed: String,
-        val events: List<Event>
+        val events: List<Event>,
+        val pendingIndex: PendingIndex? = null
     )
 
     /**
@@ -121,13 +125,20 @@ object AiUpdateManager {
         pkg: PackageManager.Pkg?,
         emit: ((Event) -> Unit)? = null
     ): Result = updateLock.withLock {
-        updateLocked(context, pkg, emit)
+        updateLocked(context, pkg, emit, allowDownload = true)
     }
+
+    /** Run the same validation as installation without starting a transfer before consent. */
+    internal suspend fun checkForPackage(context: Context, pkg: PackageManager.Pkg): Result =
+        updateLock.withLock {
+            updateLocked(context, pkg, emit = null, allowDownload = false)
+        }
 
     private suspend fun updateLocked(
         context: Context,
         pkg: PackageManager.Pkg?,
-        emit: ((Event) -> Unit)?
+        emit: ((Event) -> Unit)?,
+        allowDownload: Boolean
     ): Result = withContext(Dispatchers.IO) {
 
         val events = mutableListOf<Event>()
@@ -226,6 +237,14 @@ object AiUpdateManager {
                 } else if (upToDate) {
                     AppLog.d(TAG, "Skipping current search index")
                     push(Event.UpToDate("Índice RAG (${pkg.name})"))
+                } else if (!allowDownload) {
+                    return@withContext Result(
+                        updatedIndex = false,
+                        forceBlocked = false,
+                        channelUsed = channel,
+                        events = events,
+                        pendingIndex = PendingIndex(validated.bytes)
+                    )
                 } else {
                     AppLog.d(TAG, "The search index needs to be downloaded")
                     push(Event.Downloading("Índice RAG (${pkg.name})"))
@@ -356,7 +375,13 @@ private suspend fun FileDownloadTask.awaitWithProgress(
         }
 
         cont.invokeOnCancellation {
-            runCatching { removeOnProgressListener(progress) }
-            runCatching { cancel() }
+            try {
+                removeOnProgressListener(progress)
+            } catch (_: Exception) {
+            }
+            try {
+                cancel()
+            } catch (_: Exception) {
+            }
         }
     }

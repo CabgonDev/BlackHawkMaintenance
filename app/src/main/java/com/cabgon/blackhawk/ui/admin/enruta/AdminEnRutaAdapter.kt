@@ -9,6 +9,7 @@ import android.widget.TextView
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
 import com.cabgon.blackhawk.R
+import com.cabgon.blackhawk.ui.util.dispatchListDiff
 import java.util.Date
 
 class AdminEnRutaAdapter(
@@ -20,8 +21,9 @@ class AdminEnRutaAdapter(
     private var list: List<AdminEnRutaItem> = emptyList()
 
     fun submit(newList: List<AdminEnRutaItem>) {
-        list = newList
-        notifyDataSetChanged()
+        val oldList = list
+        list = newList.toList()
+        dispatchListDiff(this, oldList, list)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {

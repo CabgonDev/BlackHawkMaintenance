@@ -19,6 +19,8 @@ internal class LoginBiometricState : ViewModel() {
     var offlineBiometricProof = false
     var releaseSignInTask: Task<AuthResult>? = null
     var releaseTask: Task<Unit>? = null
+    var resetTask: Task<DeviceResetReceipt>? = null
+    var deviceNotice: String? = null
     val releaseInProgress: Boolean
         get() = releaseSignInTask != null || releaseTask != null
 
@@ -42,5 +44,7 @@ internal class LoginBiometricState : ViewModel() {
         clearLoginAttempt()
         releaseSignInTask = null
         releaseTask = null
+        resetTask = null
+        deviceNotice = null
     }
 }

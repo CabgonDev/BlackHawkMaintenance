@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.os.Bundle
 import android.view.View
 import android.view.inputmethod.InputMethodManager
+import android.widget.Toast
 import androidx.activity.addCallback
 import androidx.appcompat.app.ActionBarDrawerToggle
 import androidx.appcompat.app.AppCompatActivity
@@ -15,6 +16,7 @@ import androidx.core.view.WindowCompat
 import androidx.drawerlayout.widget.DrawerLayout
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
+import androidx.lifecycle.lifecycleScope
 import com.cabgon.blackhawk.R
 import com.cabgon.blackhawk.content.frequencies.FrequenciesFragment
 import com.cabgon.blackhawk.content.generalities.GeneralitiesFragment
@@ -22,6 +24,8 @@ import com.cabgon.blackhawk.data.PackageManager
 import com.cabgon.blackhawk.data.user.AppPresenceReporter
 import com.cabgon.blackhawk.data.user.AuthStateCleaner
 import com.cabgon.blackhawk.data.user.DeviceBindingStore
+import com.cabgon.blackhawk.data.user.DeviceInstallIdentity
+import com.cabgon.blackhawk.data.user.DeviceRecoveryPolicy
 import com.cabgon.blackhawk.data.user.UserSessionStore
 import com.cabgon.blackhawk.data.user.UserSessionPolicy
 import com.cabgon.blackhawk.data.user.PrivilegedScreenPolicy
@@ -44,6 +48,10 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.MetadataChanges
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : AppCompatActivity() {
 
@@ -228,9 +236,22 @@ class MainActivity : AppCompatActivity() {
     private fun startStatusKickListener(uid: String) {
         statusReg?.remove()
 
+        lifecycleScope.launch {
+            val (localKey, localInstall) = withContext(Dispatchers.IO) {
+                val store = DeviceBindingStore(applicationContext)
+                val key = runCatching { if (store.hasKey()) store.keyId() else null }.getOrNull()
+                key to DeviceInstallIdentity.hashOrNull(applicationContext)
+            }
+            if (!isFinishing && !LogoutBus.isLoggingOut() && FirebaseAuth.getInstance().currentUser?.uid == uid) {
+                listenForAccountChanges(uid, localKey, localInstall)
+            }
+        }
+    }
+
+    private fun listenForAccountChanges(uid: String, localKey: String?, localInstall: String?) {
         statusReg = db.collection("users").document(uid)
-            .addSnapshotListener { doc, e ->
-                if (LogoutBus.isLoggingOut()) return@addSnapshotListener
+            .addSnapshotListener(MetadataChanges.INCLUDE) { doc, e ->
+                if (isFinishing || isDestroyed || LogoutBus.isLoggingOut()) return@addSnapshotListener
 
                 if (e != null) {
                     if (e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
@@ -248,6 +269,19 @@ class MainActivity : AppCompatActivity() {
                 val status = doc.getString("status")?.trim()?.lowercase() ?: ""
                 if (!UserSessionPolicy.isApproved(profileUid, uid, status)) {
                     forceKickToSuspended()
+                    return@addSnapshotListener
+                }
+                // A pending or approved request does not change the active binding.
+                if (DeviceRecoveryPolicy.bindingChanged(
+                        serverConfirmed = !doc.metadata.isFromCache && !doc.metadata.hasPendingWrites(),
+                        remoteKey = doc.getString("deviceKeyId"),
+                        localKey = localKey,
+                        remoteInstall = doc.getString("deviceInstallIdHash"),
+                        localInstall = localInstall
+                    )
+                ) {
+                    Toast.makeText(this, R.string.device_reset_session_ended, Toast.LENGTH_LONG).show()
+                    performLogout()
                     return@addSnapshotListener
                 }
                 val profileStore = UserSessionStore(this)
@@ -568,7 +602,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setCheckedMenuItem(menuItemId: Int) {
-        runCatching { b.navView.setCheckedItem(menuItemId) }
+        try {
+            b.navView.setCheckedItem(menuItemId)
+        } catch (_: Exception) {
+        }
     }
 
     private fun syncCheckedWithCurrentFragment() {

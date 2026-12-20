@@ -22,7 +22,10 @@ object AuthStateCleaner {
         UserSessionStore(context).clear()
         AppDbProvider.close()
         DbProvider.close()
-        runCatching { RoomRecoveryExporter.export(context) }
+        try {
+            RoomRecoveryExporter.export(context)
+        } catch (_: Exception) {
+        }
         if (clearBiometrics) BiometricCredentialStore(context).clear()
         SessionFlags.biometricUnlockCompleted = false
         SessionFlags.loginCompleted = false

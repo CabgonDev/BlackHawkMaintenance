@@ -9,6 +9,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.cabgon.blackhawk.R
 import com.cabgon.blackhawk.databinding.ItemEnRutaRecargaBinding
 import com.cabgon.blackhawk.ui.enruta.EnRutaViewModel.RecargaUi
+import com.cabgon.blackhawk.ui.util.dispatchListDiff
 
 class EnRutaRecargaAdapter(
     private val onFolioChange: (index: Int, value: String) -> Unit,
@@ -20,8 +21,9 @@ class EnRutaRecargaAdapter(
     private var items: List<RecargaUi> = emptyList()
 
     fun submitList(newItems: List<RecargaUi>) {
-        items = newItems
-        notifyDataSetChanged()
+        val oldItems = items
+        items = newItems.toList()
+        dispatchListDiff(this, oldItems, items)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecargaViewHolder {

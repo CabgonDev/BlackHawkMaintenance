@@ -6,6 +6,7 @@ import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import com.cabgon.blackhawk.R
 import com.cabgon.blackhawk.data.OccurrenceHit
+import com.cabgon.blackhawk.ui.util.dispatchListDiff
 
 class OccurrenceResultAdapter(
     private var items: List<OccurrenceHit>,
@@ -34,7 +35,8 @@ class OccurrenceResultAdapter(
     }
 
     fun submitList(newItems: List<OccurrenceHit>) {
-        items = newItems
-        notifyDataSetChanged()
+        val oldItems = items
+        items = newItems.toList()
+        dispatchListDiff(this, oldItems, items)
     }
 }

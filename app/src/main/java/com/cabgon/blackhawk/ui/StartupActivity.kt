@@ -14,16 +14,16 @@ import android.view.View
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.app.NotificationManagerCompat
-import androidx.core.content.ContextCompat
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.withResumed
 import com.cabgon.blackhawk.R
-import com.cabgon.blackhawk.ui.widgets.BackgroundSlideshow
 import com.cabgon.blackhawk.ai.await
 import com.cabgon.blackhawk.ai.update.AiUpdateManager
 import com.cabgon.blackhawk.ai.update.AppUpdateManager
@@ -34,37 +34,39 @@ import com.cabgon.blackhawk.data.PackageManager
 import com.cabgon.blackhawk.data.network.StartupNetworkReader
 import com.cabgon.blackhawk.data.network.StartupNetworkState
 import com.cabgon.blackhawk.data.network.StartupNetworkStatus
-import com.cabgon.blackhawk.data.user.UserSessionStore
-import com.cabgon.blackhawk.data.user.DeviceBindingVerifier
-import com.cabgon.blackhawk.data.user.DeviceBindingStore
-import com.cabgon.blackhawk.data.user.AuthStateCleaner
 import com.cabgon.blackhawk.data.user.AuthMigrationCoordinator
-import com.cabgon.blackhawk.data.user.LoginFlowPolicy
+import com.cabgon.blackhawk.data.user.AuthStateCleaner
+import com.cabgon.blackhawk.data.user.DeviceBindingStore
+import com.cabgon.blackhawk.data.user.DeviceBindingVerifier
+import com.cabgon.blackhawk.data.user.UserSessionStore
 import com.cabgon.blackhawk.databinding.ActivityStartupBinding
 import com.cabgon.blackhawk.manuals.update.ManualUpdateManager
-import com.cabgon.blackhawk.util.Prefs
-import com.cabgon.blackhawk.util.SessionFlags
+import com.cabgon.blackhawk.notifications.DeveloperNotificationRegistrar
+import com.cabgon.blackhawk.ui.widgets.BackgroundSlideshow
 import com.cabgon.blackhawk.util.DownloadProgressTracker
+import com.cabgon.blackhawk.util.Prefs
+import com.cabgon.blackhawk.util.Roles
+import com.cabgon.blackhawk.util.SessionFlags
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
-import kotlin.coroutines.resume
 
 class StartupActivity : AppCompatActivity() {
 
@@ -76,6 +78,14 @@ class StartupActivity : AppCompatActivity() {
     private val requestDownloadNotifications = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { minimizeWithDownload() }
+    private val requestDeveloperNotifications = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+    private val introAnimationLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        startStartupFlow(intent.getBooleanExtra(EXTRA_FORCE_UPDATE_VERIFICATION, false))
+    }
     private var updateJob: Job? = null
     private var startupNetworkJob: Job? = null
     private var updateGeneration = 0
@@ -85,6 +95,7 @@ class StartupActivity : AppCompatActivity() {
     private var splashCanExit = false
     private var splashReleaseJob: Job? = null
     private var forceUpdateVerification = false
+    private var startupFlowStarted = false
 
 
     private val db by lazy { FirebaseFirestore.getInstance() }
@@ -92,8 +103,8 @@ class StartupActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_FORCE_SELECT_PKG = "force_select_pkg"
         const val EXTRA_FORCE_UPDATE_VERIFICATION = "force_update_verification"
-        const val MIN_SPLASH_DURATION_MS = 1150L
-        const val SPLASH_CONTENT_HOLD_MS = 80L
+        const val MIN_SPLASH_DURATION_MS = 1500L
+        const val SPLASH_CONTENT_HOLD_MS = 0L
         const val SPLASH_EXIT_ANIM_MS = 360L
         const val ACCESS_CHECK_TIMEOUT_MS = 5_500L
         const val APP_CHECK_TIMEOUT_MS = 5_500L
@@ -132,6 +143,26 @@ class StartupActivity : AppCompatActivity() {
             }
         }
 
+        if (shouldShowIntroAnimation(savedInstanceState)) {
+            navigateAfterSplash {
+                if (!isFinishing && !isDestroyed) {
+                    introAnimationLauncher.launch(
+                        Intent(this, IntroAnimationActivity::class.java)
+                    )
+                }
+            }
+            return
+        }
+
+        startStartupFlow(launchingAfterAuthentication, savedInstanceState)
+    }
+
+    private fun startStartupFlow(
+        launchingAfterAuthentication: Boolean,
+        savedInstanceState: Bundle? = null,
+    ) {
+        if (startupFlowStarted) return
+        startupFlowStarted = true
         forceUpdateVerification = launchingAfterAuthentication
         val currentUser = FirebaseAuth.getInstance().currentUser
         if (prepareAuthMigration(hasAuthenticatedSession = currentUser != null)) {
@@ -245,6 +276,7 @@ class StartupActivity : AppCompatActivity() {
         } else {
             startStartupNetworkCheck(forceUpdateVerification, currentUser.uid)
         }
+
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -258,6 +290,7 @@ class StartupActivity : AppCompatActivity() {
     }
 
     private fun goMainDirectNoStartup() {
+        registerDeveloperNotifications(requestPermission = false)
         navigateAfterSplash {
             val restoreLastPdf = Prefs.getLastPdfState(this) != null
             val intent = Intent(this, MainActivity::class.java).apply {
@@ -283,6 +316,13 @@ class StartupActivity : AppCompatActivity() {
         finish()
     }
 
+
+    private fun shouldShowIntroAnimation(savedInstanceState: Bundle?): Boolean {
+        if (savedInstanceState != null) return false
+        if (intent.getBooleanExtra(EXTRA_FORCE_UPDATE_VERIFICATION, false)) return false
+        return intent.action == Intent.ACTION_MAIN &&
+            intent.hasCategory(Intent.CATEGORY_LAUNCHER)
+    }
 
     private fun scheduleSplashRelease() {
         if (splashCanExit) return
@@ -383,6 +423,7 @@ class StartupActivity : AppCompatActivity() {
     private fun continueApprovedFlow(
         forceUpdateVerification: Boolean = false
     ) {
+        registerDeveloperNotifications(requestPermission = true)
         setEnterToMain()
 
         val forceSelect = intent.getBooleanExtra(EXTRA_FORCE_SELECT_PKG, false)
@@ -436,6 +477,8 @@ class StartupActivity : AppCompatActivity() {
             goToLoginAfterBindingFailure()
             return
         }
+
+        registerDeveloperNotifications(requestPermission = true)
 
         if (!session.hasFreshOfflineValidation()) {
             AuthStateCleaner.clear(this, clearBiometrics = false)
@@ -636,6 +679,8 @@ class StartupActivity : AppCompatActivity() {
         b.manualProgressBlock.visibility = View.GONE
         b.btnDownloadInBackground.visibility = View.GONE
         b.btnCancelManualDownload.visibility = View.GONE
+        b.txtManualTotalProgress.visibility = View.VISIBLE
+        b.progressManualTotal.visibility = View.VISIBLE
         b.progressManualTotal.progress = 0
         b.progressManualItem.visibility = View.VISIBLE
         b.progressManualItem.progress = 0
@@ -697,6 +742,12 @@ class StartupActivity : AppCompatActivity() {
                     return@launch
                 }
 
+                val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return@launch goToLoginAfterBindingFailure()
+                ManualDownloadService.find(uid, pkg)?.let {
+                    observeManualTransfer(it)
+                    return@launch
+                }
+
                 // A release snapshot owns one coherent manual catalog and both search indexes.
                 // Never run the independent legacy updaters on top of an active snapshot.
                 val releaseStore = ContentReleaseStore(applicationContext.filesDir)
@@ -735,35 +786,32 @@ class StartupActivity : AppCompatActivity() {
                     return@launch
                 }
                 if (releaseOffer != null || activeRelease != null) {
-                    val offeredBytes = releaseOffer?.downloadBytes ?: 0L
-                    val releaseDownloadPlan = DownloadPlan(0L, 0L, offeredBytes)
-                    downloadProgress.reset(offeredBytes, 0L)
-                    val cellularAtConsent = isCellularConnection(applicationContext)
-                    val approved = if (pkg == PackageManager.Pkg.IADS && offeredBytes > 0L) {
-                        confirmIadsOfflineDownload(releaseDownloadPlan)
-                    } else if (cellularAtConsent && offeredBytes > 0L) {
-                        askToUseCellularData(offeredBytes)
-                    } else {
-                        true
-                    }
-                    if (!approved) {
-                        showEnterUi(getString(R.string.startup_downloads_skipped))
-                        return@launch
-                    }
-                    var cellularApproved = approved && cellularAtConsent && offeredBytes > 0L
-                    if (!cellularApproved && offeredBytes > 0L && isCellularConnection(applicationContext)) {
-                        cellularApproved = askToUseCellularData(offeredBytes)
-                        if (!cellularApproved) {
-                            showEnterUi(getString(R.string.startup_downloads_skipped))
-                            return@launch
-                        }
-                    }
-                    if (cellularApproved) releaseOffer?.approveCellularDownloads()
-                    val releasePlan = if (releaseOffer != null && offeredBytes > 0L) {
+                    var releasePlan: ContentReleaseUpdater.Plan? = null
+                    if (releaseOffer != null) {
                         try {
-                            withTimeoutOrNull(RELEASE_CHECK_TIMEOUT_MS.milliseconds) {
+                            // Read and validate the release metadata before showing a
+                            // confirmation. The published size includes files that may
+                            // already be cached on this device.
+                            val prepared = withTimeoutOrNull(RELEASE_CHECK_TIMEOUT_MS.milliseconds) {
                                 ContentReleaseUpdater.prepare(applicationContext, releaseOffer)
                             } ?: throw IllegalStateException("La preparación del release OTA excedió el tiempo permitido.")
+                            if (prepared.pendingBytes == 0L) {
+                                // Locally staged content still requires validation and atomic publication,
+                                // but it must not produce a misleading download dialog.
+                                if (!resumeWithSameUser(uid)) return@launch
+                                val installed = ContentReleaseUpdater.install(applicationContext, prepared)
+                                check(installed.version == prepared.version)
+                                val completeRelease = withContext(Dispatchers.IO) {
+                                    OfflineInventory.isComplete(applicationContext, pkg)
+                                }
+                                if (!completeRelease) {
+                                    showDownloadProblem(pkg, getString(R.string.startup_downloads_incomplete))
+                                } else {
+                                    showEnterUi(getString(R.string.startup_manuals_up_to_date))
+                                }
+                                return@launch
+                            }
+                            releasePlan = prepared
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (_: Exception) {
@@ -774,10 +822,34 @@ class StartupActivity : AppCompatActivity() {
                             }
                             return@launch
                         }
-                    } else null
+                    }
+                    val pendingBytes = releasePlan?.pendingBytes ?: 0L
+                    val releaseDownloadPlan = DownloadPlan(0L, 0L, pendingBytes)
+                    downloadProgress.reset(pendingBytes, 0L)
+                    val cellularAtConsent = isCellularConnection(applicationContext)
+                    val approved = if (pkg == PackageManager.Pkg.IADS && pendingBytes > 0L) {
+                        confirmIadsOfflineDownload(releaseDownloadPlan)
+                    } else if (cellularAtConsent && pendingBytes > 0L) {
+                        askToUseCellularData(pendingBytes)
+                    } else {
+                        true
+                    }
+                    if (!approved) {
+                        showEnterUi(getString(R.string.startup_downloads_skipped))
+                        return@launch
+                    }
+                    var cellularApproved = approved && cellularAtConsent && pendingBytes > 0L
+                    if (!cellularApproved && pendingBytes > 0L && isCellularConnection(applicationContext)) {
+                        cellularApproved = askToUseCellularData(pendingBytes)
+                        if (!cellularApproved) {
+                            showEnterUi(getString(R.string.startup_downloads_skipped))
+                            return@launch
+                        }
+                    }
+                    if (cellularApproved) releaseOffer?.approveCellularDownloads()
                     if (releasePlan != null) {
                         // The network may have changed while the metadata was verified.
-                        if (!cellularApproved && releasePlan.pendingBytes > 0L && isCellularConnection(applicationContext)) {
+                        if (!cellularApproved && isCellularConnection(applicationContext)) {
                             cellularApproved = askToUseCellularData(releasePlan.pendingBytes)
                             if (!cellularApproved) {
                                 showEnterUi(getString(R.string.startup_downloads_skipped))
@@ -786,6 +858,7 @@ class StartupActivity : AppCompatActivity() {
                         }
                         if (cellularApproved) releaseOffer?.approveCellularDownloads()
                         startManualTransfer(
+                            uid,
                             ManualDownloadWork.Release(releasePlan),
                             keepPreviousRelease = activeRelease != null
                         )
@@ -794,37 +867,71 @@ class StartupActivity : AppCompatActivity() {
                     val completeRelease = withContext(Dispatchers.IO) {
                         OfflineInventory.isComplete(applicationContext, pkg)
                     }
+                    if (!resumeWithSameUser(uid)) return@launch
                     if (!completeRelease) {
                         showDownloadProblem(pkg, getString(R.string.startup_downloads_incomplete))
                         return@launch
                     }
-                    downloadProgress.completeIndex()
-                    downloadProgress.completeManuals()
-                    renderTotalDownloadProgress()
-                    b.txtOtaStatus.text = getString(
-                        if (offeredBytes > 0L) R.string.startup_downloads_complete
-                        else R.string.startup_manuals_up_to_date
-                    )
-                    delay(450.milliseconds)
-                    showEnterUi()
+                    showEnterUi(getString(R.string.startup_manuals_up_to_date))
                     return@launch
                 }
 
-                val plan = estimateDownloadPlan(pkg)
-                downloadProgress.reset(plan.indexBytes, plan.manualBytes)
-                val iadsOfflineConfirmed = pkg == PackageManager.Pkg.IADS &&
-                    (plan.totalBytes != 0L)
-                val consentOnCellular = isCellularConnection(applicationContext)
-                val approved = if (iadsOfflineConfirmed) {
-                    confirmIadsOfflineDownload(plan)
-                } else {
-                    confirmCellularDownloadIfNeeded(plan)
-                }
-                if (!approved) {
-                    showEnterUi(getString(R.string.startup_downloads_skipped))
+                // The short cellular estimate can expire while hashing the IADS library.
+                // Check actual work first. Never treat a timeout as permission to download.
+                val indexCheck = if (pkg == PackageManager.Pkg.IADS) {
+                    withTimeoutOrNull(AI_UPDATE_TIMEOUT_MS.milliseconds) {
+                        AiUpdateManager.checkForPackage(applicationContext, pkg)
+                    } ?: run {
+                        showDownloadProblem(pkg, getString(R.string.startup_download_timeout))
+                        return@launch
+                    }
+                } else null
+                if (indexCheck?.forceBlocked == true) {
+                    showDownloadProblem(pkg, getString(R.string.startup_mandatory_update_failed), allowEnter = false)
                     return@launch
                 }
-                var approvedCellular = consentOnCellular && plan.totalBytes != 0L
+                val plan = if (indexCheck != null) {
+                    try {
+                        DownloadPlan.verifiedIads(indexCheck.pendingIndex) {
+                            ManualUpdateManager.verifyForStartup(applicationContext, pkg)
+                        }
+                    } catch (_: TimeoutCancellationException) {
+                        if (resumeWithSameUser(uid)) {
+                            showDownloadProblem(pkg, getString(R.string.startup_download_timeout))
+                        }
+                        return@launch
+                    }
+                } else {
+                    estimateSikorskyDownloadPlan()
+                }
+                if (!resumeWithSameUser(uid)) return@launch
+                downloadProgress.reset(plan.indexBytes, plan.manualBytes)
+                val consentOnCellular = isCellularConnection(applicationContext)
+                val needsConsent = when {
+                    indexCheck != null -> plan.needsIadsConsent
+                    plan.totalBytes == 0L -> false
+                    else -> consentOnCellular
+                }
+                if (needsConsent) {
+                    val approved = if (indexCheck != null) confirmIadsOfflineDownload(plan)
+                        else askToUseCellularData(plan.totalBytes)
+                    if (!approved) {
+                        showEnterUi(getString(R.string.startup_downloads_skipped))
+                        return@launch
+                    }
+                }
+                var approvedCellular = needsConsent && consentOnCellular
+                if (indexCheck?.pendingIndex != null) {
+                    // Wi-Fi may have disconnected while the IADS dialog was open.
+                    if (!approvedCellular && isCellularConnection(applicationContext)) {
+                        approvedCellular = askToUseCellularData(plan.totalBytes)
+                        if (!approvedCellular) {
+                            showEnterUi(getString(R.string.startup_downloads_skipped))
+                            return@launch
+                        }
+                    }
+                    if (!resumeWithSameUser(uid)) return@launch
+                }
 
                 val runAiUpdate: suspend () -> AiUpdateManager.Result = {
                     AiUpdateManager.checkAndUpdateForPackage(applicationContext, pkg) { event ->
@@ -835,7 +942,9 @@ class StartupActivity : AppCompatActivity() {
                         }
                     }
                 }
-                val aiResult = if (hadCompletePackage) {
+                val aiResult = if (indexCheck != null && indexCheck.pendingIndex == null) {
+                    indexCheck
+                } else if (hadCompletePackage) {
                     withTimeoutOrNull(AI_UPDATE_TIMEOUT_MS.milliseconds) { runAiUpdate() }
                 } else {
                     runAiUpdate()
@@ -855,17 +964,54 @@ class StartupActivity : AppCompatActivity() {
                 val aiFailed = aiResult.events.any { it is AiUpdateManager.Event.Error }
                 if (!aiFailed) markAiDownloadComplete()
 
-                if (!approvedCellular && plan.manualBytes != 0L && isCellularConnection(applicationContext)) {
-                    approvedCellular = askToUseCellularData(plan.manualBytes)
+                showProgressUi(getString(R.string.startup_checking_updates))
+                val action = try {
+                    ManualStartup.resolve(
+                        estimate = plan.manualBytes,
+                        indexesFailed = aiFailed,
+                        verify = {
+                            // IADS already verified every PDF, including unknown-size repairs.
+                            if (indexCheck != null) plan.manualBytes
+                            else ManualUpdateManager.verifyForStartup(applicationContext, pkg)
+                        },
+                        inventoryComplete = {
+                            withContext(Dispatchers.IO) { OfflineInventory.isComplete(applicationContext, pkg) }
+                        }
+                    )
+                } catch (_: TimeoutCancellationException) {
+                    if (resumeWithSameUser(uid)) {
+                        showDownloadProblem(pkg, getString(R.string.startup_download_timeout))
+                    }
+                    return@launch
+                }
+                if (!resumeWithSameUser(uid)) return@launch
+                val pendingBytes = when (action) {
+                    ManualStartup.Ready -> {
+                        showEnterUi(getString(
+                            if (aiResult.updatedIndex) R.string.startup_downloads_complete
+                            else R.string.startup_manuals_up_to_date
+                        ))
+                        return@launch
+                    }
+                    ManualStartup.Incomplete -> {
+                        showDownloadProblem(pkg, getString(R.string.startup_downloads_incomplete))
+                        return@launch
+                    }
+                    is ManualStartup.Download -> action.bytes
+                }
+                // Sikorsky may discover a missing PDF after a zero-byte estimate.
+                if (plan.manualBytes == 0L) approvedCellular = false
+                if (!approvedCellular && isCellularConnection(applicationContext)) {
+                    approvedCellular = askToUseCellularData(pendingBytes)
                     if (!approvedCellular) {
                         showEnterUi(getString(R.string.startup_downloads_skipped))
                         return@launch
                     }
                 }
 
-                startManualTransfer(ManualDownloadWork.Legacy(
+                startManualTransfer(uid, ManualDownloadWork.Legacy(
                     pkg = pkg,
-                    estimatedBytes = plan.manualBytes,
+                    estimatedBytes = pendingBytes,
                     indexesFailed = aiFailed,
                     indexUpdated = aiResult.updatedIndex,
                     allowCellular = approvedCellular
@@ -909,15 +1055,20 @@ class StartupActivity : AppCompatActivity() {
         moveTaskToBack(true)
     }
 
+    private suspend fun resumeWithSameUser(uid: String): Boolean = lifecycle.withResumed {
+        val sameUser = FirebaseAuth.getInstance().currentUser?.uid == uid
+        if (!sameUser) goToLoginAfterBindingFailure()
+        sameUser
+    }
+
     private suspend fun startManualTransfer(
+        uid: String,
         work: ManualDownloadWork,
         keepPreviousRelease: Boolean = false
     ) {
-        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
-        val transfer = lifecycle.withResumed {
-            val previous = ManualDownloadService.find(uid, work.pkg)
-            previous ?: ManualDownloadService.start(applicationContext, ManualTransfer(uid, work, keepPreviousRelease))
-        }
+        if (!resumeWithSameUser(uid)) return
+        val transfer = ManualDownloadService.find(uid, work.pkg)
+            ?: ManualDownloadService.start(applicationContext, ManualTransfer(uid, work, keepPreviousRelease))
         observeManualTransfer(transfer)
     }
 
@@ -925,37 +1076,8 @@ class StartupActivity : AppCompatActivity() {
         manualTransfer = transfer
         b.txtOtaStatus.visibility = View.VISIBLE
         val terminal = transfer.state.first { state ->
-            val running = state.success == null
-            val canChoose = running && !state.cancelRequested
-            b.btnDownloadInBackground.visibility = if (canChoose) View.VISIBLE else View.GONE
-            b.btnCancelManualDownload.visibility = if (canChoose) View.VISIBLE else View.GONE
-            if (running && state.cancelRequested) {
-                b.pbOta.visibility = View.VISIBLE
-                b.manualProgressBlock.visibility = View.GONE
-                b.txtOtaStatus.setText(R.string.manual_background_cancelling)
-                return@first false
-            }
-            if (running) {
-                b.manualProgressBlock.visibility = View.VISIBLE
-                b.txtOtaStatus.text = state.title ?: getString(R.string.manual_background_preparing)
-                b.txtManualTotalProgress.text = state.percent?.let {
-                    getString(R.string.startup_manual_total_progress, it)
-                } ?: getString(R.string.manual_background_preparing)
-                b.progressManualTotal.setProgressCompat(state.percent ?: 0, true)
-                b.txtManualItemProgress.text = when {
-                    state.transferred != null && state.total != null && state.total > 0 -> getString(
-                        R.string.manual_background_bytes, state.title.orEmpty(),
-                        formatDataSize(state.transferred), formatDataSize(state.total)
-                    )
-                    state.itemPercent != null -> getString(
-                        R.string.startup_manual_item_progress, state.title.orEmpty(), state.itemPercent
-                    )
-                    else -> ""
-                }
-                b.progressManualItem.visibility = if (state.itemPercent != null) View.VISIBLE else View.GONE
-                b.progressManualItem.setProgressCompat(state.itemPercent ?: 0, true)
-            }
-            !running
+            if (state.success == null) b.renderManualTransfer(state, ::formatDataSize)
+            state.success != null
         }
         val pkg = transfer.work.pkg
         val complete = terminal.success == true
@@ -980,6 +1102,7 @@ class StartupActivity : AppCompatActivity() {
 
     private fun showDownloadProblem(pkg: PackageManager.Pkg, message: String, allowEnter: Boolean = true) {
         if (isFinishing || isDestroyed) return
+        hideManualDownloadProgress()
         b.pbOta.visibility = View.GONE
         b.txtOtaStatus.visibility = View.VISIBLE
         b.txtOtaStatus.text = message
@@ -1127,17 +1250,8 @@ class StartupActivity : AppCompatActivity() {
         }.getOrDefault(false)
     }
 
-    private data class DownloadPlan(
-        val indexBytes: Long?,
-        val manualBytes: Long?,
-        val contentReleaseBytes: Long? = 0L
-    ) {
-        val totalBytes: Long?
-            get() = if (indexBytes == null || manualBytes == null || contentReleaseBytes == null) null
-            else indexBytes + manualBytes + contentReleaseBytes
-    }
-
-    private suspend fun estimateDownloadPlan(pkg: PackageManager.Pkg): DownloadPlan {
+    private suspend fun estimateSikorskyDownloadPlan(): DownloadPlan {
+        val pkg = PackageManager.Pkg.SIKORSKY
         return try {
             coroutineScope {
                 val index = async {
@@ -1146,6 +1260,11 @@ class StartupActivity : AppCompatActivity() {
                     }
                 }
                 val manuals = async {
+                    // Only estimate up front when a size is needed for consent. On Wi-Fi,
+                    // Sikorsky can check the files once, after the index update.
+                    if (!isCellularConnection(applicationContext)) {
+                        return@async null
+                    }
                     withTimeoutOrNull(DOWNLOAD_PREFLIGHT_TIMEOUT_MS.milliseconds) {
                         ManualUpdateManager.estimatePendingDownloadBytes(applicationContext, pkg)
                     }
@@ -1159,21 +1278,8 @@ class StartupActivity : AppCompatActivity() {
         }
     }
 
-    private suspend fun confirmCellularDownloadIfNeeded(plan: DownloadPlan): Boolean {
-        if (!isCellularConnection(applicationContext) || plan.totalBytes == 0L) return true
-        return askToUseCellularData(plan.totalBytes)
-    }
-
     private suspend fun confirmIadsOfflineDownload(plan: DownloadPlan): Boolean {
-        val message = when {
-            plan.totalBytes != null -> getString(
-                R.string.startup_iads_offline_download_message, formatDataSize(requireNotNull(plan.totalBytes))
-            )
-            plan.manualBytes != null -> getString(
-                R.string.startup_iads_offline_download_partial, formatDataSize(plan.manualBytes)
-            )
-            else -> getString(R.string.startup_iads_offline_download_unknown)
-        }
+        val message = plan.iadsConfirmationMessage(this, ::formatDataSize) ?: return true
         val cellular = if (isCellularConnection(applicationContext)) {
             "\n\n" + getString(R.string.startup_iads_offline_cellular)
         } else ""
@@ -1226,5 +1332,20 @@ class StartupActivity : AppCompatActivity() {
     private fun isPermissionDenied(e: Exception): Boolean {
         val fe = e as? FirebaseFirestoreException ?: return false
         return fe.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
+    }
+
+    private fun registerDeveloperNotifications(requestPermission: Boolean) {
+        val profile = UserSessionStore(this).getProfile() ?: return
+        if (profile.status != "approved" || !Roles.isAtLeast(profile.role, Roles.ADMIN)) return
+
+        DeveloperNotificationRegistrar.registerIfNotificationRecipient(this)
+        if (!requestPermission || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PERMISSION_GRANTED
+        ) return
+
+        val preferences = getSharedPreferences("developer_notifications", Context.MODE_PRIVATE)
+        if (preferences.getBoolean("permission_prompted", false)) return
+        preferences.edit { putBoolean("permission_prompted", true) }
+        requestDeveloperNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 }

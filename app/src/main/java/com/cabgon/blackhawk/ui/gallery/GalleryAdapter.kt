@@ -10,6 +10,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.cabgon.blackhawk.R
 import com.cabgon.blackhawk.databinding.ItemGalleryBinding
 import com.cabgon.blackhawk.databinding.ItemGalleryFeaturedBinding
+import com.cabgon.blackhawk.ui.util.dispatchListDiff
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -29,9 +30,10 @@ class GalleryAdapter(
     private val sizeFmt = DecimalFormat("0.0")
 
     fun submit(list: List<GalleryItem>) {
+        val oldItems = items.toList()
         items.clear()
         items.addAll(list)
-        notifyDataSetChanged()
+        dispatchListDiff(this, oldItems, items.toList())
     }
 
     override fun getItemViewType(position: Int): Int {
@@ -140,7 +142,10 @@ class GalleryAdapter(
 
             previewJob?.cancel()
             previewJob = scope.launch {
-                runCatching { repository.loadPreviewInto(imageView, item) }
+                try {
+                    repository.loadPreviewInto(imageView, item)
+                } catch (_: Exception) {
+                }
             }
 
             container.setOnClickListener { onClick(item) }

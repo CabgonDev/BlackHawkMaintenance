@@ -36,7 +36,7 @@ import kotlinx.coroutines.tasks.await
 
 class UsersListFragment : Fragment() {
 
-    enum class Mode { REGISTRADOS, DEVELOPERS, ADMINISTRADORES, MODERADORES, SOLICITUDES }
+    enum class Mode { REGISTRADOS, DEVELOPERS, ADMINISTRADORES, MODERADORES, SOLICITUDES, RESTABLECIMIENTOS }
 
     private var _b: FragmentUsersListBinding? = null
     private val b get() = _b!!
@@ -62,10 +62,11 @@ class UsersListFragment : Fragment() {
         adapter = UsersAdapter(
             mode = mode,
             onUserClick = { u -> onUserClicked(u) },
-            onApprove = { u -> setStatus(u.uid, "approved") },
-            onReject = { u -> setStatus(u.uid, "rejected") }
+            onApprove = { u -> reviewRequest(u, approve = true) },
+            onReject = { u -> reviewRequest(u, approve = false) }
         )
 
+        if (mode == Mode.RESTABLECIMIENTOS) b.txtEmpty.setText(R.string.device_reset_empty)
         b.recyclerUsers.layoutManager = LinearLayoutManager(requireContext())
         b.recyclerUsers.adapter = adapter
 
@@ -80,6 +81,9 @@ class UsersListFragment : Fragment() {
         q = when (mode) {
             Mode.SOLICITUDES ->
                 q.whereEqualTo("status", "pending")
+
+            Mode.RESTABLECIMIENTOS ->
+                q.whereEqualTo("deviceBindingReset.status", "pending")
 
             Mode.REGISTRADOS ->
                 q.whereEqualTo("status", "approved")
@@ -107,7 +111,15 @@ class UsersListFragment : Fragment() {
                 return@addSnapshotListener
             }
 
-            val list = snap?.documents?.map { d ->
+            val list = snap?.documents?.mapNotNull { d ->
+                val resetId = if (mode == Mode.RESTABLECIMIENTOS) {
+                    if (d.getString("uid") != d.id || d.getString("status") != "approved" ||
+                        d.getString("deviceBindingReset.requesterUid") != d.id ||
+                        d.getBoolean("deletionPending") == true || d.getBoolean("authSyncPending") == true
+                    ) return@mapNotNull null
+                    d.getString("deviceBindingReset.requestId")?.takeIf { it.isNotBlank() }
+                        ?: return@mapNotNull null
+                } else null
                 AdminUserItem(
                     uid = d.getString("uid") ?: d.id,
                     nombre = d.getString("nombre") ?: "(sin nombre)",
@@ -117,8 +129,10 @@ class UsersListFragment : Fragment() {
                     deviceLastSeenAt = d.getTimestamp("deviceLastSeenAt"),
                     appLastSeenAt = d.getTimestamp("appLastSeenAt"),
                     appVersionCode = d.getLong("appVersionCode"),
-                    appVersionName = d.getString("appVersionName") ?: ""
-                )
+                    appVersionName = d.getString("appVersionName") ?: "",
+                    resetRequestId = resetId,
+                    resetRequestedAt = if (resetId == null) null else d.getTimestamp("deviceBindingReset.requestedAt")
+                ).takeIf { mode != Mode.RESTABLECIMIENTOS || canManageUser(it) }
             }.orEmpty()
                 .sortedBy { it.nombre.lowercase() }
 
@@ -127,9 +141,38 @@ class UsersListFragment : Fragment() {
         }
     }
 
+    private fun reviewRequest(user: AdminUserItem, approve: Boolean) {
+        if (mode == Mode.SOLICITUDES) {
+            setStatus(user.uid, if (approve) "approved" else "rejected")
+            return
+        }
+        val requestId = user.resetRequestId ?: return
+        if (mode != Mode.RESTABLECIMIENTOS || !canManageUser(user)) return
+        val message = if (approve) R.string.device_reset_confirm else R.string.device_reset_reject
+        val dialog = AlertDialog.Builder(requireContext())
+            .setTitle(if (approve) R.string.device_reset_confirm_title else R.string.device_reset_reject_title)
+            .setMessage(getString(message, user.nombre, user.email, user.resetFolio))
+            .setNegativeButton(R.string.cancelar, null)
+            .setPositiveButton(if (approve) R.string.layout_autorizar else R.string.rechazar) { _, _ ->
+                if (canManageUser(user)) {
+                    performAdminOperation(
+                        "adminReviewDeviceBindingReset",
+                        mapOf(
+                            "targetUid" to user.uid,
+                            "requestId" to requestId,
+                            "decision" to if (approve) "approve" else "reject"
+                        ),
+                        getString(if (approve) R.string.device_reset_authorized else R.string.device_reset_rejected)
+                    )
+                }
+            }
+            .create()
+        showViewDialog(dialog)
+    }
+
     private fun onUserClicked(u: AdminUserItem) {
         if (_b == null || !isAdded) return
-        if (mode == Mode.SOLICITUDES) return
+        if (mode == Mode.SOLICITUDES || mode == Mode.RESTABLECIMIENTOS) return
 
         if (!canManageUser(u)) {
             Toast.makeText(requireContext(), "Sin permisos.", Toast.LENGTH_SHORT).show()
@@ -320,6 +363,7 @@ class UsersListFragment : Fragment() {
     )
 
     override fun onDestroyView() {
+        _b?.recyclerUsers?.adapter = null
         _b = null
         reg?.remove()
         reg = null

@@ -266,7 +266,10 @@ class PartNumbersFragment : Fragment() {
             ?: PartRepo.searchPageUrl(fallbackQuery)
 
         b.txtWBPartsGo.setOnClickListener {
-            runCatching { startActivity(Intent(Intent.ACTION_VIEW, goUrl.toUri())) }
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, goUrl.toUri()))
+            } catch (_: Exception) {
+            }
         }
     }
 

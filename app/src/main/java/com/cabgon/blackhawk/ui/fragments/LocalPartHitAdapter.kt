@@ -7,6 +7,7 @@ import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import com.cabgon.blackhawk.R
 import com.cabgon.blackhawk.data.RAGIndex
+import com.cabgon.blackhawk.ui.util.dispatchListDiff
 
 class LocalPartHitAdapter(
     private val onClick: (RAGIndex.Hit) -> Unit
@@ -36,7 +37,8 @@ class LocalPartHitAdapter(
     }
 
     fun submitList(newItems: List<RAGIndex.Hit>) {
-        items = newItems
-        notifyDataSetChanged()
+        val oldItems = items
+        items = newItems.toList()
+        dispatchListDiff(this, oldItems, items)
     }
 }

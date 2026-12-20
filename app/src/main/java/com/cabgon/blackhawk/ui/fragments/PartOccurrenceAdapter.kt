@@ -7,6 +7,7 @@ import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import com.cabgon.blackhawk.R
 import com.cabgon.blackhawk.data.PartOccurrence
+import com.cabgon.blackhawk.ui.util.dispatchListDiff
 
 class PartOccurrenceAdapter(
     private val onClick: (PartOccurrence) -> Unit
@@ -15,8 +16,9 @@ class PartOccurrenceAdapter(
     private var items: List<PartOccurrence> = emptyList()
 
     fun submitList(newItems: List<PartOccurrence>) {
-        items = newItems
-        notifyDataSetChanged()
+        val oldItems = items
+        items = newItems.toList()
+        dispatchListDiff(this, oldItems, items)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {

@@ -22,6 +22,21 @@
         android:supportsRtl="false"
         android:networkSecurityConfig="@xml/network_security_config"
         android:theme="@style/Theme.BlackHawk">
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="developer_requests" />
+        <meta-data
+            android:name="firebase_messaging_installation_id_enabled"
+            android:value="true" />
+
+        <service
+            android:name=".notifications.DeveloperNotificationService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
         <activity android:name=".ui.PendingApprovalActivity"
             android:exported="false"/>
         <activity
@@ -59,6 +74,10 @@
             android:name=".ui.gallery.GalleryVideoFullscreenActivity"
             android:exported="false"
             android:theme="@style/Theme.BlackHawk" />
+        <activity
+            android:name=".ui.IntroAnimationActivity"
+            android:exported="false"
+            android:theme="@style/Theme.BlackHawk.IntroAnimation" />
         <activity
             android:name=".ui.StartupActivity"
             android:exported="true"

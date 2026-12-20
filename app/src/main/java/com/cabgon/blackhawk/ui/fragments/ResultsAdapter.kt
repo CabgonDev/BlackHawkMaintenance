@@ -73,6 +73,7 @@ class ResultsAdapter(
         return when (getItem(position)) {
             is Row.Header -> VIEW_TYPE_HEADER
             is Row.HitRow -> VIEW_TYPE_HIT
+            null -> throw IllegalStateException("Elemento nulo en posición $position")
         }
     }
 
@@ -109,6 +110,7 @@ class ResultsAdapter(
         when (val row = getItem(position)) {
             is Row.Header -> (holder as HeaderVH).bind(row)
             is Row.HitRow -> (holder as HitVH).bind(row)
+            null -> throw IllegalStateException("Elemento nulo en posición $position")
         }
     }
 
@@ -207,13 +209,14 @@ class ResultsAdapter(
                 if (customOpen != null) {
                     customOpen(hit)
                 } else {
-                    runCatching {
+                    try {
                         val ctx = view.context
                         ctx.startActivity(
                             Intent(ctx, com.cabgon.blackhawk.ui.pdf.PdfViewerActivity::class.java)
                                 .putExtra("assetPath", hit.manual)
                                 .putExtra("page", page)
                         )
+                    } catch (_: Exception) {
                     }
                 }
             }

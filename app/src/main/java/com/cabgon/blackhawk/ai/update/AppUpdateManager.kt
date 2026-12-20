@@ -19,10 +19,6 @@ import com.google.firebase.firestore.Source
 import com.google.firebase.storage.FileDownloadTask
 import com.google.firebase.storage.OnProgressListener
 import com.google.firebase.storage.storage
-import java.io.File
-import java.security.MessageDigest
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -30,6 +26,10 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.security.MessageDigest
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 object AppUpdateManager {
 
@@ -361,8 +361,14 @@ object AppUpdateManager {
             if (cont.isActive) cont.cancel(CancellationException("Descarga cancelada"))
         }
         cont.invokeOnCancellation {
-            runCatching { removeOnProgressListener(progress) }
-            runCatching { cancel() }
+            try {
+                removeOnProgressListener(progress)
+            } catch (_: Exception) {
+            }
+            try {
+                cancel()
+            } catch (_: Exception) {
+            }
         }
     }
 }

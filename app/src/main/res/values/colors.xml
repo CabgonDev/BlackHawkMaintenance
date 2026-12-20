@@ -23,7 +23,7 @@
     <color name="primary">#145873</color>
     <color name="secondary">#246A53</color>
     <color name="onPrimary">#FFFFFF</color>
-    <color name="splash_screen_background">#081A24</color>
+    <color name="splash_screen_background">#000000</color>
     <color name="login_status_surface">@color/bhm_panel</color>
     <color name="login_status_border">@color/bhm_border</color>
     <color name="login_status_text">@color/bhm_text</color>
@@ -79,7 +79,6 @@
     <color name="frequencies_text_primary">@color/bhm_text</color>
     <color name="frequencies_text_secondary">@color/bhm_text_secondary</color>
 
-    <color name="preflight_surface">@color/bhm_surface</color>
     <color name="preflight_card">@color/bhm_panel</color>
     <color name="preflight_border">@color/bhm_border</color>
     <color name="preflight_border_strong">#C0D0DA</color>

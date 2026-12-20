@@ -14,6 +14,7 @@ import com.cabgon.blackhawk.data.inspection40h.Inspection40hChecklistStore
 import com.cabgon.blackhawk.data.inspection40h.Inspection40hRepository
 import com.cabgon.blackhawk.databinding.ItemPreflightChecklistBinding
 import com.cabgon.blackhawk.databinding.ItemPreflightSectionHeaderBinding
+import com.cabgon.blackhawk.ui.util.dispatchListDiff
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -59,7 +60,7 @@ class Inspection40hChecklistAdapter(
     fun setReadOnly(value: Boolean) {
         if (readOnly == value) return
         readOnly = value
-        notifyDataSetChanged()
+        if (itemCount > 0) notifyItemRangeChanged(0, itemCount)
     }
 
     fun applyOptimisticToggle(itemId: String, checked: Boolean, checkedByFirstLastName: String?) {
@@ -321,6 +322,7 @@ class Inspection40hChecklistAdapter(
     }
 
     private fun rebuildRows() {
+        val oldRows = rows.toList()
         rows.clear()
 
         val itemsBySection = inspectionItems.groupBy { item ->
@@ -350,6 +352,6 @@ class Inspection40hChecklistAdapter(
             }
         }
 
-        notifyDataSetChanged()
+        dispatchListDiff(this, oldRows, rows.toList())
     }
 }

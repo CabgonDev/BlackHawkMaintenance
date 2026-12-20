@@ -9,6 +9,7 @@ import androidx.core.view.ViewCompat
 import androidx.recyclerview.widget.RecyclerView
 import com.cabgon.blackhawk.R
 import com.cabgon.blackhawk.databinding.ItemEnRutaListBinding
+import com.cabgon.blackhawk.ui.util.dispatchListDiff
 
 class EnRutaListAdapter(
     private var items: List<EnRutaViewModel.EnRutaListItemUi>,
@@ -17,8 +18,9 @@ class EnRutaListAdapter(
 ) : RecyclerView.Adapter<EnRutaListAdapter.EnRutaViewHolder>() {
 
     fun submitList(newItems: List<EnRutaViewModel.EnRutaListItemUi>) {
-        items = newItems
-        notifyDataSetChanged()
+        val oldItems = items
+        items = newItems.toList()
+        dispatchListDiff(this, oldItems, items)
     }
 
     inner class EnRutaViewHolder(private val binding: ItemEnRutaListBinding) :

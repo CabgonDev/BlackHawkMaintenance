@@ -4,20 +4,20 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.widget.ImageView
-import kotlinx.coroutines.tasks.await
-import com.google.firebase.firestore.DocumentSnapshot
-import com.google.firebase.firestore.Source
-import com.google.firebase.storage.StorageException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import com.cabgon.blackhawk.data.user.UserProfile
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.Source
 import com.google.firebase.storage.FirebaseStorage
+import com.google.firebase.storage.StorageException
 import com.google.firebase.storage.StorageMetadata
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -352,7 +352,10 @@ class GalleryRepository {
             try {
                 decodeSampledFile(tmp.absolutePath, reqWidth, reqHeight)
             } finally {
-                runCatching { tmp.delete() }
+                try {
+                    tmp.delete()
+                } catch (_: Exception) {
+                }
             }
         } ?: throw IllegalStateException("No se pudo decodificar la imagen.")
 

@@ -9,7 +9,11 @@ plugins {
 }
 
 fun composeSurfacesLiteral(raw: String): String {
-    val surfaces = raw.split(',').map(String::trim).filter(String::isNotEmpty).distinct()
+    val surfaces = raw.splitToSequence(',')
+        .map(String::trim)
+        .filter(String::isNotEmpty)
+        .distinct()
+        .toList()
     require(surfaces.all { it.matches(Regex("[a-z][a-z0-9_]*")) }) {
         "Compose surface IDs must be lower snake case, separated by commas."
     }
@@ -30,7 +34,7 @@ val releaseSigningPropertyNames = listOf(
     "storeFile",
     "storePassword",
     "keyAlias",
-    "keyPassword"
+    "keyPassword",
 )
 val missingReleaseSigningProperties = releaseSigningPropertyNames.filter { name ->
     keystoreProps.getProperty(name)?.trim().isNullOrEmpty()
@@ -38,7 +42,7 @@ val missingReleaseSigningProperties = releaseSigningPropertyNames.filter { name 
 val releasePackagingRequested = gradle.startParameter.taskNames.any { taskName ->
     taskName.substringAfterLast(':').contains("release", ignoreCase = true) &&
         taskName.substringAfterLast(':').contains(
-            Regex("assemble|bundle|package|install", RegexOption.IGNORE_CASE)
+            Regex("assemble|bundle|package|install", RegexOption.IGNORE_CASE),
         )
 }
 
@@ -67,6 +71,7 @@ require((candidateName == null) == (candidateCode == null)) {
 android {
     namespace = "com.cabgon.blackhawk"
     compileSdk = 37
+    compileSdkMinor = 2
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -100,9 +105,13 @@ android {
             dimension = "environment"
             applicationIdSuffix = ".dev"
             versionNameSuffix = "-dev"
-            buildConfigField("String", "COMPOSE_SURFACES", composeSurfacesLiteral(
-                providers.gradleProperty("bhmComposeDevSurfaces").orElse("").get()
-            ))
+            buildConfigField(
+                "String",
+                "COMPOSE_SURFACES",
+                composeSurfacesLiteral(
+                    providers.gradleProperty("bhmComposeDevSurfaces").orElse("").get(),
+                ),
+            )
             buildConfigField("String", "FIREBASE_ENVIRONMENT", "\"dev\"")
             buildConfigField("String", "FIREBASE_EMULATOR_HOST", "\"${providers.gradleProperty("firebaseEmulatorHost").orElse("10.0.2.2").get()}\"")
             manifestPlaceholders["usesCleartextTraffic"] = "true"
@@ -111,9 +120,13 @@ android {
             dimension = "environment"
             applicationIdSuffix = ".staging"
             versionNameSuffix = "-staging"
-            buildConfigField("String", "COMPOSE_SURFACES", composeSurfacesLiteral(
-                providers.gradleProperty("bhmComposeStagingSurfaces").orElse("").get()
-            ))
+            buildConfigField(
+                "String",
+                "COMPOSE_SURFACES",
+                composeSurfacesLiteral(
+                    providers.gradleProperty("bhmComposeStagingSurfaces").orElse("").get(),
+                ),
+            )
             buildConfigField("String", "FIREBASE_ENVIRONMENT", "\"staging\"")
             buildConfigField("String", "FIREBASE_EMULATOR_HOST", "\"${providers.gradleProperty("firebaseEmulatorHost").orElse("10.0.2.2").get()}\"")
             manifestPlaceholders["usesCleartextTraffic"] = "true"
@@ -189,10 +202,12 @@ android {
 
 androidComponents {
     beforeVariants { variant ->
-        val production = variant.productFlavors.any { it.second == "prod" }
+        val production = variant.productFlavors.any { (_, flavor) -> flavor == "prod" }
         // Production has no debug variant; local flavors cannot be signed releases.
-        if ((production && variant.buildType == "debug") ||
-            (!production && variant.buildType == "release")) variant.enable = false
+        val excludedBuildType = if (production) "debug" else "release"
+        if (variant.buildType == excludedBuildType) {
+            variant.enable = false
+        }
     }
 }
 
@@ -219,26 +234,28 @@ ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
 
-tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+tasks.withType<Test>().configureEach {
     maxParallelForks = 1
     minHeapSize = "32m"
     maxHeapSize = "256m"
 }
 
 dependencies {
-    implementation(platform(libs.compose.bom))
+    listOf(configurations.implementation, configurations.androidTestImplementation).forEach { scope ->
+        add(scope.name, platform(libs.compose.bom))
+    }
     implementation(libs.compose.foundation)
     implementation(libs.compose.material3)
     implementation(libs.compose.ui)
     debugImplementation(libs.compose.ui.preview)
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)
-    androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.test.espresso.core)
 
-    testImplementation(libs.junit)
-    androidTestImplementation(libs.junit)
+    listOf(configurations.testImplementation, configurations.androidTestImplementation).forEach { scope ->
+        add(scope.name, libs.junit)
+    }
     androidTestImplementation(libs.room.testing)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.rules)
@@ -277,6 +294,7 @@ dependencies {
     implementation(libs.firebase.storage.ktx)
     implementation(libs.firebase.remoteconfig.ktx)
     implementation(libs.firebase.functions.ktx)
+    implementation(libs.firebase.messaging)
     implementation(libs.firebase.appcheck.recaptcha)
 
     implementation(libs.swiperefreshlayout)
@@ -286,4 +304,5 @@ dependencies {
     implementation(libs.lightcompressor)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.ui)
+    implementation(libs.media3.ui.compose)
 }

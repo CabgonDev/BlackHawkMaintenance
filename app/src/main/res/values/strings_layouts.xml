@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="layout_0_0">0 / 0</string>
-    <string name="layout_0_manuales_disponibles">0 manuales disponibles</string>
     <string name="layout_2_columnas">2 columnas</string>
     <string name="layout_3_columnas">3 columnas</string>
     <string name="layout_abrir_panel_de_prevuelo">Abrir panel de prevuelo</string>
@@ -49,7 +48,6 @@
     <string name="layout_datos_complementarios">Datos complementarios</string>
     <string name="layout_datos_generales">Datos generales</string>
     <string name="layout_delete_inspection">Eliminar inspección</string>
-    <string name="layout_documentacion_tecnica_procedimientos_e_informacion_operativa">Documentación técnica, procedimientos e información operativa.</string>
     <string name="layout_eliminar">Eliminar</string>
     <string name="layout_emergency">Emergency</string>
     <string name="layout_en_curso">En curso</string>
@@ -91,7 +89,7 @@
     <string name="layout_inspecciones_registradas">Inspecciones registradas</string>
     <string name="layout_inspection120h_list_crea_la_primera_bitacora_desde_el_boton">Crea la primera bitácora desde el botón inferior para iniciar el seguimiento del paquete.</string>
     <string name="layout_ir_al_manual">Ir al manual</string>
-    <string name="layout_lcf1">LCF1</string>
+    <string name="layout_lcf1" tools:ignore="Typos">LCF1</string>
     <string name="layout_lcf2">LCF2</string>
     <string name="layout_lock">Lock: —</string>
     <string name="layout_manuales_tecnicos">Manuales técnicos</string>
@@ -122,7 +120,6 @@
     <string name="layout_ota_contenido">OTA · CONTENIDO</string>
     <string name="layout_ota_frecuencias">OTA · FRECUENCIAS</string>
     <string name="layout_panel_de_prevuelo">Panel de prevuelo</string>
-    <string name="layout_paquete">Paquete</string>
     <string name="layout_pendiente">Pendiente</string>
     <string name="layout_preflight_list_abre_una_inspeccion_para_continuar_el_checklist">Abre una inspección para continuar el checklist o elimina registros que ya no necesites.</string>
     <string name="layout_preflight_list_controla_el_estado_de_cada_inspeccion_abre">Controla el estado de cada inspección, abre borradores activos y da seguimiento al alistamiento de cada aeronave.</string>

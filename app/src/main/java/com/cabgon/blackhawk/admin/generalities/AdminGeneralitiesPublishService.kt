@@ -161,8 +161,9 @@ class AdminGeneralitiesPublishService {
 
     private suspend fun releaseLock(lockId: String) {
         val ref = locksCol.document(lockId)
-        runCatching {
+        try {
             ref.delete().await()
+        } catch (_: Exception) {
         }
     }
 

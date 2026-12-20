@@ -48,9 +48,10 @@ class BiometricCredentialStore(context: Context) {
 
     fun clear() {
         prefs.edit { clear() }
-        runCatching {
+        try {
             val keyStore = KeyStore.getInstance(ANDROID_KEY_STORE).apply { load(null) }
             keyStore.deleteEntry(KEY_ALIAS)
+        } catch (_: Exception) {
         }
     }
 

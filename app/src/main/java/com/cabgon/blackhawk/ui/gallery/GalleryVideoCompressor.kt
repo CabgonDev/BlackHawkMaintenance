@@ -38,7 +38,10 @@ object GalleryVideoCompressor {
         )
         if (lowResult.bytes in 1..TARGET_MAX_BYTES) return lowResult
 
-        runCatching { lowResult.file.delete() }
+        try {
+            lowResult.file.delete()
+        } catch (_: Exception) {
+        }
 
         val veryLowResult = compressOnce(
             context = context,
@@ -50,7 +53,10 @@ object GalleryVideoCompressor {
         )
         if (veryLowResult.bytes in 1..TARGET_MAX_BYTES) return veryLowResult
 
-        runCatching { veryLowResult.file.delete() }
+        try {
+            veryLowResult.file.delete()
+        } catch (_: Exception) {
+        }
         throw IllegalStateException("El video sigue excediendo 40 MB incluso después de optimizarlo.")
     }
 
@@ -146,7 +152,10 @@ object GalleryVideoCompressor {
         )
 
         cont.invokeOnCancellation {
-            runCatching { VideoCompressor.cancel() }
+            try {
+                VideoCompressor.cancel()
+            } catch (_: Exception) {
+            }
             outputFile.delete()
         }
     }

@@ -42,9 +42,10 @@ class DeviceBindingStore(context: Context? = null) {
     /** Removes the local device key and every local account binding after a remote release succeeds. */
     fun clearBinding() {
         prefs?.edit { clear() }
-        runCatching {
+        try {
             val keyStore = KeyStore.getInstance(ANDROID_KEY_STORE).apply { load(null) }
             if (keyStore.containsAlias(KEY_ALIAS)) keyStore.deleteEntry(KEY_ALIAS)
+        } catch (_: Exception) {
         }
     }
 

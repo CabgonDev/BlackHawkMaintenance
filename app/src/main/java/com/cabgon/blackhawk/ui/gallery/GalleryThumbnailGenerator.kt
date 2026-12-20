@@ -25,7 +25,7 @@ object GalleryThumbnailGenerator {
             reqWidth = THUMB_SIZE,
             reqHeight = THUMB_SIZE
         )
-        val scaled = scaleCenterCrop(raw, THUMB_SIZE, THUMB_SIZE)
+        val scaled = scaleCenterCrop(raw)
         return scaled.toJpegBytes(JPEG_QUALITY)
     }
 
@@ -35,7 +35,7 @@ object GalleryThumbnailGenerator {
             reqWidth = THUMB_SIZE,
             reqHeight = THUMB_SIZE
         )
-        val scaled = scaleCenterCrop(raw, THUMB_SIZE, THUMB_SIZE)
+        val scaled = scaleCenterCrop(raw)
         return scaled.toJpegBytes(JPEG_QUALITY)
     }
 
@@ -49,7 +49,7 @@ object GalleryThumbnailGenerator {
             reqWidth = DISPLAY_MAX_DIMENSION,
             reqHeight = DISPLAY_MAX_DIMENSION
         )
-        val scaled = scaleToFit(raw, DISPLAY_MAX_DIMENSION, DISPLAY_MAX_DIMENSION)
+        val scaled = scaleToFit(raw)
         return scaled.toJpegBytes(DISPLAY_QUALITY)
     }
 
@@ -59,7 +59,7 @@ object GalleryThumbnailGenerator {
             reqWidth = DISPLAY_MAX_DIMENSION,
             reqHeight = DISPLAY_MAX_DIMENSION
         )
-        val scaled = scaleToFit(raw, DISPLAY_MAX_DIMENSION, DISPLAY_MAX_DIMENSION)
+        val scaled = scaleToFit(raw)
         return scaled.toJpegBytes(DISPLAY_QUALITY)
     }
 
@@ -73,10 +73,13 @@ object GalleryThumbnailGenerator {
             val frame = mmr.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                 ?: mmr.frameAtTime
                 ?: throw IllegalStateException("No se pudo generar miniatura del video.")
-            val scaled = scaleCenterCrop(frame, THUMB_SIZE, THUMB_SIZE)
+            val scaled = scaleCenterCrop(frame)
             scaled.toJpegBytes(JPEG_QUALITY)
         } finally {
-            runCatching { mmr.release() }
+            try {
+                mmr.release()
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -130,8 +133,8 @@ object GalleryThumbnailGenerator {
         var inSampleSize = 1
 
         if (rawHeight > reqHeight || rawWidth > reqWidth) {
-            var halfHeight = rawHeight / 2
-            var halfWidth = rawWidth / 2
+            val halfHeight = rawHeight / 2
+            val halfWidth = rawWidth / 2
 
             while (halfHeight / inSampleSize >= reqHeight && halfWidth / inSampleSize >= reqWidth) {
                 inSampleSize *= 2
@@ -141,7 +144,9 @@ object GalleryThumbnailGenerator {
         return inSampleSize.coerceAtLeast(1)
     }
 
-    private fun scaleCenterCrop(src: Bitmap, width: Int, height: Int): Bitmap {
+    private fun scaleCenterCrop(src: Bitmap): Bitmap {
+        val width = THUMB_SIZE
+        val height = THUMB_SIZE
         val scale = maxOf(width / src.width.toFloat(), height / src.height.toFloat())
         val scaledWidth = (src.width * scale).toInt()
         val scaledHeight = (src.height * scale).toInt()
@@ -159,7 +164,9 @@ object GalleryThumbnailGenerator {
         )
     }
 
-    private fun scaleToFit(src: Bitmap, maxWidth: Int, maxHeight: Int): Bitmap {
+    private fun scaleToFit(src: Bitmap): Bitmap {
+        val maxWidth = DISPLAY_MAX_DIMENSION
+        val maxHeight = DISPLAY_MAX_DIMENSION
         if (src.width <= maxWidth && src.height <= maxHeight) {
             return src
         }

@@ -13,6 +13,7 @@ import com.cabgon.blackhawk.data.preflight.ChecklistStore
 import com.cabgon.blackhawk.data.preflight.PreflightRepository
 import com.cabgon.blackhawk.databinding.ItemPreflightChecklistBinding
 import com.cabgon.blackhawk.databinding.ItemPreflightSectionHeaderBinding
+import com.cabgon.blackhawk.ui.util.dispatchListDiff
 
 class PreflightChecklistAdapter(
     private val specByOrder: Map<Int, ChecklistItem>,
@@ -266,6 +267,7 @@ class PreflightChecklistAdapter(
     }
 
     private fun rebuildRows() {
+        val oldRows = rows.toList()
         rows.clear()
 
         val itemsBySection = inspectionItems.groupBy { item ->
@@ -295,6 +297,6 @@ class PreflightChecklistAdapter(
             }
         }
 
-        notifyDataSetChanged()
+        dispatchListDiff(this, oldRows, rows.toList())
     }
 }

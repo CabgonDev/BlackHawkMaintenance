@@ -59,8 +59,14 @@ class SignatureView @JvmOverloads constructor(
         when (event.action) {
             MotionEvent.ACTION_DOWN -> path.moveTo(x, y)
             MotionEvent.ACTION_MOVE -> path.lineTo(x, y)
+            MotionEvent.ACTION_UP -> performClick()
         }
         invalidate()
+        return true
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
         return true
     }
 }

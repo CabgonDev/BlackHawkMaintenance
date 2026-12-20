@@ -11,5 +11,9 @@ data class AdminUserItem(
     val deviceLastSeenAt: Timestamp?,
     val appLastSeenAt: Timestamp?,
     val appVersionCode: Long?,
-    val appVersionName: String
-)
+    val appVersionName: String,
+    val resetRequestId: String? = null,
+    val resetRequestedAt: Timestamp? = null
+) {
+    val resetFolio: String get() = resetRequestId.orEmpty().take(8).uppercase()
+}

@@ -1,20 +1,23 @@
 package com.cabgon.blackhawk.data.user
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.provider.Settings
 import java.security.MessageDigest
 
 /**
- * Stable, non-reversible continuity signal for the Android user/profile.
+ * Versioned pseudonymous continuity signal for the Android user/profile.
  *
- * The raw ANDROID_ID never leaves the device. It is only used to derive a
- * versioned hash that lets a reinstall recover the binding on the same
- * Android user after the Keystore key has been removed.
+ * The raw ANDROID_ID stays on the device. Its versioned hash is sent to the
+ * backend so a reinstall can recover the binding on the same Android user
+ * after the Keystore key has been removed. Treat the hash as an identifier
+ * and protect it with the same access and retention controls as the binding.
  */
 object DeviceInstallIdentity {
     private const val PREFIX = "blackhawk-install-v1:"
     private const val INVALID_ANDROID_ID = "9774d56d682e549c"
 
+    @SuppressLint("HardwareIds")
     fun hash(context: Context): String {
         val androidId = Settings.Secure.getString(
             context.applicationContext.contentResolver,

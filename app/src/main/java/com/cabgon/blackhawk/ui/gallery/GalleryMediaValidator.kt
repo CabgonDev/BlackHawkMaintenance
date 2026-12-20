@@ -171,7 +171,10 @@ object GalleryMediaValidator {
                 ?.toLongOrNull() ?: 0L
             ((millis + 999L) / 1000L).toInt()
         } finally {
-            runCatching { mmr.release() }
+            try {
+                mmr.release()
+            } catch (_: Exception) {
+            }
         }
     }
 

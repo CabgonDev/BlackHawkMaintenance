@@ -7,6 +7,7 @@ import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
 import com.cabgon.blackhawk.R
 import com.cabgon.blackhawk.databinding.ItemAdminAuditLogBinding
+import com.cabgon.blackhawk.ui.util.dispatchListDiff
 import java.util.Date
 
 class AdminAuditLogAdapter(
@@ -18,8 +19,9 @@ class AdminAuditLogAdapter(
     private var list: List<AdminFrequenciesRepository.AuditEntry> = emptyList()
 
     fun submit(newList: List<AdminFrequenciesRepository.AuditEntry>) {
-        list = newList
-        notifyDataSetChanged()
+        val oldList = list
+        list = newList.toList()
+        dispatchListDiff(this, oldList, list)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {

@@ -104,28 +104,17 @@
                 android:orientation="vertical"
                 android:padding="18dp">
 
-                <LinearLayout
-                    android:layout_width="match_parent"
+                <TextView
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    app:drawableStartCompat="@drawable/ic_search_24"
+                    android:drawablePadding="8dp"
+                    app:drawableTint="@color/manuals_text_primary"
                     android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <ImageView
-                        android:layout_width="18dp"
-                        android:layout_height="18dp"
-                        android:contentDescription="@string/buscar"
-                        android:src="@drawable/ic_search_24"
-                        app:tint="@color/manuals_text_primary" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="8dp"
-                        android:text="@string/buscar_n_mero_de_parte"
-                        android:textColor="@color/manuals_text_primary"
-                        android:textSize="15sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
+                    android:text="@string/buscar_n_mero_de_parte"
+                    android:textColor="@color/manuals_text_primary"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
 
                 <TextView
                     android:layout_width="match_parent"

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="manual_background_action">Descargar en segundo plano</string>
     <string name="manual_background_cancel_and_enter">Cancelar y entrar</string>
     <string name="manual_background_cancelling">Cancelando la descarga de manuales…</string>
@@ -35,8 +35,8 @@
     <string name="about_selected_package">Paquete activo</string>
     <string name="about_catalog">Catálogo</string>
     <string name="about_pending_update">Actualización pendiente</string>
-    <string name="about_release_verified">Versión OTA %1$d verificada y activa</string>
-    <string name="about_release_repair">Versión OTA %1$d pendiente de verificar o reparar</string>
+    <string name="about_release_verified" tools:ignore="PluralsCandidate">Versión OTA %1$d verificada y activa</string>
+    <string name="about_release_repair" tools:ignore="PluralsCandidate">Versión OTA %1$d pendiente de verificar o reparar</string>
     <string name="about_release_pending">Versión OTA %1$d en preparación</string>
     <string name="about_catalog_version">Catálogo local · Versión %1$d</string>
     <string name="about_catalog_builtin">Catálogo incluido con la aplicación</string>

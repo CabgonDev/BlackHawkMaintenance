@@ -8,6 +8,7 @@ import com.cabgon.blackhawk.databinding.ItemGenTableHeader3Binding
 import com.cabgon.blackhawk.databinding.ItemGenTableRow2Binding
 import com.cabgon.blackhawk.databinding.ItemGenTableRow3Binding
 import com.cabgon.blackhawk.databinding.ItemGenTableTitleBinding
+import com.cabgon.blackhawk.ui.util.dispatchListDiff
 
 class GeneralitiesBlocksAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
@@ -22,9 +23,10 @@ class GeneralitiesBlocksAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>(
     private val items = mutableListOf<Item>()
 
     fun submit(newItems: List<Item>) {
+        val oldItems = items.toList()
         items.clear()
         items.addAll(newItems)
-        notifyDataSetChanged()
+        dispatchListDiff(this, oldItems, items.toList())
     }
 
     override fun getItemCount(): Int = items.size

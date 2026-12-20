@@ -13,13 +13,16 @@ import androidx.core.view.updatePadding
 import androidx.core.view.WindowInsetsControllerCompat
 import com.cabgon.blackhawk.R
 
+@Suppress("DEPRECATION")
 internal fun Activity.applyBrandSystemBars() {
-    val brandColor = ContextCompat.getColor(this, R.color.primary)
-    window.statusBarColor = brandColor
-    window.navigationBarColor = brandColor
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        window.isStatusBarContrastEnforced = false
-        window.isNavigationBarContrastEnforced = false
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+        val brandColor = ContextCompat.getColor(this, R.color.primary)
+        window.statusBarColor = brandColor
+        window.navigationBarColor = brandColor
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isStatusBarContrastEnforced = false
+            window.isNavigationBarContrastEnforced = false
+        }
     }
     WindowInsetsControllerCompat(window, window.decorView).apply {
         isAppearanceLightStatusBars = false

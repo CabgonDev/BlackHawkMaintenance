@@ -20,7 +20,10 @@ class UsersAdapter(
 ) : ListAdapter<AdminUserItem, RecyclerView.ViewHolder>(DIFF) {
 
     override fun getItemViewType(position: Int): Int {
-        return if (mode == UsersListFragment.Mode.SOLICITUDES) 1 else 0
+        return when (mode) {
+            UsersListFragment.Mode.SOLICITUDES, UsersListFragment.Mode.RESTABLECIMIENTOS -> 1
+            else -> 0
+        }
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
@@ -74,7 +77,14 @@ class UsersAdapter(
 
         fun bind(u: AdminUserItem) {
             b.txtName.text = u.nombre
-            b.txtSub.text = u.email
+            b.txtSub.text = if (u.resetRequestId == null) {
+                u.email
+            } else {
+                val time = u.resetRequestedAt?.toDate()?.let {
+                    DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(it)
+                }.orEmpty()
+                b.root.context.getString(R.string.device_reset_row, u.email, u.resetFolio, time)
+            }
             b.btnApprove.setOnClickListener { onApprove(u) }
             b.btnReject.setOnClickListener { onReject(u) }
         }

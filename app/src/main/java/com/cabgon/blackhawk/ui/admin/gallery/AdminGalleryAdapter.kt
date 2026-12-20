@@ -6,6 +6,7 @@ import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
 import com.cabgon.blackhawk.databinding.ItemAdminGalleryBinding
 import com.cabgon.blackhawk.ui.gallery.GalleryItem
+import com.cabgon.blackhawk.ui.util.dispatchListDiff
 import java.text.SimpleDateFormat
 import java.util.Locale
 
@@ -21,9 +22,10 @@ class AdminGalleryAdapter(
     private val fmt = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
 
     fun submit(list: List<GalleryItem>) {
+        val oldItems = items.toList()
         items.clear()
         items.addAll(list)
-        notifyDataSetChanged()
+        dispatchListDiff(this, oldItems, items.toList())
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): AdminGalleryVH {
