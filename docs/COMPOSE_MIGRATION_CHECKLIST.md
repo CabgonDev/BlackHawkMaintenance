@@ -1,6 +1,6 @@
 # BlackHawkMaintenance · Checklist de migración a Jetpack Compose
 
-**Checklist** `v6.1.4` · **Revisión** 20 de diciembre de 2026 (America/Mexico_City) · **App revisada** `6.11.5` (`6115`) · [Versión del proyecto](../app/version.properties)
+**Checklist** `v6.1.4` · **Revisión** 20 de diciembre de 2026 (America/Mexico_City) · **App revisada** `6.11.5` (`6115`) · [Historial y puntos de reversión](REGISTRO_VERSIONES.md) · [Versión del proyecto](../app/version.properties)
 
 **Proyecto auditado** `C:/Users/t-he-/AndroidStudioProjects/BlackHawkMaintenance`. Inventario inicial del árbol completo en `49eb30b78a078cab809173ed7da2d82ded470cf5`. La preparación de Compose se realizó en `chore/compose-phase-0` a partir de `dd90f6b`.
 
@@ -16,7 +16,7 @@
 | `v6.1.1` | 2026-12-12 | Aplicación de los criterios KMP al piloto de «Acerca de» y registro de lo pendiente por componente. |
 | `v6.1.2` | 2026-12-19 | Registro de MIG-01 y MIG-02, resultados de las pruebas e inventario actualizado de layouts. |
 | `v6.1.3` | 2026-12-20 | Vinculación de MIG-01 y MIG-02 con el commit verificado en el archivo Git local. |
-| `v6.1.4` | 2026-12-20 | Enlace permanente al commit de MIG-01 y MIG-02 y [criterio de publicación en Git](../AGENTS.md#publicación-automática-en-git). |
+| `v6.1.4` | 2026-12-20 | Enlace permanente al commit de MIG-01 y MIG-02 y [criterio de publicación en Git](../AGENTS.md#cierre-de-cada-cambio-en-git). |
 
 - **PATCH** (`6.0.x`) para marcar ítems, asociar PR/commits y registrar hallazgos puntuales.
 - **MINOR** (`6.x.0`) para cerrar una fase, agregar o reordenar pantallas y ajustar el despliegue.
@@ -98,7 +98,7 @@ Las evidencias de Android Studio enlazadas en este documento se conservan localm
 
 El commit `9accefb7605ddac3fff9a7b5cacedd7f6f40f2e2` reúne las filas y tarjetas de «Acerca de» porque ambas migraciones modifican `AboutFragment` y sus pruebas. Se verificó su importación el 20 de diciembre de 2026 y se compararon los 18 archivos con la copia de trabajo. Incluye 13 archivos nuevos, 3 modificados y 2 XML retirados.
 
-El [commit de las dos migraciones en GitHub](https://github.com/CabgonDev/BlackHawkMaintenance/commit/9accefb7605ddac3fff9a7b5cacedd7f6f40f2e2) tiene como padre `270ff78457e0c621a3c02b91b7e1cef6cd0db401`. El enlace se resolverá cuando el remoto reciba esa revisión. La copia local de respaldo se conserva en [el archivo Git del piloto](../migration_artifacts/compose-about-mig-01-02.bundle). El historial de Git y la publicación de una versión de la app se verifican por separado.
+El [commit de las dos migraciones en GitHub](https://github.com/CabgonDev/BlackHawkMaintenance/commit/9accefb7605ddac3fff9a7b5cacedd7f6f40f2e2) tiene como padre `270ff78457e0c621a3c02b91b7e1cef6cd0db401`. El [registro de versiones](REGISTRO_VERSIONES.md) identifica la revisión de cada entrega y su punto de reversión. El historial de Git y la publicación de una versión de la app se verifican por separado.
 
 ## 5. Checklist por fases
 

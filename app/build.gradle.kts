@@ -8,6 +8,8 @@ plugins {
     alias(libs.plugins.kotlinCompose)
 }
 
+apply(from = rootProject.file("gradle/entregas.gradle.kts"))
+
 fun composeSurfacesLiteral(raw: String): String {
     val surfaces = raw.splitToSequence(',')
         .map(String::trim)
