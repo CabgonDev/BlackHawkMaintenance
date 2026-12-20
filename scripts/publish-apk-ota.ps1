@@ -43,6 +43,17 @@ param(
     [Parameter(Mandatory = $true, ParameterSetName = 'Interactive')]
     [string] $ExpectedVersionName,
 
+    [Parameter(ParameterSetName = 'Interactive')]
+    [string] $ActivationPhrase,
+
+    [Parameter(ParameterSetName = 'Interactive')]
+    [switch] $SkipActivation,
+
+    [Parameter(ParameterSetName = 'Publish')]
+    [Parameter(ParameterSetName = 'Local')]
+    [Parameter(ParameterSetName = 'Interactive')]
+    [string] $ReleaseNotes,
+
     [Parameter(Mandatory = $true, ParameterSetName = 'Rollback')]
     [string] $RollbackFrom,
 
@@ -57,7 +68,19 @@ $projectRoot = 'C:\Users\t-he-\AndroidStudioProjects\BlackHawkMaintenance'
 $backupRoot = 'C:\Users\t-he-\OneDrive\Desktop\BHM Codex\backups'
 $projectId = 'blackhawk-maintenance'
 $bucketName = 'blackhawk-maintenance.firebasestorage.app'
-$expectedCertificate = '024db26301133f4ac627a26f89169d11d0000ca535e631e1d9965ee3c8ec1b28'
+$signingConfigPath = Join-Path $PSScriptRoot 'release-signing-config.json'
+if (-not (Test-Path -LiteralPath $signingConfigPath -PathType Leaf)) {
+    throw "Missing release signing configuration: $signingConfigPath"
+}
+$signingConfig = Get-Content -LiteralPath $signingConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
+$expectedCertificate = ([string]$signingConfig.certificateSha256).Replace(':', '').ToLowerInvariant()
+$buildToolsVersion = ([string]$signingConfig.buildToolsVersion).Trim()
+if ($expectedCertificate -notmatch '^[a-f0-9]{64}$') {
+    throw 'The release signing certificate fingerprint must contain 64 hexadecimal characters.'
+}
+if ($buildToolsVersion -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') {
+    throw 'The Android Build Tools version is invalid.'
+}
 $documentUrl = "https://firestore.googleapis.com/v1/projects/$projectId/databases/(default)/documents/ai_ota/channels"
 $fieldPaths = @(
     'stable.minAppVersionCode',
@@ -66,6 +89,17 @@ $fieldPaths = @(
     'stable.config.appApkBytes',
     'stable.config.appApkSha256'
 )
+$releaseNotesProvided = $PSBoundParameters.ContainsKey('ReleaseNotes')
+if ($releaseNotesProvided) {
+    $ReleaseNotes = $ReleaseNotes.Replace([Environment]::NewLine, [string][char]10).Replace([string][char]13, [string][char]10).Trim()
+    if ([string]::IsNullOrWhiteSpace($ReleaseNotes)) {
+        throw 'Release notes cannot be empty when supplied.'
+    }
+    if ($ReleaseNotes.Length -gt 4000) {
+        throw 'Release notes cannot exceed 4000 characters.'
+    }
+    $fieldPaths += 'stable.config.releaseNotes'
+}
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 
 function Write-Utf8([string] $Path, [string] $Text) {
@@ -129,7 +163,9 @@ function Get-UnchangedFieldsJson($Document) {
     $stable = $fields.stable.mapValue.fields
     $stable.PSObject.Properties.Remove('minAppVersionCode')
     $config = $stable.config.mapValue.fields
-    @('appApkVersionCode', 'appApkPath', 'appApkBytes', 'appApkSha256') | ForEach-Object {
+    $selectedConfigKeys = @('appApkVersionCode', 'appApkPath', 'appApkBytes', 'appApkSha256')
+    if ($script:releaseNotesProvided) { $selectedConfigKeys += 'releaseNotes' }
+    $selectedConfigKeys | ForEach-Object {
         $config.PSObject.Properties.Remove($_)
     }
     return ConvertTo-Json -InputObject (ConvertTo-CanonicalNode $fields) -Depth 100 -Compress
@@ -161,16 +197,130 @@ function Get-ObjectMetadata([string] $ObjectName) {
     }
 }
 
-function Get-SdkTool([string] $Name) {
+function Get-SdkTool([string] $Name, [string] $Version) {
     $sdkRoot = $env:ANDROID_HOME
     if ([string]::IsNullOrWhiteSpace($sdkRoot)) { $sdkRoot = "$env:LOCALAPPDATA\Android\Sdk" }
-    $candidate = Get-ChildItem -LiteralPath (Join-Path $sdkRoot 'build-tools') -Directory |
-        Sort-Object Name -Descending |
-        ForEach-Object { Join-Path $_.FullName $Name } |
-        Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
-        Select-Object -First 1
-    if (-not $candidate) { throw "Android SDK tool unavailable: $Name" }
+    $buildToolsDir = Join-Path (Join-Path $sdkRoot 'build-tools') $Version
+    $candidate = Join-Path $buildToolsDir $Name
+    if (-not (Test-Path -LiteralPath $candidate -PathType Leaf)) {
+        throw "Android SDK Build Tools $Version does not provide $Name."
+    }
     return $candidate
+}
+
+function Format-UploadBytes([long] $Bytes) {
+    if ($Bytes -ge 1GB) { return ('{0:N2} GiB' -f ($Bytes / 1GB)) }
+    if ($Bytes -ge 1MB) { return ('{0:N2} MiB' -f ($Bytes / 1MB)) }
+    if ($Bytes -ge 1KB) { return ('{0:N2} KiB' -f ($Bytes / 1KB)) }
+    return "$Bytes B"
+}
+
+function Write-UploadProgress([long] $Sent, [long] $Total, [datetime] $StartedAt) {
+    $elapsedSeconds = [Math]::Max(((Get-Date) - $StartedAt).TotalSeconds, 0.001)
+    $percent = if ($Total -gt 0) { 100.0 * $Sent / $Total } else { 100.0 }
+    $bytesPerSecond = [long]($Sent / $elapsedSeconds)
+    Write-Output ("[BHM-UPLOAD] {0}/{1} {2:N1}% {3} / {4} | {5}/s" -f
+        $Sent, $Total, $percent, (Format-UploadBytes $Sent), (Format-UploadBytes $Total),
+        (Format-UploadBytes $bytesPerSecond))
+}
+
+function Upload-StorageObjectWithProgress {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string] $Path,
+
+        [Parameter(Mandatory = $true)]
+        [string] $ObjectName,
+
+        [Parameter(Mandatory = $true)]
+        [string] $AccessToken,
+
+        [Parameter(Mandatory = $true)]
+        [long] $TotalBytes,
+
+        [Parameter(Mandatory = $true)]
+        [string] $ContentType,
+
+        [Parameter(Mandatory = $true)]
+        [string] $Sha256,
+
+        [Parameter(Mandatory = $true)]
+        [int] $VersionCode
+    )
+
+    if ($TotalBytes -le 0) { throw 'The APK must contain at least one byte.' }
+
+    $encodedName = [Uri]::EscapeDataString($ObjectName)
+    $initUrl = "https://storage.googleapis.com/upload/storage/v1/b/$script:bucketName/o?uploadType=resumable&ifGenerationMatch=0&name=$encodedName"
+    $initHeaders = @{
+        Authorization = "Bearer $AccessToken"
+        'X-Upload-Content-Type' = $ContentType
+        'X-Upload-Content-Length' = [string]$TotalBytes
+    }
+    $metadata = @{
+        name = $ObjectName
+        contentType = $ContentType
+        cacheControl = 'no-cache'
+        metadata = @{
+            sha256 = $Sha256
+            versionCode = [string]$VersionCode
+        }
+    }
+    $initResponse = Invoke-WebRequest -UseBasicParsing -Method Post -Uri $initUrl `
+        -Headers $initHeaders -ContentType 'application/json; charset=UTF-8' `
+        -Body (ConvertTo-Json -InputObject $metadata -Depth 20 -Compress)
+    $location = @($initResponse.Headers['Location']) | Select-Object -First 1
+    if ([string]::IsNullOrWhiteSpace([string]$location)) {
+        throw 'Cloud Storage did not return a resumable upload session.'
+    }
+
+    $chunkSize = 8MB
+    $buffer = New-Object byte[] $chunkSize
+    $sent = 0L
+    $startedAt = Get-Date
+    Write-UploadProgress $sent $TotalBytes $startedAt
+
+    $stream = [System.IO.File]::OpenRead($Path)
+    try {
+        while (($read = $stream.Read($buffer, 0, $buffer.Length)) -gt 0) {
+            if ($read -eq $buffer.Length) {
+                $chunk = $buffer
+            } else {
+                $chunk = New-Object byte[] $read
+                [Array]::Copy($buffer, 0, $chunk, 0, $read)
+            }
+
+            $end = $sent + $read - 1
+            $chunkHeaders = @{
+                Authorization = "Bearer $AccessToken"
+                'Content-Range' = "bytes $sent-$end/$TotalBytes"
+            }
+            $statusCode = $null
+            try {
+                $chunkResponse = Invoke-WebRequest -UseBasicParsing -Method Put -Uri $location `
+                    -Headers $chunkHeaders -ContentType $ContentType -Body $chunk `
+                    -MaximumRedirection 0
+                $statusCode = [int]$chunkResponse.StatusCode
+            } catch {
+                if ($null -eq $_.Exception.Response) { throw }
+                $statusCode = [int]$_.Exception.Response.StatusCode
+                if ($statusCode -ne 308) { throw }
+            }
+
+            if ((200, 201, 308) -notcontains $statusCode) {
+                throw "Cloud Storage resumable upload returned HTTP $statusCode."
+            }
+
+            $sent += $read
+            Write-UploadProgress $sent $TotalBytes $startedAt
+        }
+    } finally {
+        $stream.Dispose()
+    }
+
+    if ($sent -ne $TotalBytes) {
+        throw "Cloud Storage upload ended at $sent of $TotalBytes bytes."
+    }
 }
 
 function Verify-Apk([string] $Path, [int] $ExpectedVersion, [string] $EvidencePrefix) {
@@ -199,7 +349,9 @@ function Verify-Apk([string] $Path, [int] $ExpectedVersion, [string] $EvidencePr
 
 function New-SelectedFields($StableFields) {
     $configFields = [ordered]@{}
-    foreach ($key in @('appApkVersionCode', 'appApkPath', 'appApkBytes', 'appApkSha256')) {
+    $selectedConfigKeys = @('appApkVersionCode', 'appApkPath', 'appApkBytes', 'appApkSha256')
+    if ($script:releaseNotesProvided) { $selectedConfigKeys += 'releaseNotes' }
+    foreach ($key in $selectedConfigKeys) {
         $value = $StableFields.config.mapValue.fields.$key
         if ($null -ne $value) { $configFields[$key] = $value }
     }
@@ -230,13 +382,15 @@ if ($PSCmdlet.ParameterSetName -ne 'Rollback') {
         throw 'The release APK must be inside the real Android project.'
     }
     if (-not (Test-Path -LiteralPath $resolvedApk -PathType Leaf)) { throw "APK is missing: $resolvedApk" }
-    $apksigner = Get-SdkTool 'apksigner.bat'
-    $aapt = Get-SdkTool 'aapt.exe'
+    $apksigner = Get-SdkTool 'apksigner.bat' $script:buildToolsVersion
+    $aapt = Get-SdkTool 'aapt.exe' $script:buildToolsVersion
     if ($PSCmdlet.ParameterSetName -eq 'Local') {
         Verify-Apk $resolvedApk $VersionCode ''
         return [pscustomobject]@{
             Bytes = (Get-Item -LiteralPath $resolvedApk).Length
             Sha256 = (Get-FileHash -LiteralPath $resolvedApk -Algorithm SHA256).Hash.ToLowerInvariant()
+            CertificateSha256 = $script:expectedCertificate
+            BuildToolsVersion = $script:buildToolsVersion
         }
     }
 }
@@ -317,14 +471,18 @@ if ($targetBefore.Exists -and
     ([long]$targetBefore.Metadata.size -ne $apkBytes -or $targetBefore.Metadata.md5Hash -ne $apkMd5)) {
     throw 'The target object already exists with different content; it will not be overwritten.'
 }
+$configPayload = [ordered]@{
+    appApkVersionCode = @{ integerValue = [string]$VersionCode }
+    appApkPath = @{ stringValue = $targetName }
+    appApkBytes = @{ integerValue = [string]$apkBytes }
+    appApkSha256 = @{ stringValue = $apkSha256 }
+}
+if ($releaseNotesProvided) {
+    $configPayload.releaseNotes = @{ stringValue = $ReleaseNotes }
+}
 $payload = @{ fields = @{ stable = @{ mapValue = @{ fields = @{
     minAppVersionCode = @{ integerValue = [string]$VersionCode }
-    config = @{ mapValue = @{ fields = @{
-        appApkVersionCode = @{ integerValue = [string]$VersionCode }
-        appApkPath = @{ stringValue = $targetName }
-        appApkBytes = @{ integerValue = [string]$apkBytes }
-        appApkSha256 = @{ stringValue = $apkSha256 }
-    } } }
+    config = @{ mapValue = @{ fields = $configPayload } }
 } } } } }
 Write-Json (Join-Path $snapshot 'publish-request.json') $payload
 Write-Json (Join-Path $snapshot 'rollback-request.json') (New-SelectedFields $stable)
@@ -332,6 +490,7 @@ Write-Json (Join-Path $snapshot 'publication-intent.json') @{
     project = $projectId; bucket = $bucketName; target = $targetName
     localApk = $resolvedApk; versionCode = $VersionCode; bytes = $apkBytes
     sha256 = $apkSha256; md5 = $apkMd5; expectedUpdateTime = $before.Document.updateTime
+    releaseNotes = if ($releaseNotesProvided) { $ReleaseNotes } else { $null }
     fieldPaths = $fieldPaths; previousObjectGeneration = $previousObject.Metadata.generation
 }
 if (-not $Apply -and -not $UploadAndPrompt) {
@@ -346,10 +505,10 @@ if ((Get-FileHash -LiteralPath $resolvedApk -Algorithm SHA256).Hash.ToLowerInvar
     throw 'The local APK changed after preflight; publication is stopped.'
 }
 if (-not $targetBefore.Exists) {
-    & $gcloud storage cp $resolvedApk $targetUrl --project $projectId --if-generation-match=0 `
-        --content-type=application/vnd.android.package-archive --cache-control=no-cache `
-        "--custom-metadata=sha256=$apkSha256,versionCode=$VersionCode"
-    if ($LASTEXITCODE -ne 0) { throw 'Immutable Storage upload failed; Firestore was not changed.' }
+    Upload-StorageObjectWithProgress `
+        -Path $resolvedApk -ObjectName $targetName -AccessToken $accessToken `
+        -TotalBytes $apkBytes -ContentType 'application/vnd.android.package-archive' `
+        -Sha256 $apkSha256 -VersionCode $VersionCode
 }
 $targetAfter = Get-ObjectMetadata $targetName
 Write-Utf8 (Join-Path $snapshot 'target-object-after.json') $targetAfter.Raw
@@ -371,7 +530,16 @@ if ($UploadAndPrompt) {
     Write-Host "Firebase / Firestore: $projectId / ai_ota/channels / stable"
     Write-Host "Versión $ExpectedVersionName. El mínimo obligatorio pasará de $($stable.minAppVersionCode.integerValue) a $VersionCode."
     Write-Host "Los dispositivos con un código inferior tendrán que actualizar."
-    $answer = Read-Host "¿Actualizar Firebase y activar la OTA obligatoria? Escribe ACTIVAR $VersionCode o pulsa Enter para dejarla sin activar"
+    if ($SkipActivation -and $PSBoundParameters.ContainsKey('ActivationPhrase')) {
+        throw 'SkipActivation y ActivationPhrase no pueden usarse juntos.'
+    }
+    if ($SkipActivation) {
+        $answer = ''
+    } elseif ($PSBoundParameters.ContainsKey('ActivationPhrase')) {
+        $answer = $ActivationPhrase
+    } else {
+        $answer = Read-Host "¿Actualizar Firebase y activar la OTA obligatoria? Escribe ACTIVAR $VersionCode o pulsa Enter para dejarla sin activar"
+    }
     if ($answer -cne "ACTIVAR $VersionCode") {
         Write-Host 'APK disponible en Storage. Firestore sigue sin cambios.'
         return
@@ -390,10 +558,10 @@ Write-Json (Join-Path $snapshot 'publish-receipt.json') @{
     snapshot = $snapshot
 }
 if ((Get-UnchangedFieldsJson $before.Document) -ne (Get-UnchangedFieldsJson $activated.Document)) {
-    throw 'Unexpected change outside the five APK fields; inspect the snapshots and rollback receipt.'
+    throw 'Unexpected change outside the selected OTA fields; inspect the snapshots and rollback receipt.'
 }
 if ((Get-SelectedFieldsJson $activated.Document) -ne (Get-SelectedFieldsJson $payload)) {
-    throw 'The activation response does not match the verified APK metadata; inspect the rollback receipt.'
+    throw 'The activation response does not match the verified APK metadata and notes; inspect the rollback receipt.'
 }
 $verified = Get-Document
 Write-Utf8 (Join-Path $snapshot 'channels-verified.json') $verified.Raw

@@ -1,0 +1,43 @@
+BlackHawkMaintenance 6.11.0
+
+Nueva experiencia de inicio
+
+• Nuevo splash de marca con fondo negro.
+• Animación de entrada a pantalla completa después del splash.
+• El flujo de autenticación, selección de paquete y pantallas existentes se conserva.
+
+Manuales IADS
+
+• Nuevo catálogo organizado en árbol para localizar los manuales con mayor rapidez.
+• Búsqueda y apertura directa del manual desde consultas y números de parte.
+• Consulta sin conexión después de descargar el paquete completo.
+• Corregido el aviso incorrecto que solicitaba descargar manuales ya disponibles.
+• Mejoras en el progreso y el estado de las descargas.
+
+Seguridad y acceso
+
+• Vinculación del dispositivo mediante un identificador de instalación más estable.
+• Diagnóstico ampliado para errores de App Check y validación del dispositivo.
+• Flujo de restablecimiento de vinculación con mayor control y trazabilidad.
+• Notificaciones para administradores sobre nuevos usuarios y solicitudes de restablecimiento.
+
+Galería y formularios
+
+• Miniaturas de imágenes y videos optimizadas para una carga más fluida.
+• La galería conserva el elemento seleccionado al cambiar de orientación.
+• Mejoras de accesibilidad en controles, formularios y listas.
+• Correcciones de estabilidad en inspecciones, firmas y generación de PDF.
+
+Actualizaciones OTA
+
+• Descargas y actualizaciones con estados más claros.
+• Mejor manejo de versiones, archivos ya descargados y reintentos.
+• Publicación de nuevas versiones con notas editables y seguimiento del progreso.
+
+Estabilidad y rendimiento
+
+• Correcciones de advertencias de compilación, recursos y layouts.
+• Menos actualizaciones innecesarias en listas y adaptadores.
+• Ajustes de rendimiento y compatibilidad en el arranque de la aplicación.
+
+CabGon Dev. Copyright 2026
