@@ -7,8 +7,23 @@ test("diagnostic reads v2 request auth and returns no account information", asyn
   assert.deepEqual(await functions.pingAuth.run({ auth: { uid: "private-account" }, data: { token: "secret" } }), { hasAuth: true });
 });
 
-test("all administrative callable exports reject missing v2 auth", async () => {
-  for (const name of ["adminSuspendUser", "adminSetUserStatus", "adminSetUserRole", "adminDeleteUser"]) {
+test("remote device diagnostics require authentication and validate operation", async () => {
+  await assert.rejects(
+    () => functions.recordDeviceDiagnostic.run({ auth: null, data: {} }),
+    { code: "unauthenticated" }
+  );
+  await assert.rejects(
+    () => functions.recordDeviceDiagnostic.run({
+      auth: { uid: "private-account" },
+      data: { operation: "invalid", appVersionCode: 550 }
+    }),
+    { code: "invalid-argument" }
+  );
+});
+
+test("account and reset callables reject missing v2 auth", async () => {
+  for (const name of ["adminSuspendUser", "adminSetUserStatus", "adminSetUserRole", "adminDeleteUser",
+    "adminReviewDeviceBindingReset", "requestDeviceBindingReset"]) {
     await assert.rejects(functions[name].run({ auth: null, data: {} }), { code: "unauthenticated" });
   }
 });

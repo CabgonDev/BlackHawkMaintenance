@@ -1,4 +1,5 @@
 const functions = { https: require("firebase-functions/v2/https") };
+const { onDocumentCreated, onDocumentUpdated } = require("firebase-functions/v2/firestore");
 const admin = require("firebase-admin");
 const { FieldValue, Timestamp } = require("firebase-admin/firestore");
 const crypto = require("crypto");
@@ -10,8 +11,98 @@ const {
   isDeviceChallengeValid,
 } = require("./deviceChallengePolicy");
 const { createAdminUserHandlers } = require("./adminUserHandlers");
+const { createDeviceBindingResetHandlers } = require("./deviceBindingResetHandlers");
+const { createDeveloperNotificationHandlers } = require("./developerNotificationHandlers");
 
 admin.initializeApp();
+const deviceResets = createDeviceBindingResetHandlers(admin);
+const developerNotifications = createDeveloperNotificationHandlers(admin, functions.https.HttpsError);
+
+exports.registerDeveloperNotificationInstallation = functions.https.onCall(
+  { enforceAppCheck: true }, developerNotifications.registerInstallation
+);
+exports.unregisterDeveloperNotificationInstallation = functions.https.onCall(
+  { enforceAppCheck: true }, developerNotifications.unregisterInstallation
+);
+exports.notifyDeveloperOnNewUser = onDocumentCreated(
+  "users/{uid}", developerNotifications.notifyNewUser
+);
+exports.notifyDeveloperOnDeviceReset = onDocumentUpdated(
+  "users/{uid}", developerNotifications.notifyDeviceReset
+);
+
+function boundedText(value, fallback, maxLength) {
+  const text = typeof value === "string" ? value.trim() : "";
+  if (!text || text.length > maxLength || /[\r\n]/.test(text)) return fallback;
+  return text;
+}
+
+function normalizeDiagnosticId(value) {
+  const text = typeof value === "string" ? value.trim() : "";
+  return /^[A-Za-z0-9_-]{4,32}$/.test(text)
+    ? text
+    : crypto.randomBytes(6).toString("hex");
+}
+
+function deviceBindingError(code, message, reason, diagnosticId, details = {}) {
+  return new functions.https.HttpsError(code, message, {
+    ...details,
+    reason,
+    diagnosticId: normalizeDiagnosticId(diagnosticId),
+  });
+}
+
+
+/**
+ * Stores a sanitized, authenticated diagnostic event so an administrator can
+ * investigate a remote installation without requiring logcat access.
+ */
+// This endpoint intentionally relies on Firebase Auth instead of App Check so it can
+// report App Check failures from remote installations. It accepts metadata only.
+exports.recordDeviceDiagnostic = functions.https.onCall({enforceAppCheck: false}, async (request) => {
+  const auth = request?.auth;
+  if (!auth?.uid) {
+    throw new functions.https.HttpsError("unauthenticated", "Auth requerida.");
+  }
+
+  const payload = request.data && typeof request.data === "object" ? request.data : {};
+  const diagnosticId = normalizeDiagnosticId(payload.clientDiagnosticId);
+  const operation = boundedText(payload.operation, "unknown", 24);
+  const stage = boundedText(payload.stage, "unknown", 32);
+  const errorCode = boundedText(payload.errorCode, "UNKNOWN", 64);
+  const reason = boundedText(payload.reason, "unknown", 64);
+  const appVersionName = boundedText(payload.appVersionName, "unknown", 100);
+  const appVersionCode = Number(payload.appVersionCode);
+
+  if (!["claim", "rebind", "release", "reset"].includes(operation) ||
+      !Number.isSafeInteger(appVersionCode) || appVersionCode < 1 || appVersionCode > 100000000) {
+    throw new functions.https.HttpsError("invalid-argument", "Diagnóstico inválido.");
+  }
+
+  await admin.firestore().collection("device_diagnostics").add({
+    diagnosticId,
+    operation,
+    stage,
+    errorCode,
+    reason,
+    allowClaim: payload.allowClaim === true,
+    hasLocalKey: payload.hasLocalKey === true,
+    hasLocalBinding: payload.hasLocalBinding === true,
+    hasInstallId: payload.hasInstallId === true,
+    appVersionCode,
+    appVersionName,
+    createdAt: FieldValue.serverTimestamp(),
+  });
+
+  console.log("[recordDeviceDiagnostic] saved", {
+    diagnosticId,
+    operation,
+    stage,
+    errorCode,
+    reason,
+  });
+  return { ok: true, diagnosticId };
+});
 
 exports.pingAuth = functions.https.onCall({enforceAppCheck: true}, async (request) => {
   // Diagnostic only. Never echo tokens, UID values, or arbitrary payload keys.
@@ -22,15 +113,30 @@ exports.pingAuth = functions.https.onCall({enforceAppCheck: true}, async (reques
 
 exports.issueDeviceChallenge = functions.https.onCall({enforceAppCheck: true}, async (request) => {
   const auth = request?.auth;
-  if (!auth?.uid) {
-    throw new functions.https.HttpsError("unauthenticated", "Auth requerida.");
-  }
-
   const payload = request.data && typeof request.data === "object" ? request.data : {};
+  const diagnosticId = normalizeDiagnosticId(payload.diagnosticId);
   const purpose = typeof payload.purpose === "string" ? payload.purpose.trim() : "";
   const keyId = typeof payload.keyId === "string" ? payload.keyId.trim() : "";
   const installIdHash = payload.installIdHash == null ? null : String(payload.installIdHash).trim().toLowerCase();
-  if (!["claim", "rebind", "release"].includes(purpose) || !/^[0-9a-f]{64}$/.test(keyId)) {
+
+  console.log("[issueDeviceChallenge] entered", {
+    diagnosticId,
+    purpose,
+    authValid: Boolean(auth?.uid),
+  });
+
+  if (!auth?.uid) {
+    throw new functions.https.HttpsError("unauthenticated", "Auth requerida.", {
+      reason: "missing-auth",
+      diagnosticId,
+    });
+  }
+
+  console.log("[issueDeviceChallenge] authenticated", {
+    diagnosticId,
+    purpose,
+  });
+  if (!["claim", "rebind", "release", "reset"].includes(purpose) || !/^[0-9a-f]{64}$/.test(keyId)) {
     throw new functions.https.HttpsError("invalid-argument", "Desafío de dispositivo inválido.");
   }
   if (installIdHash !== null && !/^[0-9a-f]{64}$/.test(installIdHash)) {
@@ -51,6 +157,7 @@ exports.issueDeviceChallenge = functions.https.onCall({enforceAppCheck: true}, a
     purpose: challenge.purpose,
     keyId: challenge.keyId,
     installIdHash: challenge.installIdHash,
+    diagnosticId,
     nonceHash: challenge.nonceHash,
     expiresAt: Timestamp.fromMillis(challenge.expiresAtMillis),
     createdAt: FieldValue.serverTimestamp(),
@@ -163,11 +270,14 @@ async function verifyDeviceProof(request, {
  * Binds one non-exportable Android Keystore public key to an approved account.
  * The UID always comes from Firebase Auth; it is never accepted from JSON.
  */
-exports.claimDevice = functions.https.onCall({enforceAppCheck: true}, async (request) => {
+async function claimOrRequestReset(request, requestReset) {
+  const purpose = requestReset ? "reset" : "claim";
   const data = request.data;
   const auth = request.auth;
+  const payload = data && typeof data === "object" ? data : {};
+  const diagnosticId = normalizeDiagnosticId(payload.diagnosticId);
   const logClaimDevice = (event, fields = {}) => {
-    console.log(`[claimDevice] ${event}`, fields);
+    console.log(`[${requestReset ? "requestDeviceBindingReset" : "claimDevice"}] ${event}`, { diagnosticId, ...fields });
   };
 
   logClaimDevice("request received", {
@@ -176,15 +286,29 @@ exports.claimDevice = functions.https.onCall({enforceAppCheck: true}, async (req
 
   if (!auth?.uid) {
     logClaimDevice("rejected", { reason: "unauthenticated" });
-    throw new functions.https.HttpsError("unauthenticated", "Auth requerida.");
+    throw new functions.https.HttpsError("unauthenticated", "Auth requerida.", {
+      reason: "unauthenticated",
+      diagnosticId,
+    });
   }
 
-  const payload = data && typeof data === "object" ? data : {};
   const publicKey = typeof payload.publicKey === "string" ? payload.publicKey.trim() : "";
   const signature = typeof payload.signature === "string" ? payload.signature.trim() : "";
   const keyId = typeof payload.keyId === "string" ? payload.keyId.trim() : "";
   const installIdHash = typeof payload.installIdHash === "string" ? payload.installIdHash.trim().toLowerCase() : null;
   const allowClaim = payload.allowClaim === true;
+  const resetRequestId = payload.resetRequestId;
+  if (requestReset && Object.keys(payload).some(key =>
+    !["publicKey", "signature", "keyId", "installIdHash", "diagnosticId", "challengeId", "nonce"].includes(key))) {
+    throw new functions.https.HttpsError("invalid-argument", "Solicitud inválida.");
+  }
+  if (requestReset || resetRequestId != null) {
+    if (!payload.challengeId || !payload.nonce || typeof payload.challengeId !== "string" ||
+        typeof payload.nonce !== "string" || !payload.challengeId.trim() || !payload.nonce.trim() ||
+        (!requestReset && (!allowClaim || typeof resetRequestId !== "string" || resetRequestId.length !== 36))) {
+      throw new functions.https.HttpsError("invalid-argument", "El restablecimiento requiere un desafío nuevo.");
+    }
+  }
 
   logClaimDevice("payload parsed", {
     hasPublicKey: Boolean(publicKey),
@@ -219,35 +343,40 @@ exports.claimDevice = functions.https.onCall({enforceAppCheck: true}, async (req
   const calculatedKeyId = crypto.createHash("sha256").update(publicKeyBytes).digest("hex");
   if (calculatedKeyId !== keyId) {
     logClaimDevice("rejected", { reason: "key-id-mismatch" });
-    throw new functions.https.HttpsError("invalid-argument", "Identificador de dispositivo inválido.");
+    throw deviceBindingError(
+      "invalid-argument",
+      "Identificador de dispositivo inválido.",
+      "key-id-mismatch",
+      diagnosticId
+    );
   }
 
   const deviceChallenge = await verifyDeviceProof(request, {
-    purpose: "claim", keyId, installIdHash, publicKey, publicKeyBytes, signatureBytes,
+    purpose, keyId, installIdHash, publicKey, publicKeyBytes, signatureBytes,
   });
 
   logClaimDevice("proof verified", { allowClaim });
-
+  const token = requestReset || resetRequestId != null ? await deviceResets.verifyLogin(request) : null;
   const userRef = admin.firestore().collection("users").doc(auth.uid);
   try {
-    await admin.firestore().runTransaction(async (tx) => {
-       const [userDoc, challengeDoc] = deviceChallenge
-         ? await Promise.all([tx.get(userRef), tx.get(deviceChallenge.ref)])
-         : [await tx.get(userRef), null];
+    const result = await admin.firestore().runTransaction(async (tx) => {
+      const [userDoc, challengeDoc] = deviceChallenge
+        ? await Promise.all([tx.get(userRef), tx.get(deviceChallenge.ref)])
+        : [await tx.get(userRef), null];
       if (!userDoc.exists) {
         logClaimDevice("rejected", { reason: "profile-not-found" });
         throw new functions.https.HttpsError("not-found", "Perfil no encontrado.");
       }
-       if (!deviceChallenge && !isLegacyDeviceProofAllowed(userDoc.get("deviceChallengeVersion"))) {
-         throw new functions.https.HttpsError("failed-precondition", "La prueba estática de dispositivo ya no está permitida.");
-       }
-       if (deviceChallenge && (!challengeDoc?.exists || !isDeviceChallengeValid(
-         challengeDoc.data(),
-         { challengeId: deviceChallenge.challengeId, uid: auth.uid, purpose: "claim", keyId, installIdHash },
-         deviceChallenge.nonce
-       ))) {
-         throw new functions.https.HttpsError("failed-precondition", "Desafío de dispositivo expirado o reutilizado.");
-       }
+      if (!deviceChallenge && !isLegacyDeviceProofAllowed(userDoc.get("deviceChallengeVersion"))) {
+        throw new functions.https.HttpsError("failed-precondition", "La prueba estática de dispositivo ya no está permitida.");
+      }
+      if (deviceChallenge && (!challengeDoc?.exists || !isDeviceChallengeValid(
+        challengeDoc.data(),
+        { challengeId: deviceChallenge.challengeId, uid: auth.uid, purpose, keyId, installIdHash },
+        deviceChallenge.nonce
+      ))) {
+        throw new functions.https.HttpsError("failed-precondition", "Desafío de dispositivo expirado o reutilizado.");
+      }
 
       const profileUid = String(userDoc.get("uid") || "").trim();
       const status = String(userDoc.get("status") || "").trim().toLowerCase();
@@ -257,22 +386,47 @@ exports.claimDevice = functions.https.onCall({enforceAppCheck: true}, async (req
           profileUidMatches: profileUid === auth.uid,
           status,
         });
-        throw new functions.https.HttpsError("permission-denied", "Cuenta no autorizada.");
+        throw deviceBindingError(
+          "permission-denied",
+          "Cuenta no autorizada.",
+          "profile-not-authorized",
+          diagnosticId
+        );
+      }
+
+      if (userDoc.get("authSyncPending") === true || userDoc.get("deletionPending") === true) {
+        throw deviceBindingError("permission-denied", "Cuenta no autorizada.", "profile-not-authorized", diagnosticId);
+      }
+
+      if (requestReset) {
+        const result = deviceResets.submit(tx, userDoc, { token, keyId, installIdHash, diagnosticId });
+        tx.update(deviceChallenge.ref, { consumedAt: FieldValue.serverTimestamp() });
+        return result;
       }
 
       const storedKeyId = String(userDoc.get("deviceKeyId") || "").trim();
-      if (storedKeyId && storedKeyId !== keyId) {
-        logClaimDevice("rejected", { reason: "different-device-already-bound" });
-        throw new functions.https.HttpsError("failed-precondition", "Dispositivo no autorizado.");
-      }
       const storedInstallIdHash = String(userDoc.get("deviceInstallIdHash") || "").trim().toLowerCase();
-      if (storedKeyId === keyId && storedInstallIdHash && installIdHash && storedInstallIdHash !== installIdHash) {
-        logClaimDevice("rejected", { reason: "install-continuity-mismatch" });
-        throw new functions.https.HttpsError("failed-precondition", "Instalación no autorizada.");
+      const differentKey = storedKeyId && storedKeyId !== keyId;
+      const differentInstall = storedKeyId === keyId && storedInstallIdHash &&
+        installIdHash && storedInstallIdHash !== installIdHash;
+      const replacing = Boolean(differentKey || differentInstall);
+      if (replacing && !await deviceResets.consume(tx, userDoc, {
+        token, requestId: resetRequestId, keyId, installIdHash, challenge: challengeDoc,
+      })) {
+        const reason = differentKey ? "different-device-already-bound" : "install-continuity-mismatch";
+        logClaimDevice("rejected", { reason });
+        throw deviceBindingError("failed-precondition",
+          differentKey ? "Dispositivo no autorizado." : "Instalación no autorizada.", reason, diagnosticId,
+          deviceResets.conflictDetails(userDoc, keyId, installIdHash));
       }
       if (!storedKeyId && !allowClaim) {
         logClaimDevice("rejected", { reason: "claim-not-allowed" });
-        throw new functions.https.HttpsError("failed-precondition", "La cuenta aún no tiene dispositivo vinculado.");
+        throw deviceBindingError(
+            "failed-precondition",
+            "La cuenta aún no tiene dispositivo vinculado.",
+            "claim-not-allowed",
+            diagnosticId
+          );
       }
 
       const update = {
@@ -281,14 +435,21 @@ exports.claimDevice = functions.https.onCall({enforceAppCheck: true}, async (req
         deviceLastSeenAt: FieldValue.serverTimestamp(),
       };
       if (installIdHash) update.deviceInstallIdHash = installIdHash;
-      if (!storedKeyId) update.deviceClaimedAt = FieldValue.serverTimestamp();
+      if (!storedKeyId || replacing) update.deviceClaimedAt = FieldValue.serverTimestamp();
+      if (replacing) {
+        update.deviceReboundAt = FieldValue.serverTimestamp();
+        if (!installIdHash) update.deviceInstallIdHash = FieldValue.delete();
+      }
+      if (!storedKeyId && userDoc.get("deviceBindingReset")) update.deviceBindingReset = FieldValue.delete();
       if (deviceChallenge) update.deviceChallengeVersion = DEVICE_CHALLENGE_VERSION_CODE;
       tx.set(userRef, update, { merge: true });
       if (deviceChallenge) {
         tx.update(deviceChallenge.ref, { consumedAt: FieldValue.serverTimestamp() });
       }
-      logClaimDevice("transaction update prepared", { hadStoredKey: Boolean(storedKeyId) });
+      return { ok: true, keyId };
     });
+    logClaimDevice("request succeeded");
+    return result;
   } catch (error) {
     logClaimDevice("request failed", {
       code: error?.code || "internal",
@@ -297,10 +458,13 @@ exports.claimDevice = functions.https.onCall({enforceAppCheck: true}, async (req
     console.error("[claimDevice] transaction failed");
     throw new functions.https.HttpsError("internal", "No se pudo validar el dispositivo.");
   }
+}
 
-  logClaimDevice("request succeeded");
-  return { ok: true, keyId };
-});
+exports.claimDevice = functions.https.onCall({enforceAppCheck: true},
+  request => claimOrRequestReset(request, false));
+exports.requestDeviceBindingReset = functions.https.onCall({enforceAppCheck: true},
+  request => claimOrRequestReset(request, true));
+exports.adminReviewDeviceBindingReset = functions.https.onCall({enforceAppCheck: true}, deviceResets.review);
 
 /**
  * Records the authenticated app installation's version and most recent
@@ -365,6 +529,7 @@ exports.releaseDevice = functions.https.onCall({enforceAppCheck: true}, async (r
   }
 
   const payload = request.data && typeof request.data === "object" ? request.data : {};
+  const diagnosticId = normalizeDiagnosticId(payload.diagnosticId);
   const publicKey = typeof payload.publicKey === "string" ? payload.publicKey.trim() : "";
   const signature = typeof payload.signature === "string" ? payload.signature.trim() : "";
   const keyId = typeof payload.keyId === "string" ? payload.keyId.trim() : "";
@@ -413,7 +578,12 @@ exports.releaseDevice = functions.https.onCall({enforceAppCheck: true}, async (r
       const profileUid = String(userDoc.get("uid") || "").trim();
       const status = String(userDoc.get("status") || "").trim().toLowerCase();
       if (profileUid !== auth.uid || status !== "approved") {
-        throw new functions.https.HttpsError("permission-denied", "Cuenta no autorizada.");
+        throw deviceBindingError(
+          "permission-denied",
+          "Cuenta no autorizada.",
+          "profile-not-authorized",
+          diagnosticId
+        );
       }
 
       const storedKeyId = String(userDoc.get("deviceKeyId") || "").trim();
@@ -426,10 +596,16 @@ exports.releaseDevice = functions.https.onCall({enforceAppCheck: true}, async (r
         return;
       }
       if (storedKeyId !== keyId || storedPublicKey !== publicKey) {
-        throw new functions.https.HttpsError("failed-precondition", "Dispositivo no autorizado.");
+        throw deviceBindingError(
+            "failed-precondition",
+            "Dispositivo no autorizado.",
+            "different-device-already-bound",
+            diagnosticId
+          );
       }
 
       tx.update(userRef, {
+        deviceBindingReset: FieldValue.delete(),
         deviceKeyId: FieldValue.delete(),
         devicePublicKey: FieldValue.delete(),
         deviceClaimedAt: FieldValue.delete(),
@@ -458,7 +634,9 @@ exports.releaseDevice = functions.https.onCall({enforceAppCheck: true}, async (r
  */
 exports.rebindDevice = functions.https.onCall({enforceAppCheck: true}, async (request) => {
   const auth = request.auth;
-  const logRebind = (event, fields = {}) => console.log(`[rebindDevice] ${event}`, fields);
+  const payload = request.data && typeof request.data === "object" ? request.data : {};
+  const diagnosticId = normalizeDiagnosticId(payload.diagnosticId);
+  const logRebind = (event, fields = {}) => console.log(`[rebindDevice] ${event}`, { diagnosticId, ...fields });
   logRebind("request received", { authValid: Boolean(auth?.uid) });
   if (!auth?.uid) {
     throw new functions.https.HttpsError("unauthenticated", "Auth requerida.");
@@ -467,15 +645,24 @@ exports.rebindDevice = functions.https.onCall({enforceAppCheck: true}, async (re
   const authTime = Number(auth.token?.auth_time || 0);
   const nowSeconds = Math.floor(Date.now() / 1000);
   if (!Number.isSafeInteger(authTime) || nowSeconds - authTime > 10 * 60 || authTime > nowSeconds + 60) {
-    throw new functions.https.HttpsError("failed-precondition", "Vuelve a iniciar sesión con tu contraseña.");
+    throw deviceBindingError(
+      "failed-precondition",
+      "Vuelve a iniciar sesión con tu contraseña.",
+      "recent-auth-required",
+      diagnosticId
+    );
   }
   const provider = String(auth.token?.firebase?.sign_in_provider || "");
   logRebind("auth checked", { recentAuth: nowSeconds - authTime <= 10 * 60, passwordProvider: provider === "password" });
   if (provider !== "password") {
-    throw new functions.https.HttpsError("failed-precondition", "La recuperación requiere contraseña.");
+    throw deviceBindingError(
+      "failed-precondition",
+      "La recuperación requiere contraseña.",
+      "password-auth-required",
+      diagnosticId
+    );
   }
 
-  const payload = request.data && typeof request.data === "object" ? request.data : {};
   const publicKey = typeof payload.publicKey === "string" ? payload.publicKey.trim() : "";
   const signature = typeof payload.signature === "string" ? payload.signature.trim() : "";
   const keyId = typeof payload.keyId === "string" ? payload.keyId.trim() : "";
@@ -525,7 +712,12 @@ exports.rebindDevice = functions.https.onCall({enforceAppCheck: true}, async (re
       const profileUid = String(userDoc.get("uid") || "").trim();
       const status = String(userDoc.get("status") || "").trim().toLowerCase();
       if (profileUid !== auth.uid || status !== "approved") {
-        throw new functions.https.HttpsError("permission-denied", "Cuenta no autorizada.");
+        throw deviceBindingError(
+          "permission-denied",
+          "Cuenta no autorizada.",
+          "profile-not-authorized",
+          diagnosticId
+        );
       }
 
       const storedKeyId = String(userDoc.get("deviceKeyId") || "").trim();
@@ -536,16 +728,23 @@ exports.rebindDevice = functions.https.onCall({enforceAppCheck: true}, async (re
         continuityMatch: Boolean(storedInstallIdHash) && storedInstallIdHash === installIdHash,
       });
       if (!storedKeyId || !storedInstallIdHash || storedInstallIdHash !== installIdHash) {
-        throw new functions.https.HttpsError(
+        throw deviceBindingError(
           "failed-precondition",
-          "La instalación anterior no tiene continuidad verificable. Solicita un restablecimiento al administrador."
+          "La instalación anterior no tiene continuidad verificable. Solicita un restablecimiento al administrador.",
+          "install-continuity-mismatch",
+          diagnosticId
         );
       }
 
       const previousRebind = userDoc.get("deviceReboundAt");
       const previousMillis = previousRebind?.toMillis?.() || 0;
       if (previousMillis && Date.now() - previousMillis < 60 * 60 * 1000) {
-        throw new functions.https.HttpsError("resource-exhausted", "Espera antes de volver a recuperar el dispositivo.");
+        throw deviceBindingError(
+          "resource-exhausted",
+          "Espera antes de volver a recuperar el dispositivo.",
+          "rebind-cooldown",
+          diagnosticId
+        );
       }
 
       tx.set(userRef, {
@@ -554,6 +753,7 @@ exports.rebindDevice = functions.https.onCall({enforceAppCheck: true}, async (re
         deviceInstallIdHash: installIdHash,
         deviceLastSeenAt: FieldValue.serverTimestamp(),
         deviceReboundAt: FieldValue.serverTimestamp(),
+        deviceBindingReset: FieldValue.delete(),
         ...(deviceChallenge ? { deviceChallengeVersion: DEVICE_CHALLENGE_VERSION_CODE } : {}),
       }, { merge: true });
       if (deviceChallenge) {

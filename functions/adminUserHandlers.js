@@ -3,23 +3,23 @@ const {
 } = require("./adminUserPolicy");
 const { FieldValue } = require("firebase-admin/firestore");
 
+async function verifiedCaller(admin, HttpsError, request) {
+  if (!request?.auth?.uid) throw new HttpsError("unauthenticated", "Auth requerida.");
+  const header = request.rawRequest?.headers?.authorization;
+  const match = typeof header === "string" ? header.match(/^Bearer\s+(.+)$/i) : null;
+  if (!match) throw new HttpsError("unauthenticated", "Auth requerida.");
+  try {
+    const verified = await admin.auth().verifyIdToken(match[1].trim(), true);
+    if (verified.uid !== request.auth.uid) throw new Error("identity mismatch");
+    return verified;
+  } catch (_) {
+    throw new HttpsError("unauthenticated", "Auth inválida.");
+  }
+}
+
 /** Privileged handlers are isolated so their authorization and partial failures can be tested offline. */
 function createAdminUserHandlers(admin, HttpsError, fieldValue = FieldValue) {
   const timestamp = () => fieldValue.serverTimestamp();
-
-  async function callerUid(request) {
-    if (!request?.auth?.uid) throw new HttpsError("unauthenticated", "Auth requerida.");
-    const header = request.rawRequest?.headers?.authorization;
-    const match = typeof header === "string" ? header.match(/^Bearer\s+(.+)$/i) : null;
-    if (!match) throw new HttpsError("unauthenticated", "Auth requerida.");
-    try {
-      const verified = await admin.auth().verifyIdToken(match[1].trim(), true);
-      if (verified.uid !== request.auth.uid) throw new Error("identity mismatch");
-      return verified.uid;
-    } catch (_) {
-      throw new HttpsError("unauthenticated", "Auth inválida.");
-    }
-  }
 
   function parse(request, kind) {
     try {
@@ -44,7 +44,7 @@ function createAdminUserHandlers(admin, HttpsError, fieldValue = FieldValue) {
   }
 
   async function mutate(request, kind) {
-    const uid = await callerUid(request);
+    const { uid } = await verifiedCaller(admin, HttpsError, request);
     const input = parse(request, kind);
     if (uid === input.targetUid) throw new HttpsError("failed-precondition", "No puedes administrarte a ti mismo.");
     const db = admin.firestore();
@@ -81,6 +81,8 @@ function createAdminUserHandlers(admin, HttpsError, fieldValue = FieldValue) {
       }
 
       const fields = { reviewedAt: timestamp(), reviewedBy: uid };
+      // Re-evaluate device recovery after any administrative change to this account.
+      if (targetDoc.get("deviceBindingReset")) fields.deviceBindingReset = fieldValue.delete();
       if (kind === "role") fields.role = input.role;
       else if (kind === "delete") {
         Object.assign(fields, { status: "rejected", deletionPending: true, deletionOperationId: audit.id });
@@ -134,4 +136,4 @@ function createAdminUserHandlers(admin, HttpsError, fieldValue = FieldValue) {
   };
 }
 
-module.exports = { createAdminUserHandlers };
+module.exports = { createAdminUserHandlers, verifiedCaller };
