@@ -6,9 +6,8 @@ plugins {
     alias(libs.plugins.ksp)
     alias(libs.plugins.google.services)
     alias(libs.plugins.kotlinCompose)
+    id("blackhawk.entregas")
 }
-
-apply(from = rootProject.file("gradle/entregas.gradle.kts"))
 
 fun composeSurfacesLiteral(raw: String): String {
     val surfaces = raw.splitToSequence(',')

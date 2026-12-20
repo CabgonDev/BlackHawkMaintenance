@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import androidx.core.content.res.ResourcesCompat
 import androidx.core.graphics.drawable.toBitmap
 
 @Composable
@@ -151,9 +152,10 @@ private fun aboutIconPainter(@DrawableRes icon: Int): Painter {
         return painterResource(icon)
     }
     // Device overlays can supply framework menu icons as non-vector XML drawables.
-    val context = LocalContext.current
-    return remember(context, LocalConfiguration.current, icon) {
-        val drawable = requireNotNull(context.getDrawable(icon))
+    val resources = LocalResources.current
+    val theme = LocalContext.current.theme
+    return remember(resources, theme, LocalConfiguration.current, icon) {
+        val drawable = requireNotNull(ResourcesCompat.getDrawable(resources, icon, theme))
         val bitmap = drawable.toBitmap(
             width = drawable.intrinsicWidth.coerceAtLeast(1),
             height = drawable.intrinsicHeight.coerceAtLeast(1)
