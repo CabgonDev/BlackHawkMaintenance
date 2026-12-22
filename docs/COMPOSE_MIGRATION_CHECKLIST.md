@@ -151,7 +151,7 @@ La línea base de esta fase parte de `dd90f6b5f35cee950ad21ed42951d4a79ac631be`.
   - **Rollout** `Feature Flag` con `BuildConfig.COMPOSE_SURFACES` y el ID `admin_audit_log_row`.
   - **Criterio de aceptación** Orden de datos, fecha localizada, texto multilineal, acciones, `@Preview`, pruebas verdes y DoD KMP.
   - **Verificación** Tres pares XML/Compose alcanzaron coincidencia pixel a pixel al 100.00 %. Pasaron 185 pruebas unitarias en DevDebug y StagingDebug, además de los ensamblados Dev/Staging y AndroidTest.
-  - **Trazabilidad** `Versión 6.11.12`, código `6121` | `Commit documental pendiente`
+  - **Trazabilidad** `Versión 6.11.12`, código `6121` | [Código `cdf0993ae9a9`](https://github.com/CabgonDev/BlackHawkMaintenance/commit/cdf0993ae9a92306ae2cc4fea44755efce9b8513) · [Registro `de18d363ead3`](https://github.com/CabgonDev/BlackHawkMaintenance/commit/de18d363ead3eb137b77a50f3593ff67ffb6fbe2)
 
 - [ ] **`MIG-05`** | [`app/src/main/res/layout/item_admin_enruta.xml`](../app/src/main/res/layout/item_admin_enruta.xml) → `AdminEnRutaRow.kt`
   - **Origen Kotlin** [AdminEnRutaAdapter](../app/src/main/java/com/cabgon/blackhawk/ui/admin/enruta/AdminEnRutaAdapter.kt#L28).
