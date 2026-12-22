@@ -181,6 +181,12 @@ android {
         resValues = true
     }
 
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+        }
+    }
+
     lint {
         // Room/KSP generated sources are implementation details of the
         // compiler and are not application-authored lint input.
@@ -257,6 +263,7 @@ dependencies {
     listOf(configurations.testImplementation, configurations.androidTestImplementation).forEach { scope ->
         add(scope.name, libs.junit)
     }
+    testImplementation(libs.robolectric)
     androidTestImplementation(libs.room.testing)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.rules)

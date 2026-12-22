@@ -154,6 +154,7 @@
     <color name="admin_module_icon_bg">#E7F0F6</color>
     <color name="admin_badge_bg">#E8F1F6</color>
     <color name="admin_badge_text">#1B5C78</color>
+    <color name="admin_audit_text">#49454F</color>
 
     <color name="pending_approval_card">@color/bhm_panel</color>
     <color name="pending_approval_border">@color/bhm_border</color>
