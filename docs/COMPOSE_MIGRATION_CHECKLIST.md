@@ -142,7 +142,7 @@ La línea base de esta fase parte de `dd90f6b5f35cee950ad21ed42951d4a79ac631be`.
   - **Portabilidad** Cerrada. `AboutCardUiState` usa `AboutCardIconKey`, una clave de dominio sin dependencias Android. `AboutCard` resuelve cada clave a su recurso en el borde Compose Android.
   - **Verificación** La refactorización de iconos pasó `testDevDebugUnitTest` 2/2 y `testStagingDebugUnitTest` 2/2. También pasaron `assembleDevDebug`, `assembleStagingDebug`, `assembleDevDebugAndroidTest` y `assembleStagingDebugAndroidTest`, y la `@Preview` de `AboutScreen` renderizó correctamente. Las pruebas instrumentadas previas de MIG-03 en API 28 pasaron 15/15. Dos pares visuales alcanzaron 99.18 % y 99.59 %; veredicto `PASS (accepted differences)`.
   - **Evidencia** [Walkthrough](../migration_artifacts/walkthrough.artifact.md) · [Auditoría visual](../migration_artifacts/visual_audit_report.md) · [AboutFragmentTest](../app/src/androidTest/java/com/cabgon/blackhawk/ui/AboutFragmentTest.kt) · [AboutScreenTest](../app/src/androidTest/java/com/cabgon/blackhawk/ui/compose/AboutScreenTest.kt).
-  - **Trazabilidad** `Versión checklist: v6.1.6` | `PR/Commit: pendiente de publicación`
+  - **Trazabilidad** `Versión 6.11.13`, código `61112` | [Código `db17a05`](https://github.com/CabgonDev/BlackHawkMaintenance/commit/db17a05) | Registro documental pendiente
 
 - [x] **`MIG-04`** | [`app/src/main/res/layout/item_admin_audit_log.xml`](../app/src/main/res/layout/item_admin_audit_log.xml) → `AdminAuditLogRow.kt`
   - **Origen Kotlin** [AdminAuditLogAdapter](../app/src/main/java/com/cabgon/blackhawk/admin/frequencies/AdminAuditLogAdapter.kt#L9).
@@ -882,6 +882,9 @@ Migrar la cabecera y el shell juntos, una vez que los destinos del drawer estén
   - **Trazabilidad** `Versión checklist: v6.0.0` | `PR/Commit: pendiente`
 
 - [ ] **Retirar flags, layouts y ViewBinding de forma verificable.** Cerrar los fallbacks después de su ventana de observación y del rollback ensayado. Buscar consumidores en todos los source sets, XML y menús. Retirar ViewBinding del módulo cuando desaparezcan todas las referencias, incluidos los harnesses debug y las pruebas. Los recursos y componentes nativos que aún se usen se documentan con su consumidor.
+
+> **Nota de cierre para flags temporales.** Al finalizar el checklist, revisar cada `MIG-XX` con `Rollout: Feature Flag`. Retirar `bhmComposeDevSurfaces`, `bhmComposeStagingSurfaces`, `bhmComposeProdSurfaces`, los IDs de `COMPOSE_SURFACES`, `ComposeSurfaceFlags` y las ramas XML solo después de completar el rollout, probar el rollback y confirmar que no quedan consumidores. Mantener `compileOnly(libs.compose.ui.preview)` mientras existan anotaciones `@Preview` en fuentes `main`. Si las previews se trasladan a `src/debug` o a pruebas, retirar también ese `compileOnly` y conservar únicamente las dependencias necesarias para el tooling de debug.
+
 - [ ] **Verificar el corte final.** Probar navegación desde cada entrada, recreación, regreso de pantallas externas, CTAs por rol, instalación de actualización con datos existentes y el APK prod firmado y minificado. Archivar diferencias visuales, resultados de pruebas y lista final de hosts Android intencionales.
 
 ## 6. Primer lote y cinco riesgos
