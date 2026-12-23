@@ -163,7 +163,7 @@ La línea base de esta fase parte de `dd90f6b5f35cee950ad21ed42951d4a79ac631be`.
   - **Verificación visual** La similitud de las tres capturas XML/Compose fue del 99.79 %, 99.58 % y 99.82 %. El grupo de acciones presenta un desplazamiento de redondeo de 1–2 px en dos estados.
   - **Pruebas automatizadas** Pasaron 190 pruebas en `devDebug` y 190 en `stagingDebug`, sin fallos ni omisiones. Incluyen la apertura en vertical y el desplazamiento en horizontal. Se verificaron ambos estados del flag y se compilaron los APK de depuración y AndroidTest de ambas variantes.
   - **Dispositivo físico** El 23 de diciembre de 2026, el responsable confirmó que concluyó las pruebas y que el funcionamiento es estable. El APK de la prueba fue `prodRelease` con `admin_enruta_row` activo y código `61113`. La entrega conserva `6.11.14` y corrige el código a `61114`.
-  - **Trazabilidad** `Versión 6.11.14`, código `61114` | `Commit Git: pendiente de publicación`
+  - **Trazabilidad** `Versión 6.11.14`, código `61114` | Código [`05ba5e444c40`](https://github.com/CabgonDev/BlackHawkMaintenance/commit/05ba5e444c4082efcd64899cb4b753d4779517c0) · [Registro de versión](REGISTRO_VERSIONES.md) · Reversión [`f78a98a60c81`](https://github.com/CabgonDev/BlackHawkMaintenance/commit/f78a98a60c81ca6eb039107c6ce04e417575131a)
 
 - [ ] **`MIG-06`** | [`app/src/main/res/layout/item_admin_gallery.xml`](../app/src/main/res/layout/item_admin_gallery.xml) → `AdminGalleryRow.kt`
   - **Origen Kotlin** [AdminGalleryAdapter](../app/src/main/java/com/cabgon/blackhawk/ui/admin/gallery/AdminGalleryAdapter.kt#L7).
