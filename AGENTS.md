@@ -15,3 +15,11 @@ Instrucción del responsable del proyecto del 20 de diciembre de 2026. Cada camb
 6. Marca el cambio como completado solo cuando pasen las pruebas y coincidan el SHA enviado y el de la rama remota. Informa de la versión, los enlaces a los commits, el registro y cómo revertir. Si hay un bloqueo, indica la fase pendiente y reanuda la misma entrega. Un archivo Git de respaldo no confirma la publicación.
 
 El permiso se limita al código en Git. Las fusiones en otras ramas, la firma, las etiquetas de lanzamiento y la distribución de APK u OTA requieren una solicitud específica.
+
+## Fuente de verdad local y publicación en Git
+
+- El proyecto local es la fuente de verdad operativa. Antes de editar, compilar, registrar o publicar, inspecciona el estado real de los archivos locales, incluidos los buffers guardados y el diff de trabajo. Git sirve para conservar y publicar ese trabajo, no para sustituir la verificación local.
+- Verifica siempre el resultado local antes del commit y vuelve a verificarlo después del push. Compara los archivos, la versión, las pruebas y el SHA local con la rama remota. No marques una entrega como completada si el trabajo local no coincide con el commit enviado o si el SHA remoto no confirma la publicación.
+- Si un archivo o cambio no sube a Git, conserva el trabajo local, identifica la causa, corrige la entrega y repite el commit y el push normal en la misma entrega. No des por publicado un cambio por la existencia de un respaldo Git o por una compilación exitosa.
+- En la migración del checklist Compose, cada `MIG-XX` es una unidad lógica independiente. Cuando un `MIG-XX` esté completamente correcto y verificado en el proyecto local, debe registrarse, confirmarse y subirse a Git en `origin`. La verificación de cada `MIG-XX` debe incluir el diff local, las variantes y contratos afectados, las pruebas reales y la confirmación del SHA remoto.
+- El cierre de un `MIG-XX` requiere que la versión local sea la referencia utilizada para preparar la entrega y que el registro de versiones, el commit y la rama remota correspondan exactamente a ese estado local. Si el trabajo sigue pendiente o no está verificado, permanece local y la entrega no se cierra.
