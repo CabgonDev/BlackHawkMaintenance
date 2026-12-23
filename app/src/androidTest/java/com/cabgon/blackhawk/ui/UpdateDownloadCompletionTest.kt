@@ -19,9 +19,6 @@ import com.cabgon.blackhawk.BuildConfig
 import com.cabgon.blackhawk.ai.update.AppUpdateManager
 import com.cabgon.blackhawk.testutil.EmulatorStorageFixture
 import com.cabgon.blackhawk.ui.widgets.RecyclerContentTestActivity
-import java.io.File
-import java.security.MessageDigest
-import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -29,16 +26,20 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
+import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Full SDK transfers, not cancellations. Matching bytes/hash must never bypass APK identity checks. */
 @RunWith(AndroidJUnit4::class)

@@ -134,6 +134,13 @@ android {
         }
         create("prod") {
             dimension = "environment"
+            buildConfigField(
+                "String",
+                "COMPOSE_SURFACES",
+                composeSurfacesLiteral(
+                    providers.gradleProperty("bhmComposeProdSurfaces").orElse("").get(),
+                ),
+            )
             buildConfigField("String", "FIREBASE_ENVIRONMENT", "\"prod\"")
             buildConfigField("String", "FIREBASE_EMULATOR_HOST", "\"\"")
             manifestPlaceholders["usesCleartextTraffic"] = "false"
@@ -254,6 +261,8 @@ dependencies {
     implementation(libs.compose.foundation)
     implementation(libs.compose.material3)
     implementation(libs.compose.ui)
+    // Preview annotations are referenced from main sources, but tooling is not packaged in release.
+    compileOnly(libs.compose.ui.preview)
     debugImplementation(libs.compose.ui.preview)
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)

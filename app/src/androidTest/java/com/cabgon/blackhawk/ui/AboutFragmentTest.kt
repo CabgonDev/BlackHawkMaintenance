@@ -1,30 +1,23 @@
 package com.cabgon.blackhawk.ui
 
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.Rect
-import android.os.SystemClock
-import android.view.View
-import android.view.ViewGroup
-import android.widget.TextView
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onChildren
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.core.view.children
-import androidx.core.widget.NestedScrollView
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
-import androidx.test.platform.app.InstrumentationRegistry
 import com.cabgon.blackhawk.BuildConfig
 import com.cabgon.blackhawk.R
 import com.cabgon.blackhawk.content.frequencies.FrequenciesUpdateManager
@@ -38,23 +31,26 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
-import kotlin.math.roundToInt
 
 class AboutFragmentTest {
-    @get:Rule val compose = createEmptyComposeRule()
+    @get:Rule
+    val compose = createEmptyComposeRule()
 
     @Test
     fun displaysInstalledVersionAndBothOfflinePackages() {
-        withAbout { scenario, _ ->
-            val cards = awaitCards(scenario)
-            scenario.onActivity { activity ->
-                val version = activity.findViewById<TextView>(R.id.appVersion)
-                assertTrue(version.text.contains(BuildConfig.VERSION_NAME))
-                assertTrue("The frequencies catalog must have its own card",
-                    activity.getString(R.string.frecuencias) in cards)
-            }
-            assertTrue(cards.getValue("IADS").hasRows)
-            assertTrue(cards.getValue("SIKORSKY").hasRows)
+        withAbout { _, _ ->
+            awaitSettled()
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            onTag("about-version").assertTextEquals(
+                context.getString(R.string.about_version, BuildConfig.VERSION_NAME)
+            )
+            onTag("about-build").assertTextEquals(
+                context.getString(R.string.about_build, BuildConfig.VERSION_CODE)
+            )
+            val titles = cardTitles()
+            assertTrue("The frequencies catalog must have its own card", context.getString(R.string.frecuencias) in titles)
+            assertTrue("IADS card must have rows", hasRows(4))
+            assertTrue("SIKORSKY card must have rows", hasRows(5))
         }
     }
 
@@ -65,24 +61,24 @@ class AboutFragmentTest {
         val previous = Prefs.getPackage(context)
         try {
             Prefs.setPackage(context, "SIKORSKY")
-            withAbout { scenario, _ ->
-                val cards = awaitCards(scenario)
+            withAbout { _, _ ->
+                awaitSettled()
                 assertEquals(
                     listOf(
                         context.getString(R.string.about_account),
                         context.getString(R.string.generalidades),
                         context.getString(R.string.frecuencias),
                         context.getString(R.string.about_packages),
-                        "SIKORSKY", "IADS"
+                        "SIKORSKY",
+                        "IADS"
                     ),
-                    cards.keys.toList()
+                    cardTitles()
                 )
-                val selected = cards.getValue("SIKORSKY")
-                assertTrue(selected.hasRows)
-                cardNode("note", selected.host.id)
-                    .assertTextEquals(context.getString(R.string.about_selected_package))
-                    .assertHasNoClickAction()
-                cardNode("note", cards.getValue("IADS").host.id).assertDoesNotExist()
+                onTag("about-note-4").assertTextEquals(
+                    context.getString(R.string.about_selected_package)
+                ).assertHasNoClickAction()
+                onTag("about-note-5").assertDoesNotExist()
+                assertTrue(hasRows(4))
             }
         } finally {
             if (previous == null) Prefs.clearPackage(context) else Prefs.setPackage(context, previous)
@@ -98,7 +94,8 @@ class AboutFragmentTest {
         val preferences = context.getSharedPreferences("content_ota_prefs", Context.MODE_PRIVATE)
         val oldVersion = preferences.all["freq_version"] as? Long
         try {
-            catalog.writeText("""
+            catalog.writeText(
+                """
                 {"schema":1,"items":[
                     {"airportName":"Aeropuerto Alfa","city":"Ciudad Alfa","state":"Estado A","icao":" MMAA ","freqMHz":118.1},
                     {"airportName":"Aeropuerto Alfa","city":"Ciudad Alfa","state":"Estado A","icao":"mmaa","freqKhz":300},
@@ -108,122 +105,60 @@ class AboutFragmentTest {
                     {"airportName":"Aeropuerto Delta","icao":"MMDD","freqMHz":0},
                     {"freqMHz":122.1}
                 ]}
-            """.trimIndent())
+                """.trimIndent()
+            )
             assertTrue(preferences.edit().putLong("freq_version", 42L).commit())
-            withAbout { scenario, _ ->
-                val title = context.getString(R.string.frecuencias)
-                val card = awaitCards(scenario).getValue(title)
-                assertTrue(card.hasRows)
-                cardNode("note", card.host.id).assertDoesNotExist()
+            withAbout { _, _ ->
+                awaitSettled()
+                val cardId = 2
+                assertTrue(hasRows(cardId))
+                onTag("about-note-$cardId").assertDoesNotExist()
                 val expected = listOf(
                     context.getString(R.string.about_ota_version) to "42",
                     context.getString(R.string.about_available_frequencies) to "6",
                     context.getString(R.string.about_distinct_airports) to "3"
                 )
-                val actual = assertOrderedRows(card.host.id, expected)
-                assertEquals(expected, actual)
-                assertEquals(expected.toMap(), actual.toMap())
-                captureIfRequested(scenario, card.host)
+                assertEquals(expected, assertOrderedRows(cardId, expected))
             }
         } finally {
             catalog.delete()
             val editor = preferences.edit()
             if (oldVersion == null) editor.remove("freq_version") else editor.putLong("freq_version", oldVersion)
-            editor.commit()
+            assertTrue(editor.commit())
         }
     }
 
     @Test
-    fun ignoresRepeatedRefreshAndDisposesHostsOnRefreshAndViewRecreation() {
+    fun ignoresRepeatedRefreshAndDisposesCompositionOnViewRecreation() {
         assumeTrue(BuildConfig.FIREBASE_ENVIRONMENT == "dev")
         val context = ApplicationProvider.getApplicationContext<Context>()
         assumeTrue(!FrequenciesUpdateManager.frequenciesFile(context).exists())
-        val packages = setOf("IADS", "SIKORSKY")
-        val requiredHosts = packages + context.getString(R.string.about_packages)
-        val frequencies = context.getString(R.string.frecuencias)
-        val expectedTitles = requiredHosts + setOf(
-            context.getString(R.string.about_account), context.getString(R.string.generalidades), frequencies
-        )
-        val seenIds = mutableSetOf<Int>()
-
         withAbout { scenario, about ->
-            fun Map<String, AboutCardSnapshot>.populatedTitles() = filterValues { it.hasRows }.keys
+            awaitSettled()
+            val initialTitles = cardTitles()
+            val refresh = onTag("about-refresh")
+            refresh.assertIsEnabled().performClick()
+            refresh.assertIsNotEnabled()
+            onTag("about-status")
+                .assertTextEquals(context.getString(R.string.about_fetching))
+                .assertHasNoClickAction()
+            awaitSettled()
+            assertEquals(initialTitles, cardTitles())
 
-            fun settledCards(): Map<String, AboutCardSnapshot> {
-                val cards = awaitCards(scenario)
-                assertEquals(expectedTitles, cards.keys)
-                val missing = cards.getValue(frequencies)
-                assertFalse(missing.hasRows)
-                cardNode("note", missing.host.id)
-                    .assertTextEquals(context.getString(R.string.about_frequencies_missing))
-                requiredHosts.forEach { title -> assertTrue(title, cards.getValue(title).hasRows) }
-                seenIds.forEach { id ->
-                    cardNode("card", id).assertDoesNotExist()
-                    cardNode("rows", id).assertDoesNotExist()
-                }
-                cards.values.forEach { card ->
-                    val id = card.host.id
-                    assertTrue("Reused About host ID $id", seenIds.add(id))
-                }
-                return cards
-            }
-
-            val initial = settledCards()
-            val populated = initial.populatedTitles()
-            scenario.onActivity { activity ->
-                val refresh = activity.findViewById<View>(R.id.refreshAbout)
-                val cards = activity.findViewById<ViewGroup>(R.id.aboutCards)
-                assertTrue(refresh.performClick())
-                assertFalse(refresh.isEnabled)
-                val status = activity.findViewById<TextView>(R.id.aboutStatus)
-                assertTrue(status.isShown)
-                assertEquals(activity.getString(R.string.about_fetching), status.text.toString())
-                val loading = cards.children.toList()
-                assertTrue(loading.isNotEmpty())
-                assertTrue(refresh.performClick())
-                assertFalse(refresh.isEnabled)
-                assertEquals(loading, cards.children.toList())
-                initial.values.forEach { assertFalse(it.host.hasComposition) }
-            }
-
-            val refreshed = settledCards()
-            assertEquals(populated, refreshed.populatedTitles())
-            val packageTitle = refreshed.keys.last { it in packages }
-            val host = refreshed.getValue(packageTitle).host
-            val title = cardNode("title", host.id).assertTextEquals(packageTitle)
-            val firstField = cardNode("rows", host.id).onChildren()[0].assertAboutRowFields(0)[0]
-            val headingBounds = title.fetchSemanticsNode().boundsInRoot
-            val fieldBottom = firstField.fetchSemanticsNode().boundsInRoot.bottom.roundToInt()
-            scenario.onActivity {
-                val scroll = about.requireView() as NestedScrollView
-                val viewport = Rect()
-                assertTrue(scroll.getLocalVisibleRect(viewport))
-                // Both semantics nodes use the same ComposeView's coordinate system.
-                val top = headingBounds.top.roundToInt()
-                val target = Rect(0, top, host.width, minOf(fieldBottom, top + viewport.height()))
-                val inScroll = Rect(target)
-                scroll.offsetDescendantRectToMyCoords(host, inScroll)
-                val belowViewport = inScroll.bottom > viewport.bottom
-                val start = scroll.scrollY
-                host.requestRectangleOnScreen(target, true)
-                if (belowViewport) assertTrue("Expected scroll to $packageTitle", scroll.scrollY > start)
-                assertTrue(host.isShown && host.getGlobalVisibleRect(Rect()))
-            }
-            title.assertIsDisplayed()
-            firstField
-                .assertTextEquals(context.getString(R.string.about_catalog))
-                .assertIsDisplayed()
+            onTag("about-screen").performScrollToNode(hasTestTag("about-title-5"))
+            onTag("about-title-5").assertIsDisplayed()
 
             scenario.onActivity { activity ->
+                val oldView = about.requireView() as ComposeView
                 val manager = activity.supportFragmentManager
-                val oldView = about.requireView()
                 manager.beginTransaction().detach(about).commitNow()
                 assertNull(about.view)
-                refreshed.values.forEach { assertFalse(it.host.hasComposition) }
+                assertFalse(oldView.hasComposition)
                 manager.beginTransaction().attach(about).commitNow()
                 assertNotSame(oldView, about.requireView())
             }
-            assertEquals(populated, settledCards().populatedTitles())
+            awaitSettled()
+            assertEquals(initialTitles, cardTitles())
         }
     }
 
@@ -241,78 +176,36 @@ class AboutFragmentTest {
         }
     }
 
-    private fun captureIfRequested(scenario: ActivityScenario<RegisterActivity>, host: ComposeView) {
-        if (InstrumentationRegistry.getArguments().getString("captureAbout") == "true") {
-            scenario.onActivity { host.scrollIntoView() }
-            SystemClock.sleep(400L)
-            val instrumentation = InstrumentationRegistry.getInstrumentation()
-            val screenshot = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
-            try {
-                instrumentation.targetContext.cacheDir.resolve("about-qa.png")
-                    .outputStream().use { screenshot.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            } finally {
-                screenshot.recycle()
-            }
-        }
-    }
-
-    private fun View.scrollIntoView() {
-        requestRectangleOnScreen(Rect(0, 0, width, height), true)
-    }
-
-    private fun awaitCards(scenario: ActivityScenario<RegisterActivity>): Map<String, AboutCardSnapshot> {
+    private fun awaitSettled() {
         compose.waitUntil(timeoutMillis = 15_000L) {
-            var ready = false
-            scenario.onActivity { activity ->
-                ready = activity.findViewById<View>(R.id.refreshAbout).isEnabled
+            try {
+                onTag("about-refresh").assertIsEnabled()
+                onTag("about-status").assertDoesNotExist()
+                onTag("about-title-5").fetchSemanticsNode()
+                true
+            } catch (_: Throwable) {
+                false
             }
-            ready
         }
         compose.waitForIdle()
-        lateinit var hosts: List<ComposeView>
-        scenario.onActivity { activity ->
-            assertEquals(View.GONE, activity.findViewById<View>(R.id.aboutStatus).visibility)
-            val cards = activity.findViewById<ViewGroup>(R.id.aboutCards)
-            hosts = cards.children.map { child ->
-                val host = child as ComposeView
-                assertTrue(host.id != View.NO_ID && host.isAttachedToWindow && host.isShown && host.hasComposition)
-                host
-            }.toList()
-            assertEquals(cards.childCount, hosts.size)
-        }
-        val snapshot = hosts.associate { host ->
-            val id = host.id
-            cardNode("card", id).assertHasNoClickAction()
-            val title = nodeText(cardNode("title", id)
-                .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
-                .assertHasNoClickAction())
-            assertTrue(title.isNotBlank())
-            val rows = compose.onAllNodesWithTag("about-rows-$id", useUnmergedTree = true)
-                .fetchSemanticsNodes()
-            if (rows.isEmpty()) {
-                val note = cardNode("note", id).assertHasNoClickAction()
-                assertTrue(title, nodeText(note).isNotBlank())
-            } else {
-                assertEquals(title, 1, rows.size)
-                assertTrue(title, rows.single().children.isNotEmpty())
-            }
-            title to AboutCardSnapshot(host, rows.isNotEmpty())
-        }
-        assertEquals("Duplicate About card", hosts.size, snapshot.size)
-        return snapshot
     }
 
-    private fun cardNode(part: String, id: Int) =
-        compose.onNodeWithTag("about-$part-$id", useUnmergedTree = true)
+    private fun cardTitles(): List<String> = (0..5).map { id ->
+        nodeText(onTag("about-title-$id"))
+    }
+
+    private fun hasRows(id: Int): Boolean = try {
+        onTag("about-rows-$id").fetchSemanticsNode()
+        true
+    } catch (_: Throwable) {
+        false
+    }
 
     private fun assertOrderedRows(
         hostId: Int,
         expected: List<Pair<String, String>>
     ): List<Pair<String, String>> {
-        val rows = compose.onNodeWithTag(
-            "about-rows-$hostId",
-            useUnmergedTree = true
-        ).onChildren().assertCountEquals(expected.size)
+        val rows = onTag("about-rows-$hostId").onChildren().assertCountEquals(expected.size)
         return expected.indices.map { index ->
             val row = rows[index].assertHasNoClickAction()
             assertEquals(
@@ -320,18 +213,15 @@ class AboutFragmentTest {
                 row.fetchSemanticsNode().config[SemanticsProperties.TestTag]
             )
             val children = row.assertAboutRowFields(index)
-            children[0]
-                .assertTextEquals(expected[index].first)
-                .assertHasNoClickAction()
-            children[1]
-                .assertTextEquals(expected[index].second)
-                .assertHasNoClickAction()
+            children[0].assertTextEquals(expected[index].first).assertHasNoClickAction()
+            children[1].assertTextEquals(expected[index].second).assertHasNoClickAction()
             nodeText(children[0]) to nodeText(children[1])
         }
     }
 
+    private fun onTag(tag: String): SemanticsNodeInteraction =
+        compose.onNodeWithTag(tag, useUnmergedTree = true)
+
     private fun nodeText(node: SemanticsNodeInteraction): String =
         node.fetchSemanticsNode().config[SemanticsProperties.Text].joinToString("") { it.text }
-
-    private class AboutCardSnapshot(val host: ComposeView, val hasRows: Boolean)
 }

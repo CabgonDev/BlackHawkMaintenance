@@ -55,7 +55,7 @@ class AboutCardScreenshotTest {
     @Test
     fun account() {
         capture(
-            "01_noteOnly", "Mi cuenta", android.R.drawable.ic_menu_myplaces,
+            "01_noteOnly", "Mi cuenta", AboutCardIconKey.ACCOUNT,
             note = "No se pudo consultar la información de tu perfil."
         )
     }
@@ -63,7 +63,7 @@ class AboutCardScreenshotTest {
     @Test
     fun frequencies() {
         capture(
-            "01_threeRows", "Frecuencias", R.drawable.ic_radiofreq,
+            "01_threeRows", "Frecuencias", AboutCardIconKey.FREQUENCIES,
             rows = listOf(
                 AboutInfoRowUiState("Versión OTA", "42"),
                 AboutInfoRowUiState("Frecuencias disponibles", "6"),
@@ -75,7 +75,7 @@ class AboutCardScreenshotTest {
     @Test
     fun storage() {
         capture(
-            "01_oneRow", "Paquetes", android.R.drawable.ic_menu_save,
+            "01_oneRow", "Paquetes", AboutCardIconKey.PACKAGES,
             rows = listOf(AboutInfoRowUiState("Espacio libre", "32 GB"))
         )
     }
@@ -83,7 +83,7 @@ class AboutCardScreenshotTest {
     @Test
     fun generalities() {
         capture(
-            "01_wrapping200", "Información de generalidades", R.drawable.ic_generalities,
+            "01_wrapping200", "Información de generalidades", AboutCardIconKey.GENERALITIES,
             rows = listOf(AboutInfoRowUiState("Catálogo", "Versión pendiente de verificar o reparar")),
             scale = 2f
         )
@@ -93,7 +93,7 @@ class AboutCardScreenshotTest {
     fun packageProgress() {
         fun pack(state: String, count: Int, note: String? = null) {
             capture(
-                state, "SIKORSKY", R.drawable.ic_manual, note = note,
+                state, "SIKORSKY", AboutCardIconKey.MANUALS, note = note,
                 rows = listOf(AboutInfoRowUiState("Manuales", "$count de 10")),
                 available = count, total = 10
             )
@@ -106,7 +106,7 @@ class AboutCardScreenshotTest {
     private fun capture(
         state: String,
         title: String,
-        icon: Int,
+        iconKey: AboutCardIconKey,
         note: String? = null,
         rows: List<AboutInfoRowUiState> = emptyList(),
         available: Int = 0,
@@ -117,7 +117,7 @@ class AboutCardScreenshotTest {
         val ready = CountDownLatch(1)
         lateinit var viewport: LinearLayout
         val hostId = View.generateViewId()
-        val uiState = AboutCardUiState(title, icon, note, rows, available, total)
+        val uiState = AboutCardUiState(title, iconKey, note, rows, available, total)
         activityRule.scenario.onActivity { activity ->
             val context = ContextThemeWrapper(activity, R.style.Theme_AboutRowScreenshot).apply {
                 applyOverrideConfiguration(Configuration().apply {

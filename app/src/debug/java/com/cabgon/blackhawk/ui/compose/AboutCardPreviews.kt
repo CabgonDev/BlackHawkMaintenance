@@ -17,7 +17,7 @@ private fun AboutAccountCardPreview() {
     AboutCardSample(
         AboutCardUiState(
             title = stringResource(R.string.about_account),
-            icon = android.R.drawable.ic_menu_myplaces,
+            iconKey = AboutCardIconKey.ACCOUNT,
             note = stringResource(R.string.about_profile_unavailable)
         )
     )
@@ -37,7 +37,7 @@ private fun AboutPackageCardPreview() {
     AboutCardSample(
         AboutCardUiState(
             title = "SIKORSKY",
-            icon = R.drawable.ic_manual,
+            iconKey = AboutCardIconKey.MANUALS,
             note = stringResource(R.string.about_selected_package),
             rows = listOf(
                 AboutInfoRowUiState(

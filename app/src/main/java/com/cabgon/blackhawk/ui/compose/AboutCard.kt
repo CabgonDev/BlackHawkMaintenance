@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.graphics.drawable.toBitmap
+import com.cabgon.blackhawk.R
 
 @Composable
 internal fun AboutCard(
@@ -68,7 +69,7 @@ internal fun AboutCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    painter = aboutIconPainter(uiState.icon),
+                    painter = aboutIconPainter(uiState.iconKey),
                     contentDescription = null,
                     tint = colors.primary,
                     modifier = Modifier.size(38.dp)
@@ -147,10 +148,16 @@ private fun AboutCardProgress(fraction: Float, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun aboutIconPainter(@DrawableRes icon: Int): Painter {
-    if (icon != android.R.drawable.ic_menu_myplaces && icon != android.R.drawable.ic_menu_save) {
-        return painterResource(icon)
-    }
+private fun aboutIconPainter(iconKey: AboutCardIconKey): Painter = when (iconKey) {
+    AboutCardIconKey.ACCOUNT -> frameworkIconPainter(android.R.drawable.ic_menu_myplaces)
+    AboutCardIconKey.GENERALITIES -> painterResource(R.drawable.ic_generalities)
+    AboutCardIconKey.FREQUENCIES -> painterResource(R.drawable.ic_radiofreq)
+    AboutCardIconKey.PACKAGES -> frameworkIconPainter(android.R.drawable.ic_menu_save)
+    AboutCardIconKey.MANUALS -> painterResource(R.drawable.ic_manual)
+}
+
+@Composable
+private fun frameworkIconPainter(@DrawableRes icon: Int): Painter {
     // Device overlays can supply framework menu icons as non-vector XML drawables.
     val resources = LocalResources.current
     val theme = LocalContext.current.theme

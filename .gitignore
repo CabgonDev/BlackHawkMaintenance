@@ -55,3 +55,10 @@ local.properties
 # Generated local Python caches and task evidence
 __pycache__/
 .codex/outputs/
+
+# Local editor, agent, presentation-build, and Gradle generated files
+.claude/
+.vscode/
+.codex-build-presentacion/
+build-logic/bin/
+app/src/main/assets/adi-registration.properties

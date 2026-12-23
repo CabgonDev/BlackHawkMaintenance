@@ -21,7 +21,6 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.cabgon.blackhawk.R
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -34,7 +33,7 @@ class AboutCardTest {
 
     private val card = AboutCardUiState(
         title = "Documentación de mantenimiento",
-        icon = R.drawable.ic_manual,
+        iconKey = AboutCardIconKey.MANUALS,
         note = "Paquete seleccionado",
         rows = listOf(AboutInfoRowUiState("Manuales", "3 de 4")),
         available = 3,

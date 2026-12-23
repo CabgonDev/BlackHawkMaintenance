@@ -1,12 +1,11 @@
 package com.cabgon.blackhawk.ui.compose
 
-import com.cabgon.blackhawk.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class AboutCardUiStateTest {
-    private val card = AboutCardUiState(title = "IADS", icon = R.drawable.ic_manual)
+    private val card = AboutCardUiState(title = "IADS", iconKey = AboutCardIconKey.MANUALS)
 
     @Test
     fun omitsProgressUnlessTotalIsPositive() {
