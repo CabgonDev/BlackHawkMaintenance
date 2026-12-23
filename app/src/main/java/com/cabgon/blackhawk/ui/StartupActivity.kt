@@ -23,6 +23,7 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.withResumed
+import com.cabgon.blackhawk.CrashDiagnostics
 import com.cabgon.blackhawk.R
 import com.cabgon.blackhawk.ai.await
 import com.cabgon.blackhawk.ai.update.AiUpdateManager
@@ -157,6 +158,25 @@ class StartupActivity : AppCompatActivity() {
         startStartupFlow(launchingAfterAuthentication, savedInstanceState)
     }
 
+    private fun showPreviousCrashReport() {
+        val report = CrashDiagnostics.read(this) ?: return
+        AlertDialog.Builder(this)
+            .setTitle("Cierre inesperado detectado")
+            .setMessage(report.take(12_000))
+            .setPositiveButton("Compartir") { _, _ ->
+                startActivity(
+                    Intent.createChooser(
+                        CrashDiagnostics.shareIntent(report),
+                        "Compartir informe de crash",
+                    ),
+                )
+            }
+            .setNegativeButton("Cerrar", null)
+            .setNeutralButton("Borrar", null)
+            .setOnDismissListener { CrashDiagnostics.clear(this) }
+            .show()
+    }
+
     private fun startStartupFlow(
         launchingAfterAuthentication: Boolean,
         savedInstanceState: Bundle? = null,
@@ -243,6 +263,7 @@ class StartupActivity : AppCompatActivity() {
             isAppearanceLightNavigationBars = false
         }
         setContentView(b.root)
+        showPreviousCrashReport()
         b.startupScroll.applySafeAreaPadding()
         lifecycle.addObserver(BackgroundSlideshow(b.imgBgA, b.imgBgB))
         scheduleSplashRelease()

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <bool name="admin_enruta_header_description_visible">false</bool>
+</resources>

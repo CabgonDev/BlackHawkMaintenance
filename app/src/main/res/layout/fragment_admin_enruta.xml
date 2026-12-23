@@ -10,56 +10,57 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginStart="16dp"
-        android:layout_marginTop="12dp"
-        android:layout_marginEnd="16dp"
+        android:layout_marginStart="@dimen/admin_enruta_header_margin_horizontal"
+        android:layout_marginTop="@dimen/admin_enruta_header_margin_top"
+        android:layout_marginEnd="@dimen/admin_enruta_header_margin_horizontal"
         android:background="@drawable/bg_admin_header_gradient"
         android:orientation="vertical"
-        android:padding="20dp">
+        android:padding="@dimen/admin_enruta_header_padding">
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:background="@drawable/bg_admin_header_badge"
             android:letterSpacing="0.08"
-            android:paddingStart="12dp"
-            android:paddingTop="5dp"
-            android:paddingEnd="12dp"
-            android:paddingBottom="5dp"
+            android:paddingStart="@dimen/admin_enruta_header_badge_padding_horizontal"
+            android:paddingTop="@dimen/admin_enruta_header_badge_padding_vertical"
+            android:paddingEnd="@dimen/admin_enruta_header_badge_padding_horizontal"
+            android:paddingBottom="@dimen/admin_enruta_header_badge_padding_vertical"
             android:text="@string/layout_operacion_en_ruta"
             android:textAllCaps="true"
             android:textColor="@color/admin_header_on_secondary"
-            android:textSize="12sp"
+            android:textSize="@dimen/admin_enruta_header_badge_text_size"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/txtTitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="@dimen/admin_enruta_header_title_margin_top"
             android:text="@string/admin_enruta_title"
             android:textColor="@color/admin_header_on"
-            android:textSize="24sp"
+            android:textSize="@dimen/admin_enruta_header_title_text_size"
             android:textStyle="bold" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
+            android:id="@+id/txtHeaderDescription"
+            android:layout_marginTop="@dimen/admin_enruta_header_description_margin_top"
             android:text="@string/layout_admin_enruta_registros_de_aeronaves_y_estado_de_material"
             android:textColor="@color/admin_header_on_secondary"
-            android:textSize="13sp" />
+            android:textSize="@dimen/admin_enruta_header_description_text_size" />
 
         <TextView
             android:id="@+id/txtRole"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
+            android:layout_marginTop="@dimen/admin_enruta_header_role_margin_top"
             android:background="@drawable/bg_admin_header_badge"
-            android:paddingStart="12dp"
-            android:paddingTop="6dp"
-            android:paddingEnd="12dp"
-            android:paddingBottom="6dp"
+            android:paddingStart="@dimen/admin_enruta_header_role_padding_horizontal"
+            android:paddingTop="@dimen/admin_enruta_header_role_padding_vertical"
+            android:paddingEnd="@dimen/admin_enruta_header_role_padding_horizontal"
+            android:paddingBottom="@dimen/admin_enruta_header_role_padding_vertical"
             android:text="@string/layout_rol"
             android:textColor="@color/admin_header_on"
             android:textSize="12sp"
@@ -70,17 +71,17 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginStart="16dp"
-        android:layout_marginTop="10dp"
-        android:layout_marginEnd="16dp"
+        android:layout_marginStart="@dimen/admin_enruta_status_margin_horizontal"
+        android:layout_marginTop="@dimen/admin_enruta_status_margin_top"
+        android:layout_marginEnd="@dimen/admin_enruta_status_margin_horizontal"
         android:background="@drawable/bg_admin_metric_card"
         android:gravity="center_vertical"
-        android:minHeight="44dp"
+        android:minHeight="@dimen/admin_enruta_status_min_height"
         android:orientation="horizontal"
-        android:paddingStart="16dp"
-        android:paddingTop="10dp"
-        android:paddingEnd="16dp"
-        android:paddingBottom="10dp">
+        android:paddingStart="@dimen/admin_enruta_status_padding_horizontal"
+        android:paddingTop="@dimen/admin_enruta_status_padding_vertical"
+        android:paddingEnd="@dimen/admin_enruta_status_padding_horizontal"
+        android:paddingBottom="@dimen/admin_enruta_status_padding_vertical">
 
         <ProgressBar
             android:id="@+id/progress"
@@ -106,9 +107,9 @@
         style="@style/Widget.MaterialComponents.Button"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginStart="16dp"
-        android:layout_marginTop="10dp"
-        android:layout_marginEnd="16dp"
+        android:layout_marginStart="@dimen/admin_enruta_create_margin_horizontal"
+        android:layout_marginTop="@dimen/admin_enruta_create_margin_top"
+        android:layout_marginEnd="@dimen/admin_enruta_create_margin_horizontal"
         android:text="@string/admin_enruta_create"
         android:visibility="gone" />
 
@@ -117,11 +118,12 @@
         android:id="@+id/recycler"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="@dimen/admin_enruta_list_margin_top"
         android:layout_weight="1"
         android:clipToPadding="false"
-        android:paddingStart="16dp"
-        android:paddingEnd="16dp"
-        android:paddingBottom="16dp" />
+        android:paddingStart="@dimen/admin_enruta_list_padding_horizontal"
+        android:paddingEnd="@dimen/admin_enruta_list_padding_horizontal"
+        android:paddingBottom="@dimen/admin_enruta_list_padding_bottom"
+        android:nestedScrollingEnabled="true" />
 
 </LinearLayout>

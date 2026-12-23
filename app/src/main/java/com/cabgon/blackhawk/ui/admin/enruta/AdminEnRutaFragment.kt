@@ -35,8 +35,11 @@ class AdminEnRutaFragment : Fragment() {
     private var canCreateDelete: Boolean = false
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
-        _b = FragmentAdminEnrutaBinding.inflate(inflater, container, false)
-        return b.root
+        val binding = FragmentAdminEnrutaBinding.inflate(inflater, container, false)
+        binding.txtHeaderDescription.isVisible =
+            binding.root.resources.getBoolean(R.bool.admin_enruta_header_description_visible)
+        _b = binding
+        return binding.root
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {

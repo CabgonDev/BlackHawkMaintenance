@@ -1,34 +1,73 @@
+
 import java.io.ByteArrayOutputStream
 import java.util.Properties
-import javax.inject.Inject
-import org.gradle.process.ExecOperations
 
 // Only explicit delivery tasks can change a version or contact the Git remote.
-class VersionEntrega(val name: String, val code: Int) {
+class VersionEntrega(val name: String, val code: Int = codeFor(name)) {
+    companion object {
+        fun codeFor(name: String): Int {
+            require(name.matches(Regex("(0|[1-9][0-9]*)[.](0|[1-9][0-9]?)[.](0|[1-9][0-9]?)"))) {
+                "Versión inválida $name. Usa mayor.menor.parche con menor y parche de 0 a 99."
+            }
+            val (major, minor, patch) = name.split('.').map { it.toInt() }
+            val result = major * 10_000L + minor * 100 + patch
+            require(result in 1L..2_100_000_000L) { "Código Android fuera de rango para $name" }
+            return result.toInt()
+        }
+    }
+    private val expectedCode = codeFor(name)
+
+    fun verify() {
+        require(code == expectedCode) { "Para $name se exige versionCode=$expectedCode, recibido $code." }
+    }
+
     fun next(base: String?, kind: String?): VersionEntrega {
         require(name == base) { "Indica -PbhmDesde=$name. Revisa si ya se incrementó." }
-        val parts = name.split('.').map { it.toInt() }
-        require(parts.size == 3 && parts.all { it >= 0 } && code > 0)
-        val (major, minor, patch) = parts
+        if (kind == "codigo") {
+            require(code in 1 until expectedCode) { "Solo se permite corregir un código inferior al calculado." }
+            return VersionEntrega(name, expectedCode)
+        }
+        verify()
+        val (major, minor, patch) = name.split('.').map { it.toInt() }
         val next = when (kind) {
-            "patch" -> "$major.$minor.${Math.incrementExact(patch)}"
-            "minor" -> "$major.${Math.incrementExact(minor)}.0"
-            "major" -> "${Math.incrementExact(major)}.0.0"
+            "patch" -> "$major.$minor.${patch + 1}"
+            "minor" -> "$major.${minor + 1}.0"
+            "major" -> "${major + 1}.0.0"
             else -> error("Indica -PbhmCambio=patch, minor o major")
         }
-        return VersionEntrega(next, Math.incrementExact(code))
+        return VersionEntrega(next).also { require(it.code > code) }
     }
+}
+
+val versionLocal = Properties().apply {
+    load(providers.fileContents(layout.projectDirectory.file("version.properties")).asText.get().reader())
+}
+val actual = VersionEntrega(versionLocal.getProperty("versionName"), versionLocal.getProperty("versionCode").toInt())
+val soloCorreccion = providers.gradleProperty("bhmCambio").orNull == "codigo" &&
+    gradle.startParameter.taskNames == listOf(":app:prepararVersion")
+if (!soloCorreccion) actual.verify()
+providers.gradleProperty("bhmVersionName").orNull?.let { name ->
+    val candidate = VersionEntrega(name, providers.gradleProperty("bhmVersionCode").get().toInt())
+    candidate.verify()
+    require(candidate.code > actual.code) { "La versión candidata debe ser posterior a ${actual.name}" }
 }
 
 tasks.register("verificarVersionado") {
     group = "verification"
     doLast {
-        val v = VersionEntrega("6.11.5", 6115)
-        for ((kind, expected) in mapOf("patch" to "6.11.6", "minor" to "6.12.0", "major" to "7.0.0")) {
+        val v = VersionEntrega("6.11.13", 61113)
+        for ((kind, expected) in mapOf("patch" to ("6.11.14" to 61114), "minor" to ("6.12.0" to 61200), "major" to ("7.0.0" to 70000))) {
             val next = v.next(v.name, kind)
-            check(next.name == expected && next.code == v.code + 1)
+            check(next.name == expected.first && next.code == expected.second)
             check(runCatching { next.next(v.name, kind) }.isFailure)
         }
+        val old = VersionEntrega("6.11.14", 61113)
+        check(runCatching { old.verify() }.isFailure)
+        check(old.next(old.name, "codigo").code == 61114)
+        check(runCatching { v.next(v.name, "codigo") }.isFailure)
+        check(VersionEntrega("6.1.9").next("6.1.9", "patch").code == 60110)
+        check(runCatching { VersionEntrega("6.11.99").next("6.11.99", "patch") }.isFailure)
+        check(runCatching { VersionEntrega("6.99.0").next("6.99.0", "minor") }.isFailure)
         check(runCatching { v.next(v.name, "other") }.isFailure)
         check(runCatching { v.next(null, "patch") }.isFailure)
     }
@@ -63,13 +102,11 @@ tasks.register("prepararVersion") {
     }
 }
 
-abstract class EntregaGit @Inject constructor(private val processes: ExecOperations) : DefaultTask() {
+abstract class GitLocal : DefaultTask() {
+    @get:Inject abstract val processes: ExecOperations
     @get:Internal abstract val root: DirectoryProperty
-    @get:Input abstract val simulate: Property<Boolean>
-    @get:Input @get:Optional abstract val bundle: Property<String>
-    @get:Input @get:Optional abstract val revision: Property<String>
 
-    private fun gitBytes(dir: File, vararg args: String): ByteArray {
+    protected fun gitBytes(dir: File, vararg args: String): ByteArray {
         val output = ByteArrayOutputStream()
         processes.exec {
             workingDir(dir)
@@ -81,7 +118,89 @@ abstract class EntregaGit @Inject constructor(private val processes: ExecOperati
         return output.toByteArray()
     }
 
-    private fun git(dir: File, vararg args: String) = gitBytes(dir, *args).toString(Charsets.UTF_8).trim()
+    protected fun git(dir: File, vararg args: String) = gitBytes(dir, *args).toString(Charsets.UTF_8).trim()
+
+    protected fun report(work: File) {
+        val summary = work.resolve("app/build/reports/entrega/git.txt")
+        summary.parentFile.mkdirs()
+        summary.writeText(listOf(
+            git(work, "status", "--short", "--branch", "--untracked-files=all"),
+            git(work, "log", "-2", "--format=%H %s"),
+            git(work, "rev-parse", "@{upstream}"),
+            git(work, "diff", "--stat", "HEAD", "--")
+        ).joinToString("\n"))
+    }
+}
+
+abstract class RevisionGit : GitLocal() {
+    @TaskAction fun review() {
+        val work = root.get().asFile
+        report(work)
+        work.resolve("app/build/reports/entrega/cambios.diff").writeBytes(
+            gitBytes(work, "diff", "--no-ext-diff", "--no-textconv", "HEAD", "--", "app/src", "app/version.properties",
+                "app/build.gradle.kts", "AGENTS.md", "build-logic/src", "docs", "scripts/nueva-version-gui.py")
+        )
+    }
+}
+
+tasks.register<RevisionGit>("revisarEntregaGit") {
+    group = "verification"
+    description = "Genera el estado y el diff local para revisar la entrega antes de confirmarla."
+    root.set(rootProject.layout.projectDirectory)
+}
+
+abstract class ConfirmacionGit : GitLocal() {
+    @get:Input abstract val base: Property<String>
+    @get:Input abstract val branch: Property<String>
+    @get:Input abstract val files: Property<String>
+    @get:Input abstract val title: Property<String>
+
+    @TaskAction fun commit() {
+        val work = root.get().asFile
+        require(git(work, "branch", "--show-current") == branch.get() && branch.get().isNotBlank())
+        require(git(work, "rev-parse", "HEAD") == base.get()) { "La base cambió. Revisa la entrega." }
+        val paths = files.get().split(',')
+        val changed = gitBytes(work, "ls-files", "-z", "--modified", "--others", "--exclude-standard")
+            .toString(Charsets.UTF_8).split('\u0000').filter(String::isNotEmpty).toSet()
+        val staged = gitBytes(work, "diff", "--cached", "--name-only", "-z").toString(Charsets.UTF_8)
+            .split('\u0000').filter(String::isNotEmpty).toSet()
+        require(staged.isEmpty() || staged == paths.toSet()) { "Hay otros cambios preparados en el índice" }
+        require(paths.isNotEmpty() && paths.all { it in changed || it in staged }) { "Revisa la lista de archivos de la entrega" }
+        for (path in paths) {
+            require(path == "AGENTS.md" || path == "app/version.properties" || path == "app/build.gradle.kts" ||
+                path.startsWith("app/src/") || path.startsWith("build-logic/src/") ||
+                path.startsWith("docs/") || path.startsWith("scripts/"))
+            require(path.substringAfterLast('.') in setOf("md", "kt", "kts", "java", "xml", "py", "ps1") ||
+                path == "app/version.properties")
+            require(!java.nio.file.Files.isSymbolicLink(work.resolve(path).toPath()))
+        }
+        val message = title.get().replace('_', ' ')
+        require(message.isNotBlank() && message.lines().size == 1)
+        git(work, "--literal-pathspecs", "add", "--", *paths.toTypedArray())
+        git(work, "diff", "--cached", "--check")
+        git(work, "--literal-pathspecs", "commit", "--only", "-m", message, "--", *paths.toTypedArray())
+        report(work)
+    }
+}
+
+val checksEntrega = listOf("verificarVersionado", "assembleDevDebug", "assembleStagingDebug",
+    "testDevDebugUnitTest", "testStagingDebugUnitTest", "assembleDevDebugAndroidTest", "assembleStagingDebugAndroidTest")
+
+tasks.register<ConfirmacionGit>("confirmarCambioGit") {
+    group = "publishing"
+    description = "Confirma exclusivamente los archivos revisados sobre la rama y el SHA indicados."
+    root.set(rootProject.layout.projectDirectory)
+    base.set(providers.gradleProperty("bhmBaseGit"))
+    branch.set(providers.gradleProperty("bhmRamaGit"))
+    files.set(providers.gradleProperty("bhmArchivosGit"))
+    title.set(providers.gradleProperty("bhmMensajeGit"))
+    dependsOn(checksEntrega)
+}
+
+abstract class EntregaGit : GitLocal() {
+    @get:Input abstract val simulate: Property<Boolean>
+    @get:Input @get:Optional abstract val bundle: Property<String>
+    @get:Input @get:Optional abstract val revision: Property<String>
 
     private fun verifyWorkspace(stage: File, work: File, sha: String) {
         val tree = "--work-tree=${work.absolutePath}"
@@ -146,9 +265,22 @@ abstract class EntregaGit @Inject constructor(private val processes: ExecOperati
         val record = history.lineSequence().first { it.startsWith("| `$name` | `$code` |") }
         val previous = git(source, "rev-parse", "$sha^")
         require(record.contains("/commit/$previous)")) { "El registro debe enlazar el commit de la entrega" }
-        git(source, "push", "--no-follow-tags", remote, "$sha:$ref")
+        if (source == work) {
+            require(git(work, "status", "--porcelain", "--untracked-files=no").isEmpty())
+            git(work, "push", "--no-follow-tags", "--set-upstream", "origin", "HEAD:$ref")
+            check(git(work, "rev-parse", "@{upstream}") == sha)
+            check(git(work, "rev-parse", "HEAD") == sha)
+            git(work, "diff", "--quiet", "HEAD", "--")
+            report(work)
+        } else {
+            git(source, "push", "--no-follow-tags", remote, "$sha:$ref")
+        }
         val actual = git(source, "ls-remote", "--exit-code", "--heads", remote, ref)
         check(actual == "$sha\t$ref") { "No se pudo confirmar la publicación en $ref" }
+        work.resolve("app/build/reports/entrega/remoto.txt").apply {
+            parentFile.mkdirs()
+            writeText(actual)
+        }
         logger.lifecycle("Publicación verificada: $ref $sha")
         if (source != work) source.deleteRecursively()
     }
@@ -168,6 +300,5 @@ tasks.register<EntregaGit>("publicarCambioGit") {
     simulate.set(false)
     revision.set(providers.gradleProperty("bhmGitCommit"))
     bundle.set(providers.gradleProperty("bhmGitBundle"))
-    dependsOn("verificarVersionado", "assembleDevDebug", "assembleStagingDebug", "testDevDebugUnitTest", "testStagingDebugUnitTest",
-        "assembleDevDebugAndroidTest", "assembleStagingDebugAndroidTest")
+    dependsOn(checksEntrega)
 }

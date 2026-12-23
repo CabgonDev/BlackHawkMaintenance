@@ -1,16 +1,21 @@
 package com.cabgon.blackhawk.ui.admin.enruta
 
+import android.content.Context
 import android.text.format.DateFormat
+import android.util.TypedValue
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
-import android.widget.TextView
-import androidx.core.view.isVisible
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.recyclerview.widget.RecyclerView
 import com.cabgon.blackhawk.R
+import com.cabgon.blackhawk.databinding.ItemAdminEnrutaBinding
+import com.cabgon.blackhawk.ui.compose.BhmTheme
+import com.cabgon.blackhawk.ui.compose.ComposeSurfaceFlags
 import com.cabgon.blackhawk.ui.util.dispatchListDiff
 import java.util.Date
+import kotlin.math.roundToInt
 
 class AdminEnRutaAdapter(
     private val canDelete: Boolean,
@@ -18,6 +23,13 @@ class AdminEnRutaAdapter(
     private val onDelete: (AdminEnRutaItem) -> Unit
 ) : RecyclerView.Adapter<AdminEnRutaAdapter.VH>() {
 
+    companion object {
+        private const val VIEW_TYPE_LEGACY = 0
+        private const val VIEW_TYPE_COMPOSE = 1
+        private const val COMPOSE_SURFACE_ID = "admin_enruta_row"
+    }
+
+    private val composeEnabled = ComposeSurfaceFlags.isEnabled(COMPOSE_SURFACE_ID)
     private var list: List<AdminEnRutaItem> = emptyList()
 
     fun submit(newList: List<AdminEnRutaItem>) {
@@ -26,35 +38,93 @@ class AdminEnRutaAdapter(
         dispatchListDiff(this, oldList, list)
     }
 
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
-        val v = LayoutInflater.from(parent.context).inflate(R.layout.item_admin_enruta, parent, false)
-        return VH(v)
-    }
+    override fun getItemViewType(position: Int): Int =
+        if (composeEnabled) VIEW_TYPE_COMPOSE else VIEW_TYPE_LEGACY
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH =
+        if (viewType == VIEW_TYPE_COMPOSE) {
+            ComposeVH(parent.context)
+        } else {
+            LegacyVH(ItemAdminEnrutaBinding.inflate(LayoutInflater.from(parent.context), parent, false))
+        }
 
     override fun getItemCount(): Int = list.size
 
     override fun onBindViewHolder(holder: VH, position: Int) = holder.bind(list[position])
 
-    inner class VH(itemView: View) : RecyclerView.ViewHolder(itemView) {
-        private val txtMat = itemView.findViewById<TextView>(R.id.txtMat)
-        private val txtSub = itemView.findViewById<TextView>(R.id.txtSub)
-        private val btnOpen = itemView.findViewById<Button>(R.id.btnOpen)
-        private val btnDelete = itemView.findViewById<Button>(R.id.btnDelete)
+    abstract class VH(itemView: View) : RecyclerView.ViewHolder(itemView) {
+        abstract fun bind(item: AdminEnRutaItem)
+    }
 
-        fun bind(it: AdminEnRutaItem) {
-            txtMat.text = txtMat.context.getString(
-                R.string.admin_en_ruta_aircraft, it.matAeronave, it.categoria.ifBlank { "—" }
-            )
-            val ts = if (it.lastEditTimestamp > 0L)
-                DateFormat.format("yyyy-MM-dd HH:mm", Date(it.lastEditTimestamp)).toString()
-            else "—"
-
-            txtSub.text = txtSub.context.getString(R.string.admin_en_ruta_row_detail, it.ubicacion.ifBlank { "—" }, ts)
-
-            btnOpen.setOnClickListener { _ -> onOpen(it.matAeronave) }
-
-            btnDelete.isVisible = canDelete
-            btnDelete.setOnClickListener { _ -> onDelete(it) }
+    private inner class LegacyVH(
+        private val binding: ItemAdminEnrutaBinding,
+    ) : VH(binding.root) {
+        override fun bind(item: AdminEnRutaItem) {
+            val state = item.toRowUiState(binding.root.context, canDelete)
+            binding.txtMat.text = state.title
+            binding.txtSub.text = state.subtitle
+            binding.btnOpen.setOnClickListener { onOpen(item.matAeronave) }
+            binding.btnDelete.visibility = if (state.showDelete) View.VISIBLE else View.GONE
+            binding.btnDelete.setOnClickListener { onDelete(item) }
         }
     }
+
+    private inner class ComposeVH(context: Context) : VH(
+        ComposeView(context).apply {
+            layoutParams = RecyclerView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                bottomMargin = TypedValue.applyDimension(
+                    TypedValue.COMPLEX_UNIT_DIP,
+                    10f,
+                    context.resources.displayMetrics,
+                ).roundToInt()
+            }
+            setViewCompositionStrategy(
+                ViewCompositionStrategy.DisposeOnDetachedFromWindowOrReleasedFromPool,
+            )
+        },
+    ) {
+        private val composeView: ComposeView = itemView as ComposeView
+
+        override fun bind(item: AdminEnRutaItem) {
+            val state = item.toRowUiState(composeView.context, canDelete)
+            composeView.setContent {
+                BhmTheme {
+                    AdminEnRutaRow(
+                        uiState = state,
+                        onOpen = { onOpen(item.matAeronave) },
+                        onDelete = { onDelete(item) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun AdminEnRutaItem.toRowUiState(
+    context: Context,
+    canDelete: Boolean,
+): AdminEnRutaRowUiState {
+    val timestamp = if (lastEditTimestamp > 0L) {
+        DateFormat.format("yyyy-MM-dd HH:mm", Date(lastEditTimestamp)).toString()
+    } else {
+        "—"
+    }
+    return AdminEnRutaRowUiState(
+        title = context.getString(
+            R.string.admin_en_ruta_aircraft,
+            matAeronave,
+            categoria.ifBlank { "—" },
+        ),
+        subtitle = context.getString(
+            R.string.admin_en_ruta_row_detail,
+            ubicacion.ifBlank { "—" },
+            timestamp,
+        ),
+        openLabel = context.getString(R.string.admin_enruta_open),
+        deleteLabel = context.getString(R.string.admin_enruta_delete),
+        showDelete = canDelete,
+    )
 }

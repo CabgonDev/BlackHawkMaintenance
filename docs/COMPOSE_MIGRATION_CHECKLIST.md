@@ -1,10 +1,10 @@
 # BlackHawkMaintenance · Checklist de migración a Jetpack Compose
 
-**Checklist** `v6.1.6` · **Revisión** 21 de diciembre de 2026 (America/Mexico_City) · **App revisada** `6.11.11` (`61111`) · [Historial y puntos de reversión](REGISTRO_VERSIONES.md) · [Versión del proyecto](../app/version.properties)
+**Checklist** `v6.1.7` · **Revisión** 23 de diciembre de 2026 (America/Mexico_City) · **App revisada** `6.11.14` (`61114`) · [Historial y puntos de reversión](REGISTRO_VERSIONES.md) · [Versión del proyecto](../app/version.properties)
 
 **Proyecto auditado** `C:/Users/t-he-/AndroidStudioProjects/BlackHawkMaintenance`. Inventario inicial del árbol completo en `49eb30b78a078cab809173ed7da2d82ded470cf5`. La preparación de Compose se realizó en `chore/compose-phase-0` a partir de `dd90f6b`.
 
-**Avance del inventario inicial** · 3 de 94 componentes migrados en Android. Se completaron las filas, las tarjetas y la pantalla completa de «Acerca de» (`MIG-01` a `MIG-03`). Las fechas indican la verificación local de cada componente. El registro de publicación se mantiene por separado.
+**Avance del inventario inicial** · 5 de 94 componentes migrados en Android. Se verificaron «Acerca de» (`MIG-01` a `MIG-03`), la fila de auditoría (`MIG-04`) y la fila de administración de En Ruta (`MIG-05`). El [respaldo inmediato en Git](../AGENTS.md#cierre-de-cada-cambio-en-git) es obligatorio al validar cada MIG. El cierre exige comprobar el SHA remoto y la correspondencia entre versión y código.
 
 ## 1. Control de versiones
 
@@ -19,6 +19,7 @@
 | `v6.1.4` | 2026-12-20 | Enlace permanente al commit de MIG-01 y MIG-02 y [criterio de publicación en Git](../AGENTS.md#cierre-de-cada-cambio-en-git). |
 | `v6.1.5` | 2026-12-20 | Cierre documentado de MIG-03, pantalla completa de «Acerca de» en Compose, capturas antes/después y pruebas de paridad. |
 | `v6.1.6` | 2026-12-21 | Cierre de la deuda de portabilidad de MIG-03. El estado usa `AboutCardIconKey` y el renderer Android resuelve los recursos. |
+| `v6.1.7` | 2026-12-23 | Actualización del avance hasta MIG-05 y registro de las pruebas en dispositivo físico de En Ruta. |
 
 - **PATCH** (`6.0.x`) para marcar ítems, asociar PR/commits y registrar hallazgos puntuales.
 - **MINOR** (`6.x.0`) para cerrar una fase, agregar o reordenar pantallas y ajustar el despliegue.
@@ -153,13 +154,16 @@ La línea base de esta fase parte de `dd90f6b5f35cee950ad21ed42951d4a79ac631be`.
   - **Verificación** Tres pares XML/Compose alcanzaron coincidencia pixel a pixel al 100.00 %. Pasaron 185 pruebas unitarias en DevDebug y StagingDebug, además de los ensamblados Dev/Staging y AndroidTest.
   - **Trazabilidad** `Versión 6.11.12`, código `6121` | [Código `cdf0993ae9a9`](https://github.com/CabgonDev/BlackHawkMaintenance/commit/cdf0993ae9a92306ae2cc4fea44755efce9b8513) · [Registro `de18d363ead3`](https://github.com/CabgonDev/BlackHawkMaintenance/commit/de18d363ead3eb137b77a50f3593ff67ffb6fbe2)
 
-- [ ] **`MIG-05`** | [`app/src/main/res/layout/item_admin_enruta.xml`](../app/src/main/res/layout/item_admin_enruta.xml) → `AdminEnRutaRow.kt`
+- [x] **`MIG-05`** | [`app/src/main/res/layout/item_admin_enruta.xml`](../app/src/main/res/layout/item_admin_enruta.xml) → `AdminEnRutaRow.kt`
   - **Origen Kotlin** [AdminEnRutaAdapter](../app/src/main/java/com/cabgon/blackhawk/ui/admin/enruta/AdminEnRutaAdapter.kt#L28).
   - **Prioridad / Riesgo** Media / Media | **Etiquetas** `[KMP-READY]`
   - **Acción en Android Studio** `Migrate to Compose`.
-  - **Rollout** `Feature Flag`.
+  - **Rollout** `Feature Flag` con `BuildConfig.COMPOSE_SURFACES` y el ID `admin_enruta_row`.
   - **Criterio de aceptación** Identidad del elemento al pulsar, estados y acciones visibles. Informe visual, `@Preview`, pruebas verdes y DoD KMP.
-  - **Trazabilidad** `Versión checklist: v6.0.0` | `PR/Commit: pendiente`
+  - **Verificación visual** La similitud de las tres capturas XML/Compose fue del 99.79 %, 99.58 % y 99.82 %. El grupo de acciones presenta un desplazamiento de redondeo de 1–2 px en dos estados.
+  - **Pruebas automatizadas** Pasaron 190 pruebas en `devDebug` y 190 en `stagingDebug`, sin fallos ni omisiones. Incluyen la apertura en vertical y el desplazamiento en horizontal. Se verificaron ambos estados del flag y se compilaron los APK de depuración y AndroidTest de ambas variantes.
+  - **Dispositivo físico** El 23 de diciembre de 2026, el responsable confirmó que concluyó las pruebas y que el funcionamiento es estable. El APK de la prueba fue `prodRelease` con `admin_enruta_row` activo y código `61113`. La entrega conserva `6.11.14` y corrige el código a `61114`.
+  - **Trazabilidad** `Versión 6.11.14`, código `61114` | `Commit Git: pendiente de publicación`
 
 - [ ] **`MIG-06`** | [`app/src/main/res/layout/item_admin_gallery.xml`](../app/src/main/res/layout/item_admin_gallery.xml) → `AdminGalleryRow.kt`
   - **Origen Kotlin** [AdminGalleryAdapter](../app/src/main/java/com/cabgon/blackhawk/ui/admin/gallery/AdminGalleryAdapter.kt#L7).
@@ -891,7 +895,7 @@ Migrar la cabecera y el shell juntos, una vez que los destinos del drawer estén
 
 ### Primer lote de «Acerca de»
 
-Las filas (MIG-01), las tarjetas (MIG-02) y la pantalla completa (MIG-03) de «Acerca de» ya se integraron con reemplazo directo y sus XML se retiraron. El siguiente paso es MIG-04. Se conservaron la ruta del menú lateral, los estados de carga, error y datos ausentes, y el desplazamiento y la recreación verificados con [AboutFragmentTest](../app/src/androidTest/java/com/cabgon/blackhawk/ui/AboutFragmentTest.kt). La evidencia visual de MIG-03 queda en [walkthrough.artifact.md](../migration_artifacts/walkthrough.artifact.md) y [visual_audit_report.md](../migration_artifacts/visual_audit_report.md).
+Las filas (MIG-01), las tarjetas (MIG-02) y la pantalla completa (MIG-03) de «Acerca de» ya se integraron con reemplazo directo y sus XML se retiraron. Se conservaron la ruta del menú lateral, los estados de carga, error y datos ausentes, y el desplazamiento y la recreación verificados con [AboutFragmentTest](../app/src/androidTest/java/com/cabgon/blackhawk/ui/AboutFragmentTest.kt). La evidencia visual de MIG-03 queda en [walkthrough.artifact.md](../migration_artifacts/walkthrough.artifact.md) y [visual_audit_report.md](../migration_artifacts/visual_audit_report.md).
 
 ### Riesgos prioritarios
 

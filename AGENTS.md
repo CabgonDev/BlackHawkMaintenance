@@ -5,6 +5,13 @@
 
 ## Cierre de cada cambio en Git
 
+### Reglas obligatorias de versión y respaldo inmediato
+
+- Calcula siempre `versionCode = mayor × 10000 + menor × 100 + parche` sobre el nombre base, sin los sufijos de variante. Por ejemplo, `6.11.14` exige `61114`, `6.12.0` exige `61200` y `7.0.0` exige `70000`. Menor y parche admiten valores de 0 a 99. Rechaza discrepancias en archivos, candidatos, APK y registro antes de publicar. Nunca calcules el código sumando uno al anterior. Conserva los datos históricos de las entregas ya publicadas.
+- En cuanto el responsable confirme la validación al 100 % de una MIG, realiza de inmediato y sin segunda autorización el cierre Git descrito abajo. Comprueba el diff y las pruebas, confirma el cambio, registra su SHA en un segundo commit documental y haz push normal a la rama activa de `origin`. Verifica árbol limpio, `HEAD`, `@{upstream}` y el SHA consultado directamente en el remoto. Si falla, reanuda esa misma entrega antes de iniciar otra MIG. Hasta entonces figura como validada localmente y pendiente de publicación.
+- En Android Studio se puede usar `:app:revisarEntregaGit` para revisar `app/build/reports/entrega/`, `:app:confirmarCambioGit` con `bhmBaseGit`, `bhmRamaGit`, `bhmArchivosGit` (rutas revisadas separadas por comas) y `bhmMensajeGit` para cada commit, seguido de `:app:publicarCambioGit` con `bhmGitCommit` igual al SHA documental. La sincronización y las compilaciones ordinarias nunca deben publicar.
+
+
 Instrucción del responsable del proyecto del 20 de diciembre de 2026. Cada cambio lógico se verifica, se prueba, se registra y se publica automáticamente en la rama de trabajo de `origin`, salvo que el responsable pida mantenerlo local. No solicites una segunda confirmación para ese envío.
 
 1. Antes de editar, identifica la rama, el commit base y la versión en `app/version.properties`. Comprueba si hay una entrega pendiente para evitar repetirla. Conserva el historial, el trabajo ajeno, los archivos personales y las credenciales.

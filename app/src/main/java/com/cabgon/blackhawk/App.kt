@@ -16,6 +16,7 @@ import com.google.android.gms.tasks.Tasks
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
+        CrashDiagnostics.install(this)
         // AndroidX PDF uses an isolated service. Its process name can equal
         // packageName, but FirebaseInitProvider does not run under its isolated
         // UID. Never initialize Firebase or App Check in that sandbox.

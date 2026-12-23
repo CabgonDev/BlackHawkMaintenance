@@ -2,4 +2,28 @@
 <resources>
     <dimen name="bhm_drawer_width">280dp</dimen>
     <dimen name="bhm_status_card_margin">24dp</dimen>
+
+    <dimen name="admin_enruta_header_margin_horizontal">16dp</dimen>
+    <dimen name="admin_enruta_header_margin_top">12dp</dimen>
+    <dimen name="admin_enruta_header_padding">20dp</dimen>
+    <dimen name="admin_enruta_header_badge_padding_horizontal">12dp</dimen>
+    <dimen name="admin_enruta_header_badge_padding_vertical">5dp</dimen>
+    <dimen name="admin_enruta_header_title_margin_top">12dp</dimen>
+    <dimen name="admin_enruta_header_description_margin_top">4dp</dimen>
+    <dimen name="admin_enruta_header_role_margin_top">14dp</dimen>
+    <dimen name="admin_enruta_header_role_padding_horizontal">12dp</dimen>
+    <dimen name="admin_enruta_header_role_padding_vertical">6dp</dimen>
+    <dimen name="admin_enruta_header_badge_text_size">12sp</dimen>
+    <dimen name="admin_enruta_header_title_text_size">24sp</dimen>
+    <dimen name="admin_enruta_header_description_text_size">13sp</dimen>
+    <dimen name="admin_enruta_status_margin_horizontal">16dp</dimen>
+    <dimen name="admin_enruta_status_margin_top">10dp</dimen>
+    <dimen name="admin_enruta_status_min_height">44dp</dimen>
+    <dimen name="admin_enruta_status_padding_horizontal">16dp</dimen>
+    <dimen name="admin_enruta_status_padding_vertical">10dp</dimen>
+    <dimen name="admin_enruta_create_margin_horizontal">16dp</dimen>
+    <dimen name="admin_enruta_create_margin_top">10dp</dimen>
+    <dimen name="admin_enruta_list_margin_top">8dp</dimen>
+    <dimen name="admin_enruta_list_padding_horizontal">16dp</dimen>
+    <dimen name="admin_enruta_list_padding_bottom">16dp</dimen>
 </resources>
